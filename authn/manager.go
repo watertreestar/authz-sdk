@@ -1,0 +1,211 @@
+package authn
+
+import (
+	"context"
+	"errors"
+	"fmt"
+)
+
+// Authenticator authenticates one credential family.
+type Authenticator interface {
+	Name() string
+	Method() AuthMethod
+	Authenticate(ctx context.Context, req AuthRequest) AuthResult
+}
+
+type Mode string
+
+const (
+	ModeFirst Mode = "first"
+	ModeAny   Mode = "any"
+	ModeAll   Mode = "all"
+)
+
+// Manager applies credential-conflict and anti-downgrade rules across authenticators.
+type Manager struct {
+	mode           Mode
+	authenticators []Authenticator
+}
+
+func NewManager(mode Mode, authenticators ...Authenticator) (*Manager, error) {
+	switch mode {
+	case ModeFirst, ModeAny, ModeAll:
+	default:
+		return nil, fmt.Errorf("unsupported authentication mode %q", mode)
+	}
+	if len(authenticators) == 0 {
+		return nil, errors.New("at least one authenticator is required")
+	}
+	for i, authenticator := range authenticators {
+		if authenticator == nil {
+			return nil, fmt.Errorf("authenticator %d is nil", i)
+		}
+	}
+	return &Manager{mode: mode, authenticators: append([]Authenticator(nil), authenticators...)}, nil
+}
+
+func (m *Manager) Authenticate(ctx context.Context, req AuthRequest) AuthResult {
+	switch m.mode {
+	case ModeFirst:
+		return m.authenticateFirst(ctx, req)
+	case ModeAny:
+		return m.authenticateAny(ctx, req)
+	case ModeAll:
+		return m.authenticateAll(ctx, req)
+	default:
+		return Rejected(fmt.Errorf("unsupported authentication mode %q", m.mode))
+	}
+}
+
+func (m *Manager) authenticateFirst(ctx context.Context, req AuthRequest) AuthResult {
+	for _, authenticator := range m.authenticators {
+		result := normalizeResult(authenticator, authenticator.Authenticate(ctx, req))
+		switch result.Status {
+		case AuthNotApplicable:
+			continue
+		case AuthRejected:
+			return result
+		case AuthAuthenticated:
+			return validateResult(req, result, true)
+		default:
+			return Rejected(fmt.Errorf("%s returned invalid authentication status", authenticator.Name()))
+		}
+	}
+	return Rejected(ErrNoCredentials)
+}
+
+func (m *Manager) authenticateAny(ctx context.Context, req AuthRequest) AuthResult {
+	var merged *AuthResult
+	for _, authenticator := range m.authenticators {
+		result := normalizeResult(authenticator, authenticator.Authenticate(ctx, req))
+		switch result.Status {
+		case AuthNotApplicable:
+			continue
+		case AuthRejected:
+			// A credential was present but invalid. Never downgrade to another method.
+			return result
+		case AuthAuthenticated:
+			validated := validateResult(req, result, false)
+			if validated.Status == AuthRejected {
+				return validated
+			}
+			if merged == nil {
+				copy := validated
+				merged = &copy
+				continue
+			}
+			if err := mergeAuthenticated(merged, validated); err != nil {
+				return Rejected(err)
+			}
+		default:
+			return Rejected(fmt.Errorf("%s returned invalid authentication status", authenticator.Name()))
+		}
+	}
+	if merged == nil {
+		return Rejected(ErrNoCredentials)
+	}
+	return validateResult(req, *merged, true)
+}
+
+func (m *Manager) authenticateAll(ctx context.Context, req AuthRequest) AuthResult {
+	var merged *AuthResult
+	for _, authenticator := range m.authenticators {
+		result := normalizeResult(authenticator, authenticator.Authenticate(ctx, req))
+		if result.Status == AuthNotApplicable {
+			return Rejected(fmt.Errorf("%w: %s", ErrNoCredentials, authenticator.Name()))
+		}
+		if result.Status == AuthRejected {
+			return result
+		}
+		if result.Status != AuthAuthenticated {
+			return Rejected(fmt.Errorf("%s returned invalid authentication status", authenticator.Name()))
+		}
+		validated := validateResult(req, result, false)
+		if validated.Status == AuthRejected {
+			return validated
+		}
+		if merged == nil {
+			copy := validated
+			merged = &copy
+			continue
+		}
+		if err := mergeAuthenticated(merged, validated); err != nil {
+			return Rejected(err)
+		}
+	}
+	if merged == nil {
+		return Rejected(ErrNoCredentials)
+	}
+	return validateResult(req, *merged, true)
+}
+
+func normalizeResult(authenticator Authenticator, result AuthResult) AuthResult {
+	if result.Method == "" {
+		result.Method = authenticator.Method()
+	}
+	if result.Status == AuthRejected && result.Err == nil {
+		result.Err = ErrInvalidCredentials
+	}
+	if result.Status == AuthAuthenticated {
+		result.Principal.Methods = appendMethod(result.Principal.Methods, result.Method)
+		if result.Assurance > result.Principal.Assurance {
+			result.Principal.Assurance = result.Assurance
+		}
+	}
+	return result
+}
+
+func validateResult(req AuthRequest, result AuthResult, enforceAssurance bool) AuthResult {
+	principal := result.Principal
+	if principal.Type != PrincipalUser && principal.Type != PrincipalService {
+		return Rejected(fmt.Errorf("%w: %q", ErrUnsupportedPrincipal, principal.Type))
+	}
+	if principal.ID == "" {
+		return Rejected(fmt.Errorf("%w: principal id is required", ErrInvalidCredentials))
+	}
+	if req.TenantID != "" && principal.TenantID != req.TenantID {
+		return Rejected(fmt.Errorf("%w: expected %q, got %q", ErrTenantBoundary, req.TenantID, principal.TenantID))
+	}
+	assurance := result.Assurance
+	if principal.Assurance > assurance {
+		assurance = principal.Assurance
+	}
+	if enforceAssurance && assurance < req.RequiredAssurance {
+		return Rejected(fmt.Errorf("%w: required %d, got %d", ErrInsufficientAssurance, req.RequiredAssurance, assurance))
+	}
+	result.Assurance = assurance
+	result.Principal.Assurance = assurance
+	return result
+}
+
+func mergeAuthenticated(target *AuthResult, incoming AuthResult) error {
+	if !target.Principal.SameIdentity(incoming.Principal) {
+		return fmt.Errorf("%w: %s/%s and %s/%s", ErrCredentialConflict,
+			target.Principal.Type, target.Principal.ID,
+			incoming.Principal.Type, incoming.Principal.ID)
+	}
+	if !sameActor(target.Principal.Actor, incoming.Principal.Actor) {
+		return fmt.Errorf("%w: actor mismatch", ErrCredentialConflict)
+	}
+	for _, method := range incoming.Principal.Methods {
+		target.Principal.Methods = appendMethod(target.Principal.Methods, method)
+	}
+	target.Principal.Methods = appendMethod(target.Principal.Methods, incoming.Method)
+	if incoming.Assurance > target.Assurance {
+		target.Assurance = incoming.Assurance
+	}
+	if incoming.Principal.Assurance > target.Principal.Assurance {
+		target.Principal.Assurance = incoming.Principal.Assurance
+	}
+	return nil
+}
+
+func sameActor(left, right *Principal) bool {
+	if left == nil || right == nil {
+		return left == right
+	}
+	if !left.SameIdentity(*right) {
+		return false
+	}
+	return sameActor(left.Actor, right.Actor)
+}

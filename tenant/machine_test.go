@@ -1,0 +1,194 @@
+package tenant
+
+import (
+	"errors"
+	"reflect"
+	"testing"
+	"time"
+
+	core "authz-sdk"
+)
+
+func TestMachineTransitionsAreAtomicAndDependencySafe(t *testing.T) {
+	now := time.Date(2026, 10, 10, 9, 0, 0, 0, time.UTC)
+	registry := testRegistry(t)
+	machine, err := NewMachine(registry, WithClock(func() time.Time { return now }))
+	must(t, err)
+
+	original := State{}
+	state, events, err := machine.CreateTenant(original, Tenant{ID: "acme", Name: "ACME"}, "platform")
+	must(t, err)
+	if len(original.Tenants) != 0 || original.Version != 0 {
+		t.Fatal("CreateTenant mutated its input")
+	}
+	if len(events) != 1 || events[0].Type != "tenant.created" || state.Version != 1 {
+		t.Fatalf("events=%#v state=%#v", events, state)
+	}
+
+	beforeFailure := state.Clone()
+	failed, _, err := machine.EntitleModule(state, "acme", "missing", "platform")
+	if !errors.Is(err, core.ErrUnknownModule) || !reflect.DeepEqual(failed, state) || !reflect.DeepEqual(state, beforeFailure) {
+		t.Fatalf("failed transition changed state: err=%v", err)
+	}
+
+	state, _, err = machine.EntitleModule(state, "acme", "reporting", "platform")
+	must(t, err)
+	if got, want := state.Tenants[0].EntitledModules, []string{"base", "reporting"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("entitlements=%v, want %v", got, want)
+	}
+	state, _, err = machine.CreateProject(state, Project{ID: "p1", TenantID: "acme", Name: "Project 1"}, "admin")
+	must(t, err)
+	state, _, err = machine.PutRole(state, Role{ID: "analyst", TenantID: "acme", Name: "Analyst", Modules: []string{"reporting"}}, "admin")
+	must(t, err)
+	if got, want := state.Roles[0].Modules, []string{"base", "reporting"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("role modules=%v, want %v", got, want)
+	}
+	unchanged := state.Clone()
+	failed, _, err = machine.RevokeRoleModule(state, "acme", "analyst", "base", false, "admin")
+	if !errors.Is(err, ErrDependencyConflict) || !reflect.DeepEqual(failed, state) || !reflect.DeepEqual(state, unchanged) {
+		t.Fatalf("unsafe revoke err=%v state=%#v", err, failed)
+	}
+	state, events, err = machine.RevokeRoleModule(state, "acme", "analyst", "base", true, "admin")
+	must(t, err)
+	if len(state.Roles[0].Modules) != 0 || !reflect.DeepEqual(events[0].Data["modules"], []string{"base", "reporting"}) {
+		t.Fatalf("forced revoke state=%#v events=%#v", state.Roles[0], events)
+	}
+}
+
+func TestMachineRejectsRoleCyclesAndCrossTenantAssignments(t *testing.T) {
+	now := time.Date(2026, 10, 10, 9, 0, 0, 0, time.UTC)
+	machine, err := NewMachine(testRegistry(t), WithClock(func() time.Time { return now }))
+	must(t, err)
+	state := State{}
+	state, _, err = machine.CreateTenant(state, Tenant{ID: "a", Name: "A"}, "")
+	must(t, err)
+	state, _, err = machine.CreateTenant(state, Tenant{ID: "b", Name: "B"}, "")
+	must(t, err)
+	state, _, err = machine.PutRole(state, Role{ID: "parent", TenantID: "a", Name: "Parent"}, "")
+	must(t, err)
+	state, _, err = machine.PutRole(state, Role{ID: "child", TenantID: "a", Name: "Child", ParentIDs: []string{"parent"}}, "")
+	must(t, err)
+	_, _, err = machine.PutRole(state, Role{ID: "parent", TenantID: "a", Name: "Parent", ParentIDs: []string{"child"}}, "")
+	if !errors.Is(err, ErrConflict) {
+		t.Fatalf("cycle error=%v", err)
+	}
+	_, _, err = machine.AssignRole(state, RoleAssignment{TenantID: "b", SubjectType: "user", SubjectID: "u1", RoleID: "child"}, "")
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross-tenant assignment error=%v", err)
+	}
+}
+
+func TestEntitlementRevocationRemovesOwnedFeatureGrants(t *testing.T) {
+	now := time.Date(2026, 10, 10, 9, 0, 0, 0, time.UTC)
+	machine, err := NewMachine(testRegistry(t), WithClock(func() time.Time { return now }))
+	must(t, err)
+	state := State{}
+	state, _, err = machine.CreateTenant(state, Tenant{ID: "acme", Name: "ACME"}, "")
+	must(t, err)
+	state, _, err = machine.EntitleModule(state, "acme", "reporting", "")
+	must(t, err)
+	state, _, err = machine.PutRole(state, Role{ID: "custom", TenantID: "acme", Name: "Custom"}, "")
+	must(t, err)
+	state, _, err = machine.GrantRoleFeature(state, "acme", "custom", "report.export", "")
+	must(t, err)
+	if !contains(state.Roles[0].Features, "report.export") {
+		t.Fatal("feature was not granted")
+	}
+	state, _, err = machine.RevokeEntitlement(state, "acme", "reporting", false, "")
+	must(t, err)
+	if contains(state.Roles[0].Features, "report.export") {
+		t.Fatalf("revoked module feature remains: %#v", state.Roles[0])
+	}
+}
+
+func TestMachineStatusGrantAndRevokeTransitions(t *testing.T) {
+	now := time.Date(2026, 10, 10, 9, 0, 0, 0, time.UTC)
+	machine, err := NewMachine(testRegistry(t), WithClock(func() time.Time { return now }))
+	must(t, err)
+	state := State{}
+	state, _, err = machine.CreateTenant(state, Tenant{ID: "acme", Name: "ACME"}, "")
+	must(t, err)
+	state, _, err = machine.SetTenantStatus(state, "acme", StatusSuspended, "admin")
+	must(t, err)
+	state, _, err = machine.SetTenantStatus(state, "acme", StatusActive, "admin")
+	must(t, err)
+	state, _, err = machine.EntitleModule(state, "acme", "reporting", "")
+	must(t, err)
+	state, _, err = machine.CreateProject(state, Project{ID: "p1", TenantID: "acme", Name: "One"}, "")
+	must(t, err)
+	state, _, err = machine.SetProjectStatus(state, "acme", "p1", StatusSuspended, "admin")
+	must(t, err)
+	state, _, err = machine.SetProjectStatus(state, "acme", "p1", StatusActive, "admin")
+	must(t, err)
+	state, _, err = machine.PutRole(state, Role{ID: "module-role", TenantID: "acme", Name: "Module role"}, "")
+	must(t, err)
+	state, _, err = machine.GrantRoleModule(state, "acme", "module-role", "reporting", "")
+	must(t, err)
+	if !contains(state.Roles[0].Modules, "reporting") {
+		t.Fatal("module grant missing")
+	}
+	state, _, err = machine.GrantRoleFeature(state, "acme", "module-role", "report.export", "")
+	must(t, err)
+	_, _, err = machine.RevokeRoleFeature(state, "acme", "module-role", "report.export", false, "")
+	if !errors.Is(err, ErrInvalid) {
+		t.Fatalf("module-owned feature revoke error=%v", err)
+	}
+
+	state, _, err = machine.PutRole(state, Role{ID: "feature-role", TenantID: "acme", Name: "Feature role"}, "")
+	must(t, err)
+	state, _, err = machine.GrantRoleFeature(state, "acme", "feature-role", "report.export", "")
+	must(t, err)
+	_, _, err = machine.RevokeRoleFeature(state, "acme", "feature-role", "report.view", false, "")
+	if !errors.Is(err, ErrDependencyConflict) {
+		t.Fatalf("feature dependency error=%v", err)
+	}
+	state, events, err := machine.RevokeRoleFeature(state, "acme", "feature-role", "report.view", true, "")
+	must(t, err)
+	if len(events) != 1 || len(state.Roles[state.roleIndex("acme", "feature-role")].Features) != 0 {
+		t.Fatalf("feature revoke state=%#v events=%#v", state, events)
+	}
+	assignment := RoleAssignment{TenantID: "acme", ProjectID: "p1", SubjectType: "user", SubjectID: "u1", RoleID: "feature-role"}
+	state, _, err = machine.AssignRole(state, assignment, "admin")
+	must(t, err)
+	state, events, err = machine.RevokeRole(state, assignment, "admin")
+	must(t, err)
+	if len(events) != 1 || len(state.Assignments) != 0 {
+		t.Fatalf("role revoke state=%#v events=%#v", state, events)
+	}
+}
+
+func TestMachineConstructorAndStatusValidation(t *testing.T) {
+	if _, err := NewMachine(nil); err == nil {
+		t.Fatal("nil registry should fail")
+	}
+	machine, _ := NewMachine(testRegistry(t))
+	state, _, err := machine.CreateTenant(State{}, Tenant{ID: "acme", Name: "ACME"}, "")
+	must(t, err)
+	if _, _, err := machine.SetTenantStatus(state, "acme", Status("bad"), ""); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("invalid tenant status error=%v", err)
+	}
+	if _, _, err := machine.SetProjectStatus(state, "acme", "missing", StatusActive, ""); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing project error=%v", err)
+	}
+}
+
+func testRegistry(t *testing.T) *core.Registry {
+	t.Helper()
+	registry := core.NewRegistry()
+	must(t, registry.RegisterCapability(core.Capability{Code: "report", Name: "Reports"}))
+	must(t, registry.RegisterPermission(core.Permission{Code: "report:read", Name: "Read", Capability: "report"}))
+	must(t, registry.RegisterPermission(core.Permission{Code: "report:export", Name: "Export", Capability: "report", DependsOn: []string{"report:read"}}))
+	must(t, registry.RegisterPermission(core.Permission{Code: "report:admin", Name: "Admin", Capability: "report", DependsOn: []string{"report:read"}}))
+	must(t, registry.RegisterModule(core.Module{Code: "base", Name: "Base"}))
+	must(t, registry.RegisterModule(core.Module{Code: "reporting", Name: "Reporting", DependsOn: []string{"base"}}))
+	must(t, registry.RegisterFeature(core.Feature{Code: "report.view", Name: "View", Module: "base", Permissions: []string{"report:read"}}))
+	must(t, registry.RegisterFeature(core.Feature{Code: "report.export", Name: "Export", Module: "reporting", Permissions: []string{"report:export"}, DependsOn: []string{"report.view"}}))
+	return registry
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}

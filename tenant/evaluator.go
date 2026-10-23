@@ -1,0 +1,382 @@
+package tenant
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	core "authz-sdk"
+)
+
+type Evaluator struct {
+	registry *core.Registry
+	now      func() time.Time
+}
+
+type EvaluatorOption func(*Evaluator)
+
+func WithEvaluationClock(now func() time.Time) EvaluatorOption {
+	return func(evaluator *Evaluator) {
+		if now != nil {
+			evaluator.now = now
+		}
+	}
+}
+
+func NewEvaluator(registry *core.Registry, options ...EvaluatorOption) (*Evaluator, error) {
+	if registry == nil {
+		return nil, errors.New("tenant: registry is required")
+	}
+	evaluator := &Evaluator{registry: registry, now: time.Now}
+	for _, option := range options {
+		option(evaluator)
+	}
+	return evaluator, nil
+}
+
+func (e *Evaluator) EffectiveRole(state State, tenantID, roleID string) (EffectiveRole, error) {
+	tenantIndex := state.tenantIndex(tenantID)
+	if tenantIndex < 0 {
+		return EffectiveRole{}, fmt.Errorf("%w: tenant %s", ErrNotFound, tenantID)
+	}
+	if state.roleIndex(tenantID, roleID) < 0 {
+		return EffectiveRole{}, fmt.Errorf("%w: role %s", ErrNotFound, roleID)
+	}
+	roleIDs := make(map[string]bool)
+	modules := make(map[string]bool)
+	features := make(map[string]bool)
+	policies := make([]Policy, 0)
+	visiting := make(map[string]bool)
+	var collect func(string) error
+	collect = func(current string) error {
+		if roleIDs[current] {
+			return nil
+		}
+		if visiting[current] {
+			return fmt.Errorf("%w: role inheritance cycle at %s", ErrConflict, current)
+		}
+		index := state.roleIndex(tenantID, current)
+		if index < 0 {
+			return fmt.Errorf("%w: role %s", ErrNotFound, current)
+		}
+		visiting[current] = true
+		role := state.Roles[index]
+		for _, parentID := range role.ParentIDs {
+			if err := collect(parentID); err != nil {
+				return err
+			}
+		}
+		visiting[current] = false
+		roleIDs[current] = true
+		for _, module := range role.Modules {
+			modules[module] = true
+		}
+		for _, feature := range role.Features {
+			features[feature] = true
+		}
+		for _, policy := range role.Policies {
+			policies = append(policies, clonePolicy(policy))
+		}
+		return nil
+	}
+	if err := collect(roleID); err != nil {
+		return EffectiveRole{}, err
+	}
+
+	entitled := stringSet(state.Tenants[tenantIndex].EntitledModules)
+	for module := range modules {
+		if !entitled[module] {
+			delete(modules, module)
+		}
+	}
+	for _, feature := range e.registry.Metadata().Features {
+		if modules[feature.Module] {
+			features[feature.Code] = true
+		}
+	}
+	for featureCode := range features {
+		feature, exists := e.registry.Feature(featureCode)
+		if !exists || (feature.Module != "" && !entitled[feature.Module]) {
+			delete(features, featureCode)
+		}
+	}
+	featureCodes := setKeys(features)
+	if len(featureCodes) > 0 {
+		expanded, err := e.registry.ExpandFeatures(featureCodes...)
+		if err != nil {
+			return EffectiveRole{}, err
+		}
+		featureCodes = expanded
+	}
+	permissions := make([]string, 0)
+	if len(featureCodes) > 0 {
+		resolved, err := e.registry.FeaturePermissions(featureCodes...)
+		if err != nil {
+			return EffectiveRole{}, err
+		}
+		if len(resolved) > 0 {
+			resolved, err = e.registry.Expand(resolved...)
+			if err != nil {
+				return EffectiveRole{}, err
+			}
+		}
+		permissions = resolved
+	}
+	sortPolicies(policies)
+	return EffectiveRole{
+		TenantID: tenantID, RoleID: roleID, Roles: setKeys(roleIDs), Modules: setKeys(modules),
+		Features: featureCodes, Permissions: permissions, Policies: policies,
+	}, nil
+}
+
+func (e *Evaluator) EffectiveSubject(state State, tenantID, projectID, subjectType, subjectID string) (EffectiveSubject, error) {
+	if tenantID == "" || subjectType == "" || subjectID == "" {
+		return EffectiveSubject{}, fmt.Errorf("%w: tenant, subject type and subject id are required", ErrInvalid)
+	}
+	if state.tenantIndex(tenantID) < 0 {
+		return EffectiveSubject{}, fmt.Errorf("%w: tenant %s", ErrNotFound, tenantID)
+	}
+	if projectID != "" && state.projectIndex(tenantID, projectID) < 0 {
+		return EffectiveSubject{}, fmt.Errorf("%w: project %s", ErrNotFound, projectID)
+	}
+	result := EffectiveSubject{TenantID: tenantID, ProjectID: projectID, SubjectType: subjectType, SubjectID: subjectID}
+	roles := make(map[string]bool)
+	modules := make(map[string]bool)
+	features := make(map[string]bool)
+	permissions := make(map[string]bool)
+	policies := make([]Policy, 0)
+	for _, assignment := range state.Assignments {
+		if assignment.TenantID != tenantID || assignment.SubjectType != subjectType || assignment.SubjectID != subjectID || assignment.Expired(e.now()) {
+			continue
+		}
+		if projectID == "" {
+			if assignment.ProjectID != "" {
+				continue
+			}
+		} else if assignment.ProjectID != "" && assignment.ProjectID != projectID {
+			continue
+		}
+		effective, err := e.EffectiveRole(state, tenantID, assignment.RoleID)
+		if err != nil {
+			return EffectiveSubject{}, err
+		}
+		roles[assignment.RoleID] = true
+		for _, role := range effective.Roles {
+			roles[role] = true
+		}
+		for _, module := range effective.Modules {
+			modules[module] = true
+		}
+		for _, feature := range effective.Features {
+			features[feature] = true
+		}
+		for _, permission := range effective.Permissions {
+			permissions[permission] = true
+		}
+		policies = append(policies, effective.Policies...)
+	}
+	result.Roles = setKeys(roles)
+	result.Modules = setKeys(modules)
+	result.Features = setKeys(features)
+	result.Permissions = setKeys(permissions)
+	sortPolicies(policies)
+	result.Policies = policies
+	return result, nil
+}
+
+func (e *Evaluator) Authorize(state State, subject core.Subject, permission string, resource core.Resource) (core.Decision, error) {
+	permission = strings.TrimSpace(permission)
+	if subject.ID == "" || subject.TenantID == "" || permission == "" {
+		return core.Decision{Effect: core.EffectDeny, Reason: "subject, tenant and permission are required", Source: "tenant"}, nil
+	}
+	tenantID := resource.TenantID
+	if tenantID == "" {
+		tenantID = subject.TenantID
+	}
+	if tenantID != subject.TenantID {
+		return core.Decision{Effect: core.EffectDeny, Reason: "tenant boundary violation", Source: "tenant"}, nil
+	}
+	tenantIndex := state.tenantIndex(tenantID)
+	if tenantIndex < 0 {
+		return core.Decision{Effect: core.EffectDeny, Reason: "tenant not found", Source: "tenant"}, nil
+	}
+	if state.Tenants[tenantIndex].Status != StatusActive {
+		return core.Decision{Effect: core.EffectDeny, Reason: "tenant is not active", Source: "tenant"}, nil
+	}
+	if resource.ProjectID != "" {
+		projectIndex := state.projectIndex(tenantID, resource.ProjectID)
+		if projectIndex < 0 {
+			return core.Decision{Effect: core.EffectDeny, Reason: "project not found", Source: "tenant"}, nil
+		}
+		if state.Projects[projectIndex].Status != StatusActive {
+			return core.Decision{Effect: core.EffectDeny, Reason: "project is not active", Source: "tenant"}, nil
+		}
+	}
+	decision, err := e.evaluateIdentity(state, subject, permission, resource)
+	if err != nil || !decision.IsAllowed() || subject.Actor == nil {
+		return decision, err
+	}
+	if subject.Actor.TenantID != tenantID {
+		return core.Decision{Effect: core.EffectDeny, Reason: "actor tenant boundary violation", Source: "tenant.actor"}, nil
+	}
+	actorDecision, err := e.evaluateIdentity(state, *subject.Actor, permission, resource)
+	if err != nil {
+		return core.Decision{}, err
+	}
+	if !actorDecision.IsAllowed() {
+		actorDecision.Source = "tenant.actor"
+		actorDecision.Reason = "delegated actor denied: " + actorDecision.Reason
+		return actorDecision, nil
+	}
+	decision.Reason = "subject and delegated actor allowed"
+	decision.Source = "tenant.intersection"
+	return decision, nil
+}
+
+func (e *Evaluator) evaluateIdentity(state State, subject core.Subject, permission string, resource core.Resource) (core.Decision, error) {
+	effective, err := e.EffectiveSubject(state, subject.TenantID, resource.ProjectID, string(subject.Type), subject.ID)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return core.Decision{Effect: core.EffectDeny, Reason: err.Error(), Source: "tenant"}, nil
+		}
+		return core.Decision{}, err
+	}
+	attributes := decisionAttributes(subject, resource)
+	for _, policy := range effective.Policies {
+		if policy.Effect == EffectDeny && permissionMatches(policy.Permission, permission) && conditionsMatch(policy.Conditions, attributes) {
+			reason := policy.Reason
+			if reason == "" {
+				reason = "explicit deny policy matched"
+			}
+			return core.Decision{Effect: core.EffectDeny, Reason: reason, Source: "tenant.policy"}, nil
+		}
+	}
+	for _, granted := range effective.Permissions {
+		if permissionMatches(granted, permission) {
+			return core.Decision{Effect: core.EffectAllow, Reason: "feature permission granted", Source: "tenant.feature"}, nil
+		}
+	}
+	for _, policy := range effective.Policies {
+		if policy.Effect == EffectAllow && permissionMatches(policy.Permission, permission) && conditionsMatch(policy.Conditions, attributes) {
+			reason := policy.Reason
+			if reason == "" {
+				reason = "allow policy matched"
+			}
+			return core.Decision{Effect: core.EffectAllow, Reason: reason, Source: "tenant.policy"}, nil
+		}
+	}
+	return core.Decision{Effect: core.EffectDeny, Reason: "no effective permission", Source: "tenant"}, nil
+}
+
+// StateProvider supplies an already-loaded snapshot. The SDK does not prescribe where it comes from.
+type StateProvider interface {
+	AuthorizationState(ctx context.Context, tenantID string) (State, error)
+}
+
+type StateProviderFunc func(context.Context, string) (State, error)
+
+func (function StateProviderFunc) AuthorizationState(ctx context.Context, tenantID string) (State, error) {
+	return function(ctx, tenantID)
+}
+
+// Authorizer adapts the pure Evaluator to the SDK's existing Authorizer contract.
+type Authorizer struct {
+	evaluator *Evaluator
+	provider  StateProvider
+}
+
+func NewAuthorizer(evaluator *Evaluator, provider StateProvider) (*Authorizer, error) {
+	if evaluator == nil || provider == nil {
+		return nil, errors.New("tenant: evaluator and state provider are required")
+	}
+	return &Authorizer{evaluator: evaluator, provider: provider}, nil
+}
+
+func (a *Authorizer) Authorize(ctx context.Context, subject core.Subject, permission string, resource core.Resource) (core.Decision, error) {
+	state, err := a.provider.AuthorizationState(ctx, subject.TenantID)
+	if err != nil {
+		return core.Decision{}, err
+	}
+	return a.evaluator.Authorize(state, subject, permission, resource)
+}
+
+func decisionAttributes(subject core.Subject, resource core.Resource) map[string]string {
+	attributes := map[string]string{
+		"tenant_id":           subject.TenantID,
+		"subject.id":          subject.ID,
+		"subject.type":        string(subject.Type),
+		"resource.type":       resource.Type,
+		"resource.id":         resource.ID,
+		"resource.tenant_id":  resource.TenantID,
+		"resource.project_id": resource.ProjectID,
+		"resource.app_id":     resource.AppID,
+		"resource.namespace":  resource.Namespace,
+		"resource.name":       resource.Name,
+	}
+	for key, value := range subject.Attributes {
+		attributes["subject."+key] = value
+	}
+	for key, value := range resource.Attributes {
+		attributes["resource."+key] = value
+	}
+	return attributes
+}
+
+func permissionMatches(pattern, permission string) bool {
+	if pattern == "*" || pattern == permission {
+		return true
+	}
+	if strings.HasSuffix(pattern, "*") {
+		return strings.HasPrefix(permission, strings.TrimSuffix(pattern, "*"))
+	}
+	return false
+}
+
+func conditionsMatch(conditions []Condition, attributes map[string]string) bool {
+	for _, condition := range conditions {
+		value, exists := attributes[condition.Attribute]
+		in := contains(condition.Values, value)
+		switch condition.Operator {
+		case ConditionEqual, ConditionIn:
+			if !exists || !in {
+				return false
+			}
+		case ConditionNotEqual, ConditionNotIn:
+			if exists && in {
+				return false
+			}
+		case ConditionPrefix:
+			if !exists || !hasAnyPrefix(value, condition.Values) {
+				return false
+			}
+		case ConditionNotPrefix:
+			if exists && hasAnyPrefix(value, condition.Values) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func hasAnyPrefix(value string, prefixes []string) bool {
+	for _, prefix := range prefixes {
+		if strings.HasPrefix(value, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func sortPolicies(policies []Policy) {
+	sort.SliceStable(policies, func(i, j int) bool {
+		if policies[i].Effect == policies[j].Effect {
+			return policies[i].Permission < policies[j].Permission
+		}
+		return policies[i].Effect == EffectDeny
+	})
+}

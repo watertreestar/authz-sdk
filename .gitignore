@@ -1,0 +1,10 @@
+.idea/
+.vscode/
+coverage
+coverage*.out
+*.test
+*.exe
+*.prof
+*.log
+tmp/
+dist/

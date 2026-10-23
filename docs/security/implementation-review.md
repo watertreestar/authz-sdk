@@ -1,0 +1,82 @@
+# 凭证与 Token 实现审查
+
+审查日期：2026-10-22
+
+## 结论
+
+实现符合已批准的纯 SDK 设计。密码、API Key、Client Secret、签名密钥元数据、JWT 和 Refresh Token 已接入现有认证与 Token 协议，没有引入 HTTP 服务、持久化动作、私钥状态或凭证明文事件。
+
+## 设计与代码追踪
+
+| 设计不变量 | 实现证据 | 测试证据 |
+|---|---|---|
+| 凭证生命周期不可变 | `credential.State` 和 Machine 生命周期方法 | 失败原子性、重复记录和生命周期测试 |
+| 密码使用有上限的 Argon2id | 调用 `argon2.IDKey` 前验证参数 | 畸形输入、参数上限、错误密码和 Pepper 轮换测试 |
+| Pepper 由宿主提供 | `PepperProvider`；校验值只包含 Pepper ID | Provider 缺失和 `NeedsRehash` 测试 |
+| API/Client 明文只出现一次 | `apikey.Issued.Plaintext`；记录只保存 HMAC | 篡改、过期、撤销、适配器和事件脱敏测试 |
+| 签名状态不含私钥 | `keyring.Key` 元数据与 Provider 接口 | 激活、轮换、退役和撤销测试 |
+| JWT 非对称且默认拒绝 | EdDSA/RS256、算法白名单和密钥类型检查 | 往返、`none`、HS256、篡改、未知 `kid`、弱 RSA 测试 |
+| JWT Claims 有边界 | issuer/audience/时间/最大寿命/密钥窗口检查 | 错误 audience、过期、未来 `nbf`、状态拒绝测试 |
+| Refresh Token 单次轮换 | `refresh.Machine.Rotate` 消费当前 Token | 连续轮换和状态版本测试 |
+| Refresh 重用撤销 Family | `OutcomeReuseDetected` 返回已撤销状态 | 已消费 Token 重用测试 |
+| 宿主拥有全部 I/O | Store、Resolver、Provider 均为接口 | 导入和调用点审查 |
+
+## 现有接口兼容性
+
+- `jose.Issuer` 实现根包 `TokenIssuer`；
+- `jose.Verifier` 实现根包 `TokenVerifier`；
+- `apikey.APIKeyVerifier` 实现 `authn.APIKeyVerifier`；
+- `apikey.ClientCredentialVerifier` 实现根包 `ClientCredentialVerifier`；
+- `TokenIdentity` 只增加 `IssuedAt`、`NotBefore` 和 `AuthenticationVersion` 字段，旧复合字面量仍可编译；
+- Client Credentials 和 Token Exchange 保留自身计算的主体、Scope、Audience 和最大过期时间，同时接收 Issuer 产生的 issuer、`jti`、时间与版本元数据。
+
+## 边界审查
+
+生产 Go 文件静态扫描结果：
+
+- 没有 `ListenAndServe` 或 `http.Server` 创建；
+- 没有 `database/sql`、数据库驱动、Redis、MongoDB、GORM 或 SQLX 依赖；
+- 没有 `sql.Open`、持久化写入或文件写入调用；
+- 状态和事件中没有私钥、Pepper 值、摘要密钥、密码、API Key、Client Secret 或 Refresh Token 明文。
+
+已有 `middleware` 包属于请求适配器，不会启动服务。本次新增的一向校验值、API/Refresh HMAC 摘要和密码编码值可以序列化，用于宿主保存快照。
+
+## 验证结果
+
+以下命令全部通过：
+
+```text
+gofmt -w .
+go mod tidy
+go test ./...
+go test -race ./...
+go vet ./...
+go test -coverprofile=coverage.out ./...
+```
+
+语句覆盖率：
+
+| 包 | 覆盖率 |
+|---|---:|
+| 全模块 | 84.2% |
+| `credential` | 92.0% |
+| `credential/apikey` | 86.0% |
+| `credential/password` | 81.6% |
+| `credential/refresh` | 84.7% |
+| `jose` | 84.0% |
+| `keyring` | 81.0% |
+
+`coverage.out` 是生成的合并覆盖率文件，不作为源码提交。密码校验值、Opaque Key、JWT 和 Refresh Token 解析器的 Fuzz Seed 会随普通 `go test` 执行。
+
+## 剩余运行责任和风险
+
+1. 宿主必须原子比较并提交快照版本，Refresh Token 并发轮换尤其需要事务或 CAS；
+2. 旧 Pepper 和 HMAC 摘要密钥必须保留到对应密码重新哈希或凭证/Family 到期；
+3. 私钥和公钥 Provider 必须与密钥元数据轮换协调，旧 Token 到期前需保留旧公钥；
+4. Go 无法保证清除不可变字符串在内存中的全部副本，宿主还必须脱敏日志和进程转储；
+5. JWT 解码器使用严格配置并拒绝未知 Claim；需要兼容宽松第三方 OIDC Token 时，应实现独立 `TokenVerifier`；
+6. 在线限流、弱密码检查、MFA、TLS、审计留存、JWKS 发布和撤销状态存储仍由宿主负责。
+
+## 验收结论
+
+六项实现任务及其验收标准均已满足。只要宿主提供密钥 Provider 和原子持久化，新安全能力即可在保持纯模型/状态机 SDK 边界的前提下投入集成。

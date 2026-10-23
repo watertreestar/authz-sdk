@@ -1,0 +1,479 @@
+# SDK 功能总览与场景指南
+
+## 1. 文档目的
+
+本文是 `authz-sdk` 的总功能入口，回答四个问题：
+
+1. SDK 已经提供哪些能力；
+2. 这些能力适合哪些业务场景；
+3. 移动端、PC/Web 端和后端服务应如何完成认证；
+4. 认证成功后，业务服务应如何执行多租户授权。
+
+本文描述的是当前源码已经实现的能力，不把长期规划当作现成功能。
+
+## 2. SDK 定位
+
+这是一个服务端 Go SDK，不是独立认证服务器，也不是移动端或前端客户端库。
+
+它采用“函数核心、命令外壳”的方式：宿主加载状态和密钥，SDK 执行纯计算或状态转换，然后宿主决定是否持久化结果、如何开启事务以及如何通过 HTTP、RPC 或消息系统暴露能力。
+
+```text
+移动端 / PC / 浏览器 / 第三方服务
+              |
+              | HTTPS、RPC 或消息协议（宿主负责）
+              v
+       宿主应用或认证服务
+       - 加载账号、凭证和状态
+       - 调用 authz-sdk
+       - 原子保存新状态和事件
+       - 返回 Session 或 Token
+              |
+              v
+          authz-sdk
+       模型 + 密码学 + 状态机 + 授权决策
+```
+
+SDK 不执行以下动作：
+
+- 不监听端口，不提供登录、Token、Refresh 或 JWKS HTTP Endpoint；
+- 不访问数据库、Redis、文件系统或远程 KMS；
+- 不保存用户、密钥、Session、Token 黑名单或审计日志；
+- 不决定移动端安全存储、浏览器 Cookie、CSRF 和 CORS 策略；
+- 不替代宿主的限流、防爆破、风控、MFA 和账号恢复流程。
+
+## 3. 能力总表
+
+| 领域 | 当前能力 | 主要包 |
+|---|---|---|
+| 认证主体 | User/Service Principal、Actor、属性、认证方式和认证强度 | `authn`、根包 |
+| 认证编排 | First/Any/All、多凭证冲突、防认证降级、租户边界 | `authn.Manager` |
+| 浏览器会话 | Session 加载协议、绝对/空闲过期、版本和数量扩展点 | `authn`、`authn/lifetime` |
+| 密码 | Argon2id、随机盐、Pepper Provider、参数上限、重哈希判断 | `credential/password` |
+| API Key | 一次性明文、Public ID、HMAC 摘要、过期/撤销验证 | `credential/apikey` |
+| Client Secret | 与 API Key 隔离的前缀和摘要，适配 Client Credentials | `credential/apikey` |
+| Access Token | Ed25519/EdDSA 和 RSA/RS256 JWT 签发与验签 | `jose` |
+| 签名密钥 | Staged/Active/Retired/Revoked、原子轮换和时间窗口 | `keyring` |
+| Refresh Token | 不透明 Token Family、单次轮换、旧 Token 重用整族撤销 | `credential/refresh` |
+| mTLS | 只接受 Go `VerifiedChains` 中已验证的客户端证书 | `authn` |
+| M2M | Client、Audience、Scope 降权、Client Credentials | 根包 |
+| 委托调用 | Token Exchange、Subject/Actor、DelegationValidator、范围交集 | 根包、`appreg` |
+| 权限注册 | Capability、Permission、API、Module、Feature | 根包 Registry |
+| 权限依赖 | DAG、闭包、拓扑排序、级联撤销分析 | `dep`、Registry |
+| 多租户授权 | Tenant、Project、Role、Assignment、Entitlement、Policy | `tenant` |
+| 授权语义 | RBAC、ABAC、项目范围、过期授权、Deny 优先、默认拒绝 | `tenant`、`authz` |
+| 应用生命周期 | 应用注册、发布、安装、卸载、Scope/Audience、委托审批 | `appreg` |
+| 请求适配 | `net/http` 和 Gin 的凭证提取、认证、授权上下文 | `middleware` |
+
+## 4. 认证与授权的区别
+
+认证回答“调用者是谁、用什么方式证明身份”。授权回答“这个身份能否对这个资源执行某个动作”。
+
+```text
+凭证
+  -> Authenticator / TokenVerifier
+  -> Principal
+  -> Subject + Actor
+  -> Authorizer
+  -> Allow / Deny / Modify
+```
+
+认证成功不代表具有业务权限。JWT 签名正确只证明 Token 未被篡改，还必须继续检查租户、Audience、Scope、角色、项目、资源属性和显式拒绝策略。
+
+## 5. 场景选择
+
+### 5.1 移动端 App
+
+推荐组合：短期 Access Token + 可轮换的 Refresh Token。
+
+```text
+移动端提交账号凭证
+  -> 宿主登录 Endpoint
+  -> password.Verify
+  -> 宿主加载账号状态和认证策略
+  -> jose.Issuer 签发短期 Access Token
+  -> refresh.Machine 签发 Refresh Token Family
+  -> 移动端安全存储
+```
+
+后续请求携带 Bearer Token。业务服务通过 `jose.Verifier` 验签，再通过 `tenant.Evaluator` 授权。
+
+移动端职责：
+
+- 使用系统 Keychain/Keystore 保存 Refresh Token；
+- Access Token 尽量只保存在内存；
+- 遇到 401 时执行一次受控刷新，避免并发刷新风暴；
+- 不在客户端内嵌 Client Secret、Pepper 或 JWT 私钥。
+
+宿主职责：提供登录与刷新 Endpoint、设备风控、MFA、限流、原子保存 Refresh Family。Go SDK 通常运行在服务端，不直接嵌入 iOS/Android 应用。
+
+### 5.2 PC 原生客户端
+
+PC 客户端与移动端类似，优先使用短期 Access Token 和轮换 Refresh Token。凭证应放入操作系统凭证库，例如 Windows Credential Manager、macOS Keychain 或 Linux Secret Service。
+
+如果 PC 客户端不能安全保存 Secret，应把它视为 Public Client，不应使用固定 Client Secret 证明客户端身份。授权码和 PKCE Endpoint 属于宿主认证系统，本 SDK 不提供 OAuth HTTP 流程。
+
+### 5.3 浏览器 Web 与管理后台
+
+服务端渲染或同域后台推荐不透明 Session：
+
+```text
+浏览器 Cookie
+  -> 宿主提取 Session ID
+  -> SessionStore 加载 Session
+  -> authn.SessionAuthenticator
+  -> authn.Manager
+  -> Principal
+```
+
+宿主必须设置 `Secure`、`HttpOnly`、合适的 `SameSite`，并提供 CSRF 防护。SDK 只定义 Session 加载和生命周期扩展接口，不保存 Cookie 或 Session。
+
+SPA 也可以使用 Bearer Token，但应慎重评估 XSS 风险。不要把长期 Refresh Token 放入可被普通 JavaScript 读取的存储中。
+
+### 5.4 后端微服务与定时任务
+
+推荐 Client Credentials：每个服务或工作负载拥有独立 Client Secret、API Key、mTLS 身份或 KMS 私钥。
+
+```text
+服务凭证
+  -> ClientCredentialVerifier
+  -> Registry.ResolveClientScopes
+  -> 生命周期策略取最严格 TTL
+  -> jose.Issuer
+  -> 短期服务 Access Token
+```
+
+Client 的 `GrantedScopes` 是最大授权，单次请求只能申请其子集；`AllowedAudiences` 限制 Token 能发送给哪些服务。
+
+### 5.5 多租户 SaaS
+
+使用 `tenant` 状态机管理租户、项目、角色、角色继承、角色分配、订阅权益和策略。所有主体和资源都应明确携带 `TenantID`，项目资源还应携带 `ProjectID`。
+
+SDK 会执行：
+
+- 主体租户与资源租户一致性检查；
+- 租户级授权向项目继承；
+- 项目级授权只作用于指定项目；
+- 过期角色分配过滤；
+- Module/Feature Entitlement 过滤；
+- 显式 Deny 优先；
+- ABAC 条件 AND 计算；
+- Subject 与 Actor 权限取交集。
+
+### 5.6 第三方应用安装
+
+使用 `appreg` 管理应用注册、发布、租户安装、Scope、Audience 和 Delegation。安装记录可投影为现有 M2M Client、租户角色和授权绑定。
+
+应用凭证通过 `credential/apikey` 生成 Client Secret；应用状态本身不保存明文 Secret。宿主负责一次性交付和持久化摘要记录。
+
+### 5.7 代表用户调用与 Token Exchange
+
+当网关或第三方应用代表用户调用下游服务时：
+
+- `Subject` 是最终用户；
+- `Actor` 是实际调用服务；
+- 必须存在有效 `DelegationApproval`；
+- 新 Token 的 Scope 是源 Token、委托授权和请求 Scope 的交集；
+- 新 Token 的有效期不得超过源 Token、委托有效期和平台策略；
+- 授权结果要求 Subject 和 Actor 都允许。
+
+## 6. 认证能力使用方式
+
+### 6.1 密码注册和验证
+
+```go
+hasher, err := password.NewHasher(password.DefaultParams, myPepperProvider)
+verifier, err := hasher.Hash(ctx, []byte(rawPassword))
+
+record := credential.Record{
+	ID:       credentialID,
+	Kind:     credential.KindPassword,
+	Subject:  credential.SubjectRef{Type: credential.SubjectUser, ID: userID, TenantID: tenantID},
+	Verifier: verifier,
+}
+
+next, events, err := credential.NewMachine().Register(state, record, operatorID)
+```
+
+登录时宿主按账号定位凭证记录，然后验证：
+
+```go
+result, err := hasher.Verify(ctx, []byte(rawPassword), record.Verifier)
+if err != nil || !result.Valid {
+	// 对外统一返回认证失败，禁止泄漏账号是否存在。
+}
+if result.NeedsRehash {
+	// 使用当前参数和当前 Pepper 重新生成 verifier，再走凭证轮换。
+}
+```
+
+SDK 不提供账号查询和登录 Endpoint。Pepper 由宿主 Provider 提供，不能写入数据库或事件。
+
+### 6.2 API Key
+
+```go
+generator, _ := apikey.NewAPIKeyGenerator(myDigestKeyProvider)
+issued, err := generator.Generate(ctx, credentialID, subjectRef, expiresAt)
+
+// issued.Plaintext 只显示和交付一次。
+// issued.Record 交给 credential.Machine 注册并由宿主保存。
+```
+
+请求认证时，使用 `apikey.NewAPIKeyVerifier` 注入宿主的记录解析器和摘要密钥 Provider，再传入 `authn.NewAPIKeyAuthenticator`。
+
+### 6.3 JWT 签发
+
+```go
+issuer, _ := jose.NewIssuer(jose.IssuerConfig{
+	Issuer:      "https://identity.example",
+	Algorithm:   keyring.AlgorithmEdDSA,
+	Keys:        mySigningKeyProvider,
+	MaxTokenTTL: 15 * time.Minute,
+})
+
+issued, err := issuer.IssueToken(ctx, authz.TokenIssueRequest{
+	Identity: authz.TokenIdentity{
+		Subject:  subject,
+		Scopes:   []string{"order:read"},
+		Audience: []string{"order-service"},
+	},
+	TTL: 10 * time.Minute,
+})
+```
+
+私钥只通过 `keyring.SigningKeyProvider` 临时返回，不进入 `keyring.State`。
+
+### 6.4 JWT 验证
+
+```go
+verifier, _ := jose.NewVerifier(jose.VerifierConfig{
+	Issuer:            "https://identity.example",
+	AllowedAlgorithms: []keyring.Algorithm{keyring.AlgorithmEdDSA},
+	Keys:              myVerificationKeyResolver,
+	MaxTokenTTL:       15 * time.Minute,
+	StatusValidator:   myTokenStatusValidator,
+})
+
+identity, err := verifier.VerifyToken(ctx, rawToken, "order-service")
+```
+
+验签会检查 `alg`、`kid`、issuer、audience、`iat`、`nbf`、`exp`、最大寿命、主体、租户、Actor 和密钥时间窗口。`TokenStatusValidator` 可连接宿主的 `jti` 撤销表或主体认证版本。
+
+### 6.5 Refresh Token
+
+```go
+machine, _ := refresh.NewMachine(refresh.Config{
+	Keys:         myDigestKeyProvider,
+	MaxFamilyTTL: 30 * 24 * time.Hour,
+})
+
+transition, err := machine.Issue(ctx, state, refresh.IssueRequest{
+	Subject:  subjectRef,
+	Audience: []string{"mobile-app"},
+	Scopes:   []string{"order:read"},
+	TTL:      30 * 24 * time.Hour,
+})
+```
+
+刷新时调用 `Rotate`。成功后必须原子保存新状态；如果 `Outcome == OutcomeReuseDetected`，同样必须提交返回的整族撤销状态。仅检查 `error` 而忽略 Outcome 是错误用法。
+
+### 6.6 多认证方式编排
+
+```go
+manager, _ := authn.NewManager(
+	authn.ModeAny,
+	sessionAuthenticator,
+	bearerAuthenticator,
+	apiKeyAuthenticator,
+	mtlsAuthenticator,
+)
+
+result := manager.Authenticate(ctx, request)
+```
+
+只要请求携带了某种无效凭证，Manager 就拒绝请求，不会降级到更弱的认证方式。
+
+## 7. 授权能力使用方式
+
+### 7.1 注册业务能力与权限
+
+```go
+registry := authz.NewRegistry()
+_ = registry.RegisterCapability(authz.Capability{Code: "order.manage", Name: "订单管理"})
+_ = registry.RegisterPermission(authz.Permission{
+	Code:       "order:read",
+	Name:       "读取订单",
+	Capability: "order.manage",
+})
+_ = registry.RegisterPermission(authz.Permission{
+	Code:       "order:cancel",
+	Name:       "取消订单",
+	Capability: "order.manage",
+	DependsOn:  []string{"order:read"},
+})
+```
+
+权限依赖必须是无环图。授予 `order:cancel` 时可以展开为 `order:cancel + order:read`；撤销基础权限前可以分析所有受影响的依赖权限。
+
+### 7.2 注册订阅模块和功能
+
+```go
+_ = registry.RegisterModule(authz.Module{Code: "reporting", Name: "报表模块"})
+_ = registry.RegisterFeature(authz.Feature{
+	Code:        "report.view",
+	Name:        "查看报表",
+	Module:      "reporting",
+	Permissions: []string{"report:read"},
+})
+```
+
+Tenant 必须先获得 Module/Feature Entitlement，角色中的对应功能授权才会生效。
+
+### 7.3 构建租户授权状态
+
+```go
+machine, _ := tenant.NewMachine(registry)
+state := tenant.State{}
+
+state, _, err := machine.CreateTenant(state, tenant.Tenant{ID: "acme", Name: "ACME"}, "admin")
+state, _, err = machine.CreateProject(state, tenant.Project{ID: "p1", TenantID: "acme", Name: "项目一"}, "admin")
+// 后续使用 PutRole、AssignRole、EntitleModule、GrantRoleFeature 等转换。
+```
+
+每次成功转换返回新快照、递增版本和领域事件；失败返回原快照。宿主应使用 `State.Version` 做乐观并发控制。
+
+### 7.4 执行授权
+
+```go
+evaluator, _ := tenant.NewEvaluator(registry)
+decision, err := evaluator.Authorize(
+	state,
+	authz.Subject{Type: authz.SubjectUser, ID: "alice", TenantID: "acme"},
+	"order:read",
+	authz.Resource{
+		Type:      "order",
+		ID:        "o-1",
+		TenantID:  "acme",
+		ProjectID: "p1",
+		Attributes: map[string]string{"owner": "alice"},
+	},
+)
+```
+
+业务代码应使用 `decision.IsAllowed()`，并处理 `Constraints`。无匹配授权、未知租户、租户不一致或状态异常都默认拒绝。
+
+### 7.5 请求链路
+
+宿主可以使用现有请求适配器：
+
+```text
+Request
+  -> middleware 提取 Cookie/Bearer/API Key/mTLS
+  -> authn.Manager
+  -> Principal
+  -> PrincipalToSubject
+  -> Authorizer
+  -> Handler
+```
+
+这些包是适配器，不会启动 HTTP Server。宿主仍负责路由、响应格式、TLS 和服务生命周期。
+
+## 8. 状态保存和事务
+
+状态机返回值只有在宿主成功提交后才算生效。推荐流程：
+
+```text
+BEGIN
+  读取 snapshot 和 version
+  调用 SDK 转换
+  UPDATE snapshot WHERE version = old_version
+  追加领域事件
+COMMIT
+```
+
+需要原子提交的典型操作：
+
+- 凭证注册、轮换和撤销；
+- Refresh Token 轮换或重用导致的整族撤销；
+- 签名密钥激活与 Provider 切换；
+- 应用安装状态与投影到租户角色的授权绑定；
+- 角色、授权和 Entitlement 更新。
+
+## 9. 密钥和敏感数据
+
+| 数据 | SDK 中的形式 | 宿主要求 |
+|---|---|---|
+| 密码 | 调用参数 | 不记录、不持久化、尽快释放 |
+| 密码校验值 | Argon2id 编码 | 可随凭证快照保存 |
+| Pepper | Provider 返回的字节 | 放在 KMS/Vault，不写入状态 |
+| API/Client Secret | 一次性结果 | 只展示一次，不记录日志 |
+| API/Client 摘要 | HMAC-SHA-256 | 可随凭证快照保存 |
+| Refresh Token | 一次性结果 | 仅客户端持有 |
+| Refresh 摘要 | HMAC-SHA-256 | 随 Family 快照保存 |
+| JWT 私钥 | `crypto.Signer` | KMS/HSM/Vault 管理 |
+| JWT 公钥 | `crypto.PublicKey` | 宿主解析并按 `kid` 提供 |
+
+## 10. 错误处理原则
+
+- 对外统一返回模糊认证失败，避免账号和凭证枚举；
+- Provider 或状态存储不可用应视为系统不可用，不得自动降级；
+- 授权错误和业务拒绝分开处理；
+- 认证失败通常映射 401，授权拒绝通常映射 403，宿主依其协议映射；
+- 日志不能包含密码、Authorization Header、API Key、Client Secret 或 Refresh Token；
+- Refresh 重用是需要提交新状态的安全领域结果，不是普通技术错误。
+
+## 11. 包选择建议
+
+| 需求 | 建议使用 |
+|---|---|
+| 用户密码验证 | `credential/password` + `credential` |
+| 服务 API Key | `credential/apikey` + `authn.APIKeyAuthenticator` |
+| 应用 Client Secret | `credential/apikey.ClientCredentialVerifier` |
+| JWT 签发与验签 | `keyring` + `jose` |
+| Token 刷新 | `credential/refresh` |
+| 浏览器 Session | `authn.SessionAuthenticator` + 宿主 SessionStore |
+| 认证方式组合 | `authn.Manager` |
+| 服务 Token | `ClientCredentialsService` |
+| 代表用户调用 | `TokenExchangeService` + `DelegationValidator` |
+| 权限元数据 | 根包 `Registry` + `dep` |
+| 多租户授权 | `tenant.Machine` + `tenant.Evaluator` |
+| 应用安装 | `appreg.Machine` |
+| 本地通用策略 | `authz/ladon` |
+| HTTP 请求接入 | `middleware/httpauth` 或 `middleware/gin` |
+
+## 12. 当前限制
+
+- SDK 不提供 OAuth2/OIDC Authorization Code、PKCE、SAML 或社交登录 Endpoint；
+- 不提供 TOTP、WebAuthn/Passkey 和完整 MFA 流程；
+- 不发布 JWKS，只提供公私钥 Provider 协议；
+- 不保存 Session、账号、凭证、状态快照或事件；
+- Snapshot 使用切片查找，超大规模数据应由宿主构建索引；
+- JWT 使用严格 Claim 配置，面向宽松第三方 OIDC Token 时可实现独立 `TokenVerifier`；
+- 多状态机之间的跨聚合事务由宿主协调。
+
+## 13. 接入顺序建议
+
+1. 先定义 Tenant、Subject、Resource、Capability 和 Permission 命名规则；
+2. 建立 Registry，并为权限依赖和撤销计划编写测试；
+3. 实现宿主的账号、凭证快照和 Provider；
+4. 选择 Session 或 Access/Refresh Token 认证方案；
+5. 接入 `authn.Manager`，保证无效凭证不降级；
+6. 建立 `tenant.State` 持久化和乐观锁；
+7. 将业务请求映射为 Subject、Permission、Resource；
+8. 加入审计、限流、密钥轮换和撤销运营流程；
+9. 最后接入 HTTP/Gin 适配器，保持领域逻辑与传输层分离。
+
+## 14. 验收状态
+
+当前验证基线：
+
+- `go test ./...` 通过；
+- `go test -race ./...` 通过；
+- `go vet ./...` 通过；
+- 全仓语句覆盖率 84.2%；
+- `credential`、`apikey`、`password`、`refresh`、`jose` 和 `keyring` 覆盖率均超过 80%。
+
+详细设计和审查证据见：
+
+- [租户授权集成功能审查](FUNCTIONAL_REVIEW.md)
+- [凭证与 Token 总体架构](docs/security/architecture.md)
+- [凭证与 Token 实现审查](docs/security/implementation-review.md)

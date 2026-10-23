@@ -1,0 +1,59 @@
+package httpauth
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"authz-sdk/authn"
+)
+
+// AuthenticationManager is implemented by authn.Manager.
+type AuthenticationManager interface {
+	Authenticate(ctx context.Context, request authn.AuthRequest) authn.AuthResult
+}
+
+// ErrorResponder writes a transport response for a rejected request.
+type ErrorResponder func(http.ResponseWriter, *http.Request, int, error)
+
+// Authentication authenticates each request and attaches its Principal.
+func Authentication(manager AuthenticationManager, config RequestConfig, responders ...ErrorResponder) func(http.Handler) http.Handler {
+	responder := chooseResponder(responders)
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			if manager == nil {
+				responder(writer, request, http.StatusInternalServerError, errors.New("authentication manager is required"))
+				return
+			}
+			authRequest, err := ExtractAuthRequest(request, config)
+			if err != nil {
+				status := http.StatusInternalServerError
+				if errors.Is(err, authn.ErrInvalidCredentials) || errors.Is(err, authn.ErrCredentialConflict) {
+					status = http.StatusUnauthorized
+				}
+				responder(writer, request, status, err)
+				return
+			}
+			result := manager.Authenticate(request.Context(), authRequest)
+			if result.Status != authn.AuthAuthenticated {
+				status := http.StatusUnauthorized
+				if errors.Is(result.Err, authn.ErrAuthenticationUnavailable) {
+					status = http.StatusInternalServerError
+				}
+				responder(writer, request, status, result.Err)
+				return
+			}
+			ctx := WithPrincipal(request.Context(), result.Principal)
+			next.ServeHTTP(writer, request.WithContext(ctx))
+		})
+	}
+}
+
+func chooseResponder(responders []ErrorResponder) ErrorResponder {
+	if len(responders) > 0 && responders[0] != nil {
+		return responders[0]
+	}
+	return func(writer http.ResponseWriter, _ *http.Request, status int, _ error) {
+		http.Error(writer, http.StatusText(status), status)
+	}
+}

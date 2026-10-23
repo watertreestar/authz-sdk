@@ -1,0 +1,90 @@
+package gin
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	authz "authz-sdk"
+	"authz-sdk/authn"
+	"authz-sdk/middleware/httpauth"
+	ginframework "github.com/gin-gonic/gin"
+)
+
+type fakeManager struct{ result authn.AuthResult }
+
+func (m fakeManager) Authenticate(context.Context, authn.AuthRequest) authn.AuthResult {
+	return m.result
+}
+
+type fakeAuthorizer struct {
+	decision authz.Decision
+	err      error
+	calls    int
+}
+
+func (a *fakeAuthorizer) Authorize(context.Context, authz.Subject, string, authz.Resource) (authz.Decision, error) {
+	a.calls++
+	return a.decision, a.err
+}
+
+func TestGinAuthenticationAndAuthorizationSuccess(t *testing.T) {
+	ginframework.SetMode(ginframework.TestMode)
+	engine := ginframework.New()
+	authorizer := &fakeAuthorizer{decision: authz.Decision{Effect: authz.EffectAllow}}
+	handled := 0
+	engine.Use(Authentication(fakeManager{result: authn.Authenticated(authn.Principal{Type: authn.PrincipalUser, ID: "u1"}, authn.MethodBearer, 1)}, httpauth.RequestConfig{}))
+	engine.GET("/orders/:id", Require(authorizer, "order:read", func(request *http.Request) (authz.Resource, error) {
+		return authz.Resource{Type: "order", ID: "o1"}, nil
+	}), func(ctx *ginframework.Context) {
+		handled++
+		principal, principalOK := httpauth.PrincipalFromContext(ctx.Request.Context())
+		decision, decisionOK := httpauth.DecisionFromContext(ctx.Request.Context())
+		if !principalOK || principal.ID != "u1" || !decisionOK || !decision.IsAllowed() {
+			t.Fatalf("principal=%#v decision=%#v", principal, decision)
+		}
+		ctx.String(http.StatusOK, "ok")
+	})
+	response := httptest.NewRecorder()
+	engine.ServeHTTP(response, httptest.NewRequest("GET", "/orders/o1", nil))
+	if response.Code != http.StatusOK || response.Body.String() != "ok" || handled != 1 || authorizer.calls != 1 {
+		t.Fatalf("status=%d body=%q handled=%d calls=%d", response.Code, response.Body.String(), handled, authorizer.calls)
+	}
+}
+
+func TestGinMiddlewareAbortsFailures(t *testing.T) {
+	ginframework.SetMode(ginframework.TestMode)
+	tests := []struct {
+		name       string
+		middleware ginframework.HandlerFunc
+		principal  bool
+		status     int
+	}{
+		{name: "authentication", middleware: Authentication(fakeManager{result: authn.Rejected(authn.ErrInvalidCredentials)}, httpauth.RequestConfig{}), status: http.StatusUnauthorized},
+		{name: "authorization missing identity", middleware: Require(&fakeAuthorizer{decision: authz.Decision{Effect: authz.EffectDeny}}, "order:read", func(*http.Request) (authz.Resource, error) { return authz.Resource{}, nil }), status: http.StatusUnauthorized},
+		{name: "authorization denied", principal: true, middleware: Require(&fakeAuthorizer{decision: authz.Decision{Effect: authz.EffectDeny}}, "order:read", func(*http.Request) (authz.Resource, error) { return authz.Resource{}, nil }), status: http.StatusForbidden},
+		{name: "internal", middleware: Authentication(fakeManager{}, httpauth.RequestConfig{ResolveTenantID: func(*http.Request) (string, error) { return "", errors.New("down") }}), status: http.StatusInternalServerError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			engine := ginframework.New()
+			handled := 0
+			if tt.principal {
+				engine.Use(func(ctx *ginframework.Context) {
+					principal := authn.Principal{Type: authn.PrincipalUser, ID: "u1"}
+					ctx.Request = ctx.Request.WithContext(httpauth.WithPrincipal(ctx.Request.Context(), principal))
+					ctx.Next()
+				})
+			}
+			engine.Use(tt.middleware)
+			engine.GET("/", func(*ginframework.Context) { handled++ })
+			response := httptest.NewRecorder()
+			engine.ServeHTTP(response, httptest.NewRequest("GET", "/", nil))
+			if response.Code != tt.status || handled != 0 || response.Body.Len() == 0 {
+				t.Fatalf("status=%d body=%q handled=%d", response.Code, response.Body.String(), handled)
+			}
+		})
+	}
+}

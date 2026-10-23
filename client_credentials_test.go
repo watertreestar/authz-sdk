@@ -1,0 +1,88 @@
+package authz
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"authz-sdk/authn/lifetime"
+)
+
+type fakeClientCredentialVerifier struct {
+	client Client
+	err    error
+}
+
+func (v fakeClientCredentialVerifier) VerifyClientCredential(context.Context, ClientCredential) (Client, error) {
+	return v.client, v.err
+}
+
+type fakeTokenIssuer struct {
+	request TokenIssueRequest
+	err     error
+}
+
+func (i *fakeTokenIssuer) IssueToken(_ context.Context, request TokenIssueRequest) (IssuedToken, error) {
+	i.request = request
+	if i.err != nil {
+		return IssuedToken{}, i.err
+	}
+	return IssuedToken{Value: "token", Identity: request.Identity}, nil
+}
+
+func TestClientCredentialsService(t *testing.T) {
+	registry := newOrderRegistry(t)
+	ttl := 10 * time.Minute
+	issuer := &fakeTokenIssuer{}
+	service, err := NewClientCredentialsService(registry, fakeClientCredentialVerifier{client: Client{ID: "svc", TenantID: "t1", Enabled: true, GrantedScopes: []string{"order:cancel"}, AllowedAudiences: []string{"orders"}}}, issuer, lifetime.Policy{AccessTokenTTL: &ttl})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(1_800_000_000, 0)
+	service.now = func() time.Time { return now }
+	issued, err := service.Exchange(context.Background(), AccessTokenRequest{Credential: ClientCredential{ClientID: "svc", Type: "secret", Value: "hidden"}, Audience: "orders", Scopes: []string{"order:read"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if issued.Value != "token" || issuer.request.TTL != ttl || issued.Identity.Subject.Type != SubjectService || issued.Identity.Subject.ID != "svc" || len(issued.Identity.Scopes) != 1 || issued.Identity.ExpiresAt != now.Add(ttl) {
+		t.Fatalf("issued=%#v request=%#v", issued, issuer.request)
+	}
+}
+
+func TestClientCredentialsServiceRejectsInvalidCredentialAndScope(t *testing.T) {
+	registry := newOrderRegistry(t)
+	ttl := time.Minute
+	for _, tt := range []struct {
+		name     string
+		verifier fakeClientCredentialVerifier
+		scopes   []string
+		want     error
+	}{
+		{name: "credential", verifier: fakeClientCredentialVerifier{err: errors.New("bad secret")}, want: ErrInvalidClientCredentials},
+		{name: "scope", verifier: fakeClientCredentialVerifier{client: Client{ID: "svc", Enabled: true, GrantedScopes: []string{"order:read"}, AllowedAudiences: []string{"orders"}}}, scopes: []string{"order:cancel"}, want: ErrScopeNotGranted},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			service, _ := NewClientCredentialsService(registry, tt.verifier, &fakeTokenIssuer{}, lifetime.Policy{AccessTokenTTL: &ttl})
+			_, err := service.Exchange(context.Background(), AccessTokenRequest{Audience: "orders", Scopes: tt.scopes})
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("error=%v", err)
+			}
+		})
+	}
+}
+
+func TestMergeIssuedIdentity(t *testing.T) {
+	base := TokenIdentity{Subject: Subject{Type: SubjectService, ID: "svc", TenantID: "t1"}, ExpiresAt: time.Now().Add(time.Hour)}
+	merged, err := mergeIssuedIdentity(base, TokenIdentity{Issuer: "issuer", TokenID: "jti", IssuedAt: time.Now(), NotBefore: time.Now(), ExpiresAt: base.ExpiresAt.Add(-time.Minute), AuthenticationVersion: 2})
+	if err != nil || merged.Subject.ID != "svc" || merged.TokenID != "jti" || merged.AuthenticationVersion != 2 {
+		t.Fatalf("merged = %#v, %v", merged, err)
+	}
+	changed := TokenIdentity{Subject: Subject{Type: SubjectService, ID: "other", TenantID: "t1"}}
+	if _, err := mergeIssuedIdentity(base, changed); !errors.Is(err, ErrTokenIssuance) {
+		t.Fatalf("changed subject = %v", err)
+	}
+	if _, err := mergeIssuedIdentity(base, TokenIdentity{ExpiresAt: base.ExpiresAt.Add(time.Second)}); !errors.Is(err, ErrTokenIssuance) {
+		t.Fatalf("extended lifetime = %v", err)
+	}
+}
