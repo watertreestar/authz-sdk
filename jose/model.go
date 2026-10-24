@@ -21,15 +21,20 @@ var (
 )
 
 type Claims struct {
-	Issuer                string
-	Subject               root.Subject
-	Audience              []string
-	Scopes                []string
-	TokenID               string
-	IssuedAt              time.Time
-	NotBefore             time.Time
-	ExpiresAt             time.Time
-	AuthenticationVersion uint64
+	Issuer                  string
+	Subject                 root.Subject
+	Audience                []string
+	Scopes                  []string
+	TokenID                 string
+	AppID                   string
+	DelegationID            string
+	IssuedAt                time.Time
+	NotBefore               time.Time
+	ExpiresAt               time.Time
+	AuthenticatedAt         time.Time
+	AuthenticationMethods   []string
+	AuthenticationAssurance int
+	AuthenticationVersion   uint64
 }
 
 type TokenStatusValidator interface {
@@ -56,32 +61,42 @@ type actorClaim struct {
 }
 
 type wireClaims struct {
-	Issuer                string            `json:"iss"`
-	SubjectID             string            `json:"sub"`
-	Audience              audienceClaim     `json:"aud"`
-	ExpiresAt             int64             `json:"exp"`
-	NotBefore             int64             `json:"nbf"`
-	IssuedAt              int64             `json:"iat"`
-	TokenID               string            `json:"jti"`
-	TenantID              string            `json:"tid"`
-	SubjectType           string            `json:"principal_type"`
-	Scopes                []string          `json:"scopes,omitempty"`
-	Attributes            map[string]string `json:"attributes,omitempty"`
-	Actor                 *actorClaim       `json:"actor,omitempty"`
-	AuthenticationVersion uint64            `json:"auth_version,omitempty"`
+	Issuer                  string            `json:"iss"`
+	SubjectID               string            `json:"sub"`
+	Audience                audienceClaim     `json:"aud"`
+	ExpiresAt               int64             `json:"exp"`
+	NotBefore               int64             `json:"nbf"`
+	IssuedAt                int64             `json:"iat"`
+	TokenID                 string            `json:"jti"`
+	TenantID                string            `json:"tid"`
+	AppID                   string            `json:"app_id,omitempty"`
+	DelegationID            string            `json:"delegation_id,omitempty"`
+	SubjectType             string            `json:"principal_type"`
+	Scopes                  []string          `json:"scopes,omitempty"`
+	Attributes              map[string]string `json:"attributes,omitempty"`
+	Actor                   *actorClaim       `json:"actor,omitempty"`
+	AuthenticatedAt         int64             `json:"auth_time,omitempty"`
+	AuthenticationMethods   []string          `json:"amr,omitempty"`
+	AuthenticationAssurance int               `json:"assurance,omitempty"`
+	AuthenticationVersion   uint64            `json:"auth_version,omitempty"`
 }
 
 func claimsFromIdentity(identity root.TokenIdentity) Claims {
 	return Claims{
-		Issuer:                identity.Issuer,
-		Subject:               identity.Subject,
-		Audience:              append([]string(nil), identity.Audience...),
-		Scopes:                append([]string(nil), identity.Scopes...),
-		TokenID:               identity.TokenID,
-		IssuedAt:              identity.IssuedAt,
-		NotBefore:             identity.NotBefore,
-		ExpiresAt:             identity.ExpiresAt,
-		AuthenticationVersion: identity.AuthenticationVersion,
+		Issuer:                  identity.Issuer,
+		Subject:                 identity.Subject,
+		Audience:                append([]string(nil), identity.Audience...),
+		Scopes:                  append([]string(nil), identity.Scopes...),
+		TokenID:                 identity.TokenID,
+		AppID:                   identity.AppID,
+		DelegationID:            identity.DelegationID,
+		IssuedAt:                identity.IssuedAt,
+		NotBefore:               identity.NotBefore,
+		ExpiresAt:               identity.ExpiresAt,
+		AuthenticatedAt:         identity.AuthenticatedAt,
+		AuthenticationMethods:   append([]string(nil), identity.AuthenticationMethods...),
+		AuthenticationAssurance: identity.AuthenticationAssurance,
+		AuthenticationVersion:   identity.AuthenticationVersion,
 	}
 }
 
@@ -100,17 +115,25 @@ func identityFromWire(wire wireClaims) root.TokenIdentity {
 			Attributes: cloneMap(wire.Actor.Attributes),
 		}
 	}
-	return root.TokenIdentity{
-		Subject:               subject,
-		Scopes:                append([]string(nil), wire.Scopes...),
-		Audience:              append([]string(nil), wire.Audience...),
-		Issuer:                wire.Issuer,
-		TokenID:               wire.TokenID,
-		IssuedAt:              time.Unix(wire.IssuedAt, 0).UTC(),
-		NotBefore:             time.Unix(wire.NotBefore, 0).UTC(),
-		ExpiresAt:             time.Unix(wire.ExpiresAt, 0).UTC(),
-		AuthenticationVersion: wire.AuthenticationVersion,
+	identity := root.TokenIdentity{
+		Subject:                 subject,
+		Scopes:                  append([]string(nil), wire.Scopes...),
+		Audience:                append([]string(nil), wire.Audience...),
+		Issuer:                  wire.Issuer,
+		AppID:                   wire.AppID,
+		TokenID:                 wire.TokenID,
+		DelegationID:            wire.DelegationID,
+		IssuedAt:                time.Unix(wire.IssuedAt, 0).UTC(),
+		NotBefore:               time.Unix(wire.NotBefore, 0).UTC(),
+		ExpiresAt:               time.Unix(wire.ExpiresAt, 0).UTC(),
+		AuthenticationMethods:   append([]string(nil), wire.AuthenticationMethods...),
+		AuthenticationAssurance: wire.AuthenticationAssurance,
+		AuthenticationVersion:   wire.AuthenticationVersion,
 	}
+	if wire.AuthenticatedAt > 0 {
+		identity.AuthenticatedAt = time.Unix(wire.AuthenticatedAt, 0).UTC()
+	}
+	return identity
 }
 
 func allowed(algorithm keyring.Algorithm, algorithms map[keyring.Algorithm]struct{}) bool {

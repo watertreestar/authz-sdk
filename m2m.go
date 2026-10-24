@@ -35,15 +35,20 @@ type Client struct {
 
 // TokenIdentity is the normalized result of successful token verification.
 type TokenIdentity struct {
-	Subject               Subject
-	Scopes                []string
-	Audience              []string
-	Issuer                string
-	TokenID               string
-	IssuedAt              time.Time
-	NotBefore             time.Time
-	ExpiresAt             time.Time
-	AuthenticationVersion uint64
+	Subject                 Subject
+	Scopes                  []string
+	Audience                []string
+	Issuer                  string
+	AppID                   string
+	TokenID                 string
+	DelegationID            string
+	IssuedAt                time.Time
+	NotBefore               time.Time
+	ExpiresAt               time.Time
+	AuthenticatedAt         time.Time
+	AuthenticationMethods   []string
+	AuthenticationAssurance int
+	AuthenticationVersion   uint64
 }
 
 func (i TokenIdentity) Validate(expectedAudience string, now time.Time) error {
@@ -58,6 +63,9 @@ func (i TokenIdentity) Validate(expectedAudience string, now time.Time) error {
 	}
 	if !i.NotBefore.IsZero() && now.Before(i.NotBefore) {
 		return fmt.Errorf("%w: token is not active", ErrInvalidTokenIdentity)
+	}
+	if i.AuthenticationAssurance < 0 || (!i.AuthenticatedAt.IsZero() && i.AuthenticatedAt.After(now)) {
+		return fmt.Errorf("%w: invalid authentication evidence", ErrInvalidTokenIdentity)
 	}
 	if expectedAudience != "" && !contains(i.Audience, expectedAudience) {
 		return fmt.Errorf("%w: %s", ErrAudienceNotAllowed, expectedAudience)

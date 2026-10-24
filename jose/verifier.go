@@ -113,6 +113,7 @@ func (v *Verifier) VerifyToken(ctx context.Context, rawToken, expectedAudience s
 }
 
 func (v *Verifier) validateClaims(identity root.TokenIdentity, expectedAudience string, key keyring.Key, now time.Time) error {
+	skew := v.config.ClockSkew
 	if identity.Issuer != v.config.Issuer || identity.TokenID == "" || identity.IssuedAt.Unix() <= 0 || identity.NotBefore.Unix() <= 0 || identity.ExpiresAt.Unix() <= 0 {
 		return ErrInvalidClaims
 	}
@@ -125,13 +126,18 @@ func (v *Verifier) validateClaims(identity root.TokenIdentity, expectedAudience 
 	if !uniqueNonEmpty(identity.Audience) || !uniqueNonEmpty(identity.Scopes) {
 		return ErrInvalidClaims
 	}
+	if identity.AuthenticationAssurance < 0 || !uniqueNonEmpty(identity.AuthenticationMethods) {
+		return ErrInvalidClaims
+	}
+	if !identity.AuthenticatedAt.IsZero() && (identity.AuthenticatedAt.After(now.Add(skew)) || identity.AuthenticatedAt.After(identity.ExpiresAt)) {
+		return ErrInvalidClaims
+	}
 	if identity.Subject.Actor != nil {
 		actor := identity.Subject.Actor
 		if actor.Type != root.SubjectService || actor.ID == "" || actor.TenantID != identity.Subject.TenantID {
 			return ErrInvalidClaims
 		}
 	}
-	skew := v.config.ClockSkew
 	if !now.Before(identity.ExpiresAt.Add(skew)) || now.Add(skew).Before(identity.NotBefore) || now.Add(skew).Before(identity.IssuedAt) {
 		return ErrInvalidClaims
 	}

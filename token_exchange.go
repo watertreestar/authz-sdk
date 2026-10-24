@@ -84,10 +84,14 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, request TokenExchan
 	}
 	actor := request.Actor
 	issuedIdentity := TokenIdentity{
-		Subject:   identity.Subject,
-		Scopes:    scopes,
-		Audience:  []string{request.TargetAudience},
-		ExpiresAt: now.Add(policy.AccessTokenTTL),
+		Subject:                 identity.Subject,
+		Scopes:                  scopes,
+		Audience:                []string{request.TargetAudience},
+		ExpiresAt:               now.Add(policy.AccessTokenTTL),
+		DelegationID:            approval.ID,
+		AuthenticatedAt:         identity.AuthenticatedAt,
+		AuthenticationMethods:   append([]string(nil), identity.AuthenticationMethods...),
+		AuthenticationAssurance: identity.AuthenticationAssurance,
 	}
 	issuedIdentity.Subject.Actor = &actor
 	issued, err := s.issuer.IssueToken(ctx, TokenIssueRequest{Identity: issuedIdentity, TTL: policy.AccessTokenTTL})

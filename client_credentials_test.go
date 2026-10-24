@@ -85,4 +85,21 @@ func TestMergeIssuedIdentity(t *testing.T) {
 	if _, err := mergeIssuedIdentity(base, TokenIdentity{ExpiresAt: base.ExpiresAt.Add(time.Second)}); !errors.Is(err, ErrTokenIssuance) {
 		t.Fatalf("extended lifetime = %v", err)
 	}
+	protected := TokenIdentity{
+		Subject: Subject{Type: SubjectUser, ID: "u1", TenantID: "t1"},
+		Scopes:  []string{"order:read"}, Audience: []string{"orders"}, AppID: "pc",
+		DelegationID: "d1", AuthenticatedAt: time.Unix(1_800_000_000, 0),
+		AuthenticationMethods: []string{"password", "totp"}, AuthenticationAssurance: 2,
+		ExpiresAt: time.Now().Add(time.Hour),
+	}
+	changedBoundary := protected
+	changedBoundary.AuthenticationAssurance = 3
+	if _, err := mergeIssuedIdentity(protected, changedBoundary); !errors.Is(err, ErrTokenIssuance) {
+		t.Fatalf("expanded authentication evidence = %v", err)
+	}
+	changedBoundary = protected
+	changedBoundary.Scopes = []string{"*"}
+	if _, err := mergeIssuedIdentity(protected, changedBoundary); !errors.Is(err, ErrTokenIssuance) {
+		t.Fatalf("expanded scopes = %v", err)
+	}
 }

@@ -12,12 +12,18 @@ const CredentialBearer = "bearer"
 
 // BearerIdentity is the transport-neutral result of bearer token verification.
 type BearerIdentity struct {
-	Principal Principal
-	Scopes    []string
-	Audience  []string
-	Issuer    string
-	TokenID   string
-	ExpiresAt time.Time
+	Principal       Principal
+	Scopes          []string
+	Audience        []string
+	Issuer          string
+	AppID           string
+	CredentialID    string
+	TokenID         string
+	DelegationID    string
+	ExpiresAt       time.Time
+	AuthenticatedAt time.Time
+	Methods         []AuthMethod
+	Assurance       int
 }
 
 // BearerVerifier verifies a bearer token for an expected audience.
@@ -57,5 +63,23 @@ func (a *BearerAuthenticator) Authenticate(ctx context.Context, req AuthRequest)
 		}
 		return Rejected(fmt.Errorf("%w: bearer verification failed: %v", ErrInvalidCredentials, err))
 	}
-	return Authenticated(identity.Principal.Clone(), MethodBearer, identity.Principal.Assurance)
+	assurance := identity.Assurance
+	if identity.Principal.Assurance > assurance {
+		assurance = identity.Principal.Assurance
+	}
+	evidence := make([]AuthenticationEvidence, 0, len(identity.Methods)+1)
+	for _, method := range identity.Methods {
+		evidence = append(evidence, AuthenticationEvidence{Method: method, Assurance: assurance, AuthenticatedAt: identity.AuthenticatedAt})
+	}
+	evidence = append(evidence, AuthenticationEvidence{Method: MethodBearer, Assurance: assurance, AuthenticatedAt: identity.AuthenticatedAt})
+	return AuthenticatedContext(SecurityContext{
+		Principal: identity.Principal.Clone(),
+		Credential: CredentialContext{
+			Kind: CredentialBearer, AppID: identity.AppID, CredentialID: identity.CredentialID,
+			TokenID: identity.TokenID, DelegationID: identity.DelegationID, Issuer: identity.Issuer,
+			ScopeBound: true, Scopes: append([]string(nil), identity.Scopes...),
+			AudienceBound: true, Audience: append([]string(nil), identity.Audience...),
+			ExpiresAt: identity.ExpiresAt, Evidence: evidence,
+		},
+	}, MethodBearer, assurance)
 }

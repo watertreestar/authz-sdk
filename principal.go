@@ -51,7 +51,11 @@ func PrincipalToSubject(principal authn.Principal) (Subject, error) {
 // Principal converts a verified token identity to the normalized authentication model.
 func (i TokenIdentity) Principal() authn.Principal {
 	principal := SubjectToPrincipal(i.Subject)
-	principal.Methods = []authn.AuthMethod{authn.MethodBearer}
+	for _, method := range i.AuthenticationMethods {
+		principal.Methods = append(principal.Methods, authn.AuthMethod(method))
+	}
+	principal.Methods = append(principal.Methods, authn.MethodBearer)
+	principal.Assurance = i.AuthenticationAssurance
 	return principal
 }
 

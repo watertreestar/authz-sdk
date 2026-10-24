@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"authz-sdk/authn/lifetime"
 	"authz-sdk/credential"
 	"authz-sdk/credential/apikey"
 )
@@ -91,7 +92,7 @@ func TestInvalidTokenAndProviderFailurePreserveState(t *testing.T) {
 func TestExpiryRevocationAndEventRedaction(t *testing.T) {
 	now := time.Now().UTC()
 	machine := newTestMachine(t, &now, &keys{available: true})
-	issued, _ := machine.Issue(context.Background(), State{}, IssueRequest{Subject: credential.SubjectRef{Type: credential.SubjectService, ID: "svc"}, Audience: []string{"orders"}, TTL: time.Minute})
+	issued, _ := machine.Issue(context.Background(), State{}, IssueRequest{Subject: credential.SubjectRef{Type: credential.SubjectUser, ID: "u1"}, Audience: []string{"orders"}, TTL: time.Minute})
 	encoded, _ := json.Marshal(issued.Events)
 	if strings.Contains(string(encoded), issued.Plaintext) || strings.Contains(string(encoded), "digest") {
 		t.Fatalf("event leak = %s", encoded)
@@ -103,6 +104,45 @@ func TestExpiryRevocationAndEventRedaction(t *testing.T) {
 	now = issued.State.Families[0].ExpiresAt
 	if _, err := machine.Rotate(context.Background(), issued.State, issued.Plaintext, ""); !errors.Is(err, ErrInvalidToken) {
 		t.Fatalf("expired = %v", err)
+	}
+}
+
+func TestServiceAndDelegatedRefreshAreDeniedByDefault(t *testing.T) {
+	now := time.Now().UTC()
+	provider := &keys{available: true}
+	machine := newTestMachine(t, &now, provider)
+	service := IssueRequest{Subject: credential.SubjectRef{Type: credential.SubjectService, ID: "svc"}, Audience: []string{"orders"}, TTL: time.Minute}
+	if transition, err := machine.Issue(context.Background(), State{}, service); !errors.Is(err, ErrRefreshNotAllowed) || transition.State.Version != 0 {
+		t.Fatalf("service refresh = %#v, %v", transition, err)
+	}
+	delegated := IssueRequest{Subject: credential.SubjectRef{Type: credential.SubjectUser, ID: "u1"}, Audience: []string{"orders"}, TTL: time.Minute, DelegationID: "d1"}
+	if transition, err := machine.Issue(context.Background(), State{}, delegated); !errors.Is(err, ErrRefreshNotAllowed) || transition.State.Version != 0 {
+		t.Fatalf("delegated refresh = %#v, %v", transition, err)
+	}
+}
+
+func TestIssueWithPolicyAndExplicitServiceOptIn(t *testing.T) {
+	now := time.Date(2026, 10, 24, 10, 0, 0, 0, time.UTC)
+	provider := &keys{available: true}
+	machine, err := NewMachine(Config{
+		Keys: provider, MaxFamilyTTL: 24 * time.Hour, Clock: func() time.Time { return now }, AllowServiceSubjects: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := IssueRequest{
+		Subject:  credential.SubjectRef{Type: credential.SubjectService, ID: "svc", TenantID: "t1"},
+		Audience: []string{"orders"}, TTL: time.Hour,
+	}
+	if transition, err := machine.IssueWithPolicy(context.Background(), State{}, request, lifetime.ResolvedPolicy{AllowRefresh: false, RefreshTokenTTL: time.Hour}); !errors.Is(err, ErrRefreshNotAllowed) || transition.State.Version != 0 {
+		t.Fatalf("disabled policy = %#v, %v", transition, err)
+	}
+	if transition, err := machine.IssueWithPolicy(context.Background(), State{}, request, lifetime.ResolvedPolicy{AllowRefresh: true, RefreshTokenTTL: 30 * time.Minute}); !errors.Is(err, ErrRefreshNotAllowed) || transition.State.Version != 0 {
+		t.Fatalf("ttl exceeds policy = %#v, %v", transition, err)
+	}
+	transition, err := machine.IssueWithPolicy(context.Background(), State{}, request, lifetime.ResolvedPolicy{AllowRefresh: true, RefreshTokenTTL: time.Hour})
+	if err != nil || transition.Outcome != OutcomeIssued || transition.State.Version != 1 {
+		t.Fatalf("service opt-in = %#v, %v", transition, err)
 	}
 }
 

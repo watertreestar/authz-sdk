@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"authz-sdk/authn/lifetime"
 	"authz-sdk/credential"
 	"authz-sdk/credential/apikey"
 )
@@ -22,10 +23,11 @@ import (
 const tokenPrefix = "rt"
 
 var (
-	ErrInvalidRequest = errors.New("invalid refresh-token request")
-	ErrInvalidToken   = errors.New("invalid refresh token")
-	ErrKeyUnavailable = errors.New("refresh digest key unavailable")
-	ErrFamilyNotFound = errors.New("refresh-token family not found")
+	ErrInvalidRequest    = errors.New("invalid refresh-token request")
+	ErrInvalidToken      = errors.New("invalid refresh token")
+	ErrKeyUnavailable    = errors.New("refresh digest key unavailable")
+	ErrFamilyNotFound    = errors.New("refresh-token family not found")
+	ErrRefreshNotAllowed = errors.New("refresh token is not allowed")
 )
 
 type FamilyStatus string
@@ -117,18 +119,20 @@ type Transition struct {
 }
 
 type IssueRequest struct {
-	Subject  credential.SubjectRef
-	Audience []string
-	Scopes   []string
-	TTL      time.Duration
-	Actor    string
+	Subject      credential.SubjectRef
+	Audience     []string
+	Scopes       []string
+	TTL          time.Duration
+	Actor        string
+	DelegationID string
 }
 
 type Config struct {
-	Keys         apikey.DigestKeyProvider
-	MaxFamilyTTL time.Duration
-	Clock        func() time.Time
-	Random       io.Reader
+	Keys                 apikey.DigestKeyProvider
+	MaxFamilyTTL         time.Duration
+	Clock                func() time.Time
+	Random               io.Reader
+	AllowServiceSubjects bool
 }
 
 type Machine struct{ config Config }
@@ -147,6 +151,12 @@ func NewMachine(config Config) (*Machine, error) {
 }
 
 func (m *Machine) Issue(ctx context.Context, state State, request IssueRequest) (Transition, error) {
+	if request.Subject.Type == credential.SubjectService && !m.config.AllowServiceSubjects {
+		return Transition{State: state}, ErrRefreshNotAllowed
+	}
+	if request.DelegationID != "" {
+		return Transition{State: state}, ErrRefreshNotAllowed
+	}
 	if err := validateIssueRequest(request, m.config.MaxFamilyTTL); err != nil {
 		return Transition{State: state}, err
 	}
@@ -175,6 +185,18 @@ func (m *Machine) Issue(ctx context.Context, state State, request IssueRequest) 
 	out.Families = append(out.Families, family)
 	event := newEvent(EventIssued, family, token.ID, request.Actor, now, out.Version)
 	return Transition{State: out, Events: []Event{event}, Outcome: OutcomeIssued, Plaintext: plaintext}, nil
+}
+
+// IssueWithPolicy applies the resolved refresh policy before executing the
+// same pure state transition. It does not persist the returned state.
+func (m *Machine) IssueWithPolicy(ctx context.Context, state State, request IssueRequest, policy lifetime.ResolvedPolicy) (Transition, error) {
+	if !policy.AllowRefresh || policy.RefreshTokenTTL <= 0 {
+		return Transition{State: state}, ErrRefreshNotAllowed
+	}
+	if request.TTL <= 0 || request.TTL > policy.RefreshTokenTTL {
+		return Transition{State: state}, ErrRefreshNotAllowed
+	}
+	return m.Issue(ctx, state, request)
 }
 
 func (m *Machine) Rotate(ctx context.Context, state State, raw, actor string) (Transition, error) {

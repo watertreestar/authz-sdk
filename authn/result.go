@@ -1,5 +1,7 @@
 package authn
 
+import "time"
+
 // AuthStatus distinguishes absence, successful authentication, and rejected credentials.
 type AuthStatus uint8
 
@@ -18,20 +20,23 @@ type Credential struct {
 
 // AuthRequest is transport-neutral authentication input.
 type AuthRequest struct {
-	Credentials       []Credential
-	ExpectedAudience  string
-	TenantID          string
-	RequiredAssurance int
-	Attributes        map[string]any
+	Credentials              []Credential
+	ExpectedAudience         string
+	TenantID                 string
+	RequiredAssurance        int
+	MaximumAuthenticationAge time.Duration
+	RequiredMethods          []AuthMethod
+	Attributes               map[string]any
 }
 
 // AuthResult is returned by an Authenticator or AuthManager.
 type AuthResult struct {
-	Status    AuthStatus
-	Principal Principal
-	Method    AuthMethod
-	Assurance int
-	Err       error
+	Status          AuthStatus
+	Principal       Principal
+	Method          AuthMethod
+	Assurance       int
+	SecurityContext SecurityContext
+	Err             error
 }
 
 func NotApplicable() AuthResult {
@@ -39,20 +44,30 @@ func NotApplicable() AuthResult {
 }
 
 func Authenticated(principal Principal, method AuthMethod, assurance int) AuthResult {
-	principal.Methods = appendMethod(principal.Methods, method)
-	if assurance > principal.Assurance {
-		principal.Assurance = assurance
-	}
+	return AuthenticatedContext(contextFromPrincipal(principal, method, assurance), method, assurance)
+}
+
+// AuthenticatedContext returns a successful result without dropping
+// credential constraints needed by authorization.
+func AuthenticatedContext(context SecurityContext, method AuthMethod, assurance int) AuthResult {
+	context = normalizeSecurityContext(context, context.Principal, method, assurance)
 	return AuthResult{
-		Status:    AuthAuthenticated,
-		Principal: principal,
-		Method:    method,
-		Assurance: assurance,
+		Status:          AuthAuthenticated,
+		Principal:       context.Principal.Clone(),
+		Method:          method,
+		Assurance:       context.EffectiveAssurance(),
+		SecurityContext: context,
 	}
 }
 
 func Rejected(err error) AuthResult {
 	return AuthResult{Status: AuthRejected, Err: err}
+}
+
+// RejectedContext preserves pure state-machine effects even when the request
+// is rejected and the host may need to commit a cleanup action.
+func RejectedContext(err error, context SecurityContext) AuthResult {
+	return AuthResult{Status: AuthRejected, SecurityContext: context.Clone(), Err: err}
 }
 
 func appendMethod(methods []AuthMethod, method AuthMethod) []AuthMethod {

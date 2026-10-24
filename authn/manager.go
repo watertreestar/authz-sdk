@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 )
 
 // Authenticator authenticates one credential family.
@@ -147,10 +148,9 @@ func normalizeResult(authenticator Authenticator, result AuthResult) AuthResult 
 		result.Err = ErrInvalidCredentials
 	}
 	if result.Status == AuthAuthenticated {
-		result.Principal.Methods = appendMethod(result.Principal.Methods, result.Method)
-		if result.Assurance > result.Principal.Assurance {
-			result.Principal.Assurance = result.Assurance
-		}
+		result.SecurityContext = normalizeSecurityContext(result.SecurityContext, result.Principal, result.Method, result.Assurance)
+		result.Principal = result.SecurityContext.Principal.Clone()
+		result.Assurance = result.SecurityContext.EffectiveAssurance()
 	}
 	return result
 }
@@ -170,11 +170,20 @@ func validateResult(req AuthRequest, result AuthResult, enforceAssurance bool) A
 	if principal.Assurance > assurance {
 		assurance = principal.Assurance
 	}
-	if enforceAssurance && assurance < req.RequiredAssurance {
-		return Rejected(fmt.Errorf("%w: required %d, got %d", ErrInsufficientAssurance, req.RequiredAssurance, assurance))
-	}
 	result.Assurance = assurance
 	result.Principal.Assurance = assurance
+	result.SecurityContext = normalizeSecurityContext(result.SecurityContext, result.Principal, result.Method, assurance)
+	result.SecurityContext.Principal = result.Principal.Clone()
+	if enforceAssurance {
+		requirement := StepUpRequirement{
+			MinimumAssurance: req.RequiredAssurance,
+			MaximumAge:       req.MaximumAuthenticationAge,
+			RequiredMethods:  append([]AuthMethod(nil), req.RequiredMethods...),
+		}
+		if err := EvaluateStepUp(result.SecurityContext, requirement, time.Now()); err != nil {
+			return RejectedContext(err, result.SecurityContext)
+		}
+	}
 	return result
 }
 
@@ -197,6 +206,9 @@ func mergeAuthenticated(target *AuthResult, incoming AuthResult) error {
 	if incoming.Principal.Assurance > target.Principal.Assurance {
 		target.Principal.Assurance = incoming.Principal.Assurance
 	}
+	target.SecurityContext = mergeSecurityContexts(target.SecurityContext, incoming.SecurityContext)
+	target.Principal = target.SecurityContext.Principal.Clone()
+	target.Assurance = target.SecurityContext.EffectiveAssurance()
 	return nil
 }
 

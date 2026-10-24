@@ -13,6 +13,7 @@ import (
 	"time"
 
 	root "authz-sdk"
+	"authz-sdk/authn"
 	"authz-sdk/keyring"
 )
 
@@ -76,7 +77,13 @@ func TestEdDSARoundTripAndClaims(t *testing.T) {
 		checked = claims
 		return nil
 	}))
-	issued, err := issuer.IssueToken(context.Background(), root.TokenIssueRequest{Identity: identity(now), TTL: 10 * time.Minute})
+	input := identity(now)
+	input.AppID = "pc-client"
+	input.DelegationID = "delegation-1"
+	input.AuthenticatedAt = now.Add(-2 * time.Minute)
+	input.AuthenticationMethods = []string{"password", "totp"}
+	input.AuthenticationAssurance = 2
+	issued, err := issuer.IssueToken(context.Background(), root.TokenIssueRequest{Identity: input, TTL: 10 * time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,11 +94,40 @@ func TestEdDSARoundTripAndClaims(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Subject.ID != "u1" || got.Subject.Actor == nil || got.Subject.Actor.ID != "gateway" || got.Subject.Attributes["department"] != "finance" || got.AuthenticationVersion != 7 {
+	if got.Subject.ID != "u1" || got.Subject.Actor == nil || got.Subject.Actor.ID != "gateway" || got.Subject.Attributes["department"] != "finance" || got.AuthenticationVersion != 7 ||
+		got.AppID != "pc-client" || got.DelegationID != "delegation-1" || !got.AuthenticatedAt.Equal(input.AuthenticatedAt) ||
+		got.AuthenticationAssurance != 2 || len(got.AuthenticationMethods) != 2 || got.AuthenticationMethods[1] != "totp" {
 		t.Fatalf("identity = %#v", got)
 	}
-	if checked.TokenID != "token-1" || checked.Subject.ID != "u1" {
+	if checked.TokenID != "token-1" || checked.Subject.ID != "u1" || checked.DelegationID != "delegation-1" || checked.AuthenticationAssurance != 2 {
 		t.Fatalf("status claims = %#v", checked)
+	}
+}
+
+func TestLegacyTokenCanVerifyButCannotSatisfyStepUp(t *testing.T) {
+	now := time.Date(2026, 3, 1, 2, 3, 4, 0, time.UTC)
+	provider := edProvider(t, now)
+	issuer, verifier := newPair(t, provider, &now, time.Hour, time.Hour, nil)
+	legacy := identity(now)
+	legacy.AuthenticatedAt = time.Time{}
+	legacy.AuthenticationMethods = nil
+	legacy.AuthenticationAssurance = 0
+	issued, err := issuer.IssueToken(context.Background(), root.TokenIssueRequest{Identity: legacy, TTL: 10 * time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	verified, err := verifier.VerifyToken(context.Background(), issued.Value, "orders")
+	if err != nil {
+		t.Fatalf("legacy token verification failed: %v", err)
+	}
+	security := authn.SecurityContext{
+		Principal: verified.Principal(),
+		Credential: authn.CredentialContext{Evidence: []authn.AuthenticationEvidence{
+			{Method: authn.MethodBearer, AuthenticatedAt: verified.AuthenticatedAt, Assurance: verified.AuthenticationAssurance},
+		}},
+	}
+	if err := authn.EvaluateStepUp(security, authn.StepUpRequirement{MinimumAssurance: 2, MaximumAge: 5 * time.Minute, RequiredMethods: []authn.AuthMethod{authn.MethodTOTP}}, now); !errors.Is(err, authn.ErrStepUpRequired) {
+		t.Fatalf("step-up error = %v", err)
 	}
 }
 

@@ -11,10 +11,16 @@ import (
 const CredentialAPIKey = "api_key"
 
 type APIKeyIdentity struct {
-	Principal Principal
-	ExpiresAt time.Time
-	Revoked   bool
-	Assurance int
+	Principal       Principal
+	CredentialID    string
+	ScopeBound      bool
+	Scopes          []string
+	AudienceBound   bool
+	Audience        []string
+	ExpiresAt       time.Time
+	AuthenticatedAt time.Time
+	Revoked         bool
+	Assurance       int
 }
 
 type APIKeyVerifier interface {
@@ -74,5 +80,18 @@ func (a *APIKeyAuthenticator) Authenticate(ctx context.Context, req AuthRequest)
 	if !identity.ExpiresAt.IsZero() && !a.now().Before(identity.ExpiresAt) {
 		return Rejected(ErrExpiredCredentials)
 	}
-	return Authenticated(identity.Principal.Clone(), MethodAPIKey, identity.Assurance)
+	authenticatedAt := identity.AuthenticatedAt
+	if authenticatedAt.IsZero() {
+		authenticatedAt = a.now()
+	}
+	return AuthenticatedContext(SecurityContext{
+		Principal: identity.Principal.Clone(),
+		Credential: CredentialContext{
+			Kind: CredentialAPIKey, CredentialID: identity.CredentialID,
+			ScopeBound: identity.ScopeBound, Scopes: append([]string(nil), identity.Scopes...),
+			AudienceBound: identity.AudienceBound, Audience: append([]string(nil), identity.Audience...),
+			ExpiresAt: identity.ExpiresAt,
+			Evidence:  []AuthenticationEvidence{{Method: MethodAPIKey, Assurance: identity.Assurance, AuthenticatedAt: authenticatedAt}},
+		},
+	}, MethodAPIKey, identity.Assurance)
 }

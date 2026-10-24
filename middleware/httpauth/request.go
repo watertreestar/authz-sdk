@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http"
 	"strings"
+	"time"
 
 	"authz-sdk/authn"
 )
@@ -19,19 +20,25 @@ type RequestConfig struct {
 	ExpectedAudience                 string
 	TenantID                         string
 	RequiredAssurance                int
+	MaximumAuthenticationAge         time.Duration
+	RequiredMethods                  []authn.AuthMethod
 
-	ResolveExpectedAudience  func(*http.Request) (string, error)
-	ResolveTenantID          func(*http.Request) (string, error)
-	ResolveRequiredAssurance func(*http.Request) (int, error)
-	ResolveAttributes        func(*http.Request) (map[string]any, error)
+	ResolveExpectedAudience         func(*http.Request) (string, error)
+	ResolveTenantID                 func(*http.Request) (string, error)
+	ResolveRequiredAssurance        func(*http.Request) (int, error)
+	ResolveMaximumAuthenticationAge func(*http.Request) (time.Duration, error)
+	ResolveRequiredMethods          func(*http.Request) ([]authn.AuthMethod, error)
+	ResolveAttributes               func(*http.Request) (map[string]any, error)
 }
 
 // ExtractAuthRequest extracts configured credentials and request authentication metadata.
 func ExtractAuthRequest(request *http.Request, config RequestConfig) (authn.AuthRequest, error) {
 	result := authn.AuthRequest{
-		ExpectedAudience:  config.ExpectedAudience,
-		TenantID:          config.TenantID,
-		RequiredAssurance: config.RequiredAssurance,
+		ExpectedAudience:         config.ExpectedAudience,
+		TenantID:                 config.TenantID,
+		RequiredAssurance:        config.RequiredAssurance,
+		MaximumAuthenticationAge: config.MaximumAuthenticationAge,
+		RequiredMethods:          append([]authn.AuthMethod(nil), config.RequiredMethods...),
 	}
 
 	if config.SessionCookieName != "" {
@@ -119,6 +126,22 @@ func ExtractAuthRequest(request *http.Request, config RequestConfig) (authn.Auth
 	}
 	if result.RequiredAssurance < 0 {
 		return authn.AuthRequest{}, fmt.Errorf("required assurance must not be negative")
+	}
+	if config.ResolveMaximumAuthenticationAge != nil {
+		result.MaximumAuthenticationAge, err = config.ResolveMaximumAuthenticationAge(request)
+		if err != nil {
+			return authn.AuthRequest{}, fmt.Errorf("resolve maximum authentication age: %w", err)
+		}
+	}
+	if result.MaximumAuthenticationAge < 0 {
+		return authn.AuthRequest{}, fmt.Errorf("maximum authentication age must not be negative")
+	}
+	if config.ResolveRequiredMethods != nil {
+		result.RequiredMethods, err = config.ResolveRequiredMethods(request)
+		if err != nil {
+			return authn.AuthRequest{}, fmt.Errorf("resolve required methods: %w", err)
+		}
+		result.RequiredMethods = append([]authn.AuthMethod(nil), result.RequiredMethods...)
 	}
 	if config.ResolveAttributes != nil {
 		result.Attributes, err = config.ResolveAttributes(request)

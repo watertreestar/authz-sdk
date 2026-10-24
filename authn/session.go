@@ -25,6 +25,10 @@ type Session struct {
 	ExpiresAt       time.Time
 	AuthVersion     int64
 	Revoked         bool
+	ScopeBound      bool
+	Scopes          []string
+	AudienceBound   bool
+	Audience        []string
 }
 
 // SessionStore resolves opaque session identifiers. Implementations must be safe
@@ -88,16 +92,7 @@ func (a *SessionAuthenticator) Authenticate(ctx context.Context, req AuthRequest
 	if session.ID != "" && session.ID != sessionID {
 		return Rejected(fmt.Errorf("%w: session id mismatch", ErrInvalidCredentials))
 	}
-	if session.Revoked {
-		return Rejected(fmt.Errorf("%w: session revoked", ErrInvalidCredentials))
-	}
 	now := a.now()
-	if session.ExpiresAt.IsZero() || !now.Before(session.ExpiresAt) {
-		return Rejected(ErrExpiredCredentials)
-	}
-	if session.TenantID != "" && session.Principal.TenantID != session.TenantID {
-		return Rejected(fmt.Errorf("%w: session tenant does not match principal", ErrTenantBoundary))
-	}
 
 	var policy lifetime.ResolvedPolicy
 	if provider, ok := a.store.(SessionPolicyProvider); ok {
@@ -106,29 +101,7 @@ func (a *SessionAuthenticator) Authenticate(ctx context.Context, req AuthRequest
 			return Rejected(fmt.Errorf("%w: resolve session policy: %v", ErrAuthenticationUnavailable, err))
 		}
 	}
-	if policy.MethodDisabled(string(MethodSession)) {
-		return Rejected(ErrMethodDisabled)
-	}
-	if policy.SessionAbsoluteTTL > 0 {
-		if session.CreatedAt.IsZero() {
-			return Rejected(fmt.Errorf("%w: session creation time is required", ErrAuthenticationUnavailable))
-		}
-		if !now.Before(session.CreatedAt.Add(policy.SessionAbsoluteTTL)) {
-			return Rejected(ErrExpiredCredentials)
-		}
-	}
-	if policy.SessionIdleTTL > 0 {
-		lastSeen := session.LastSeenAt
-		if lastSeen.IsZero() {
-			lastSeen = session.CreatedAt
-		}
-		if lastSeen.IsZero() {
-			return Rejected(fmt.Errorf("%w: session activity time is required", ErrAuthenticationUnavailable))
-		}
-		if !now.Before(lastSeen.Add(policy.SessionIdleTTL)) {
-			return Rejected(ErrIdleExpired)
-		}
-	}
+	input := SessionEvaluationInput{Session: session, Policy: policy, Now: now}
 	if session.AuthVersion != 0 {
 		versions, ok := a.store.(SessionVersionProvider)
 		if !ok {
@@ -138,38 +111,24 @@ func (a *SessionAuthenticator) Authenticate(ctx context.Context, req AuthRequest
 		if versionErr != nil {
 			return Rejected(fmt.Errorf("%w: current auth version: %v", ErrAuthenticationUnavailable, versionErr))
 		}
-		if current != session.AuthVersion {
-			return Rejected(ErrStaleAuthVersion)
-		}
+		input.CurrentAuthVersion = &current
 	}
 	if policy.MaxActiveSessions > 0 {
-		limiter, ok := a.store.(SessionLimiter)
+		counter, ok := a.store.(SessionCounter)
 		if !ok {
-			return Rejected(fmt.Errorf("%w: session limiter is required", ErrAuthenticationUnavailable))
+			return Rejected(fmt.Errorf("%w: session counter is required", ErrAuthenticationUnavailable))
 		}
-		count, countErr := limiter.CountActiveSessions(ctx, session.Principal, session.AppID, session.Kind)
+		count, countErr := counter.CountActiveSessions(ctx, session.Principal, session.AppID, session.Kind)
 		if countErr != nil {
 			return Rejected(fmt.Errorf("%w: count active sessions: %v", ErrAuthenticationUnavailable, countErr))
 		}
-		if count > policy.MaxActiveSessions {
-			excess := count - policy.MaxActiveSessions
-			if revokeErr := limiter.RevokeOldestSessions(ctx, session.Principal, session.AppID, session.Kind, session.ID, excess); revokeErr != nil {
-				return Rejected(fmt.Errorf("%w: revoke excess sessions: %v", ErrAuthenticationUnavailable, revokeErr))
-			}
-			return Rejected(ErrSessionLimitExceeded)
-		}
+		input.ActiveSessions = &count
 	}
-	if policy.SlidingExpiration && policy.SessionIdleTTL > 0 {
-		toucher, ok := a.store.(SessionToucher)
-		if !ok {
-			return Rejected(fmt.Errorf("%w: session toucher is required", ErrAuthenticationUnavailable))
-		}
-		if touchErr := toucher.TouchSession(ctx, session.ID, now); touchErr != nil {
-			return Rejected(fmt.Errorf("%w: touch session: %v", ErrAuthenticationUnavailable, touchErr))
-		}
+	security, err := EvaluateSession(input)
+	if err != nil {
+		return RejectedContext(err, security)
 	}
-
-	return Authenticated(session.Principal.Clone(), MethodSession, session.Principal.Assurance)
+	return AuthenticatedContext(security, MethodSession, session.Principal.Assurance)
 }
 
 func singleCredential(credentials []Credential, kind string) (Credential, AuthResult) {

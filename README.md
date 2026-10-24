@@ -11,9 +11,11 @@ SDK 负责：
 - 密码、API Key、Client Secret 和 Refresh Token 的纯计算与状态转换；
 - JWT 签发、验签以及签名密钥元数据轮换；
 - Session、Bearer、API Key、mTLS 等认证结果的统一编排；
+- 完整安全上下文、凭证 Scope/Audience 交集和增强认证判断；
 - Capability、Permission、Module、Feature 和依赖关系注册；
 - 租户、项目、角色、授权、ABAC、显式拒绝和委托权限判断；
 - Client Credentials、Token Exchange、应用注册和安装状态机；
+- Subject/Actor、委托、凭证边界和约束合并的统一安全授权管线；
 - `net/http` 与 Gin 的请求适配器。
 
 宿主系统负责：
@@ -29,7 +31,7 @@ SDK 负责：
 | 包 | 能力 |
 |---|---|
 | 根包 `authz` | Registry、M2M、Token 接口、Token Exchange、通用授权协议 |
-| `authn` | Principal、认证器、Session/Bearer/API Key/mTLS 和认证编排 |
+| `authn` | Principal、安全上下文、认证器、Session/Bearer/API Key/mTLS、认证编排和 Step-up |
 | `authn/lifetime` | 多层凭证与 Token 生命周期策略交集 |
 | `credential` | 通用凭证模型和不可变生命周期状态机 |
 | `credential/password` | Argon2id、Pepper 和重哈希判断 |
@@ -43,6 +45,7 @@ SDK 负责：
 | `authz/ladon` | 可选的 Ladon 本地授权适配器 |
 | `middleware/httpauth` | `net/http` 请求提取、认证和授权适配器 |
 | `middleware/gin` | Gin 薄适配器 |
+| 根包 `AuthorizationPipeline` | 凭证 Scope、租户、Subject、Actor 和委托交集 |
 
 ## 快速示例：声明权限
 
@@ -126,6 +129,8 @@ JWT 默认只支持非对称 EdDSA 和 RS256，不实现或接受 `none`、HS256
 - [宿主接入指南](docs/security/host-integration.md)
 - [凭证与 Token 实现审查](docs/security/implementation-review.md)
 - [凭证与 Token 任务清单](docs/tasks/credential-token/README.md)
+- [安全上下文与增强认证设计](docs/security/step-up-and-security-context.md)
+- [安全上下文与增强认证任务清单](docs/tasks/security-context-step-up/README.md)
 
 ## 验证
 
@@ -137,4 +142,4 @@ go vet ./...
 go test '-coverprofile=coverage.out' ./...
 ```
 
-最近一次全仓语句覆盖率为 84.2%。
+最近一次全仓语句覆盖率为 84.3%。

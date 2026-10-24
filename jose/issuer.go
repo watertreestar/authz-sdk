@@ -130,6 +130,12 @@ func validateIdentity(identity root.TokenIdentity, now time.Time, maxTTL time.Du
 	if !uniqueNonEmpty(identity.Audience) || !uniqueNonEmpty(identity.Scopes) {
 		return ErrInvalidClaims
 	}
+	if identity.AuthenticationAssurance < 0 || !uniqueNonEmpty(identity.AuthenticationMethods) {
+		return ErrInvalidClaims
+	}
+	if !identity.AuthenticatedAt.IsZero() && identity.AuthenticatedAt.After(now) {
+		return ErrInvalidClaims
+	}
 	if identity.Subject.Actor != nil {
 		actor := identity.Subject.Actor
 		if actor.Type != root.SubjectService || actor.ID == "" || actor.TenantID != identity.Subject.TenantID {
@@ -186,18 +192,25 @@ func sign(signer crypto.Signer, algorithm keyring.Algorithm, input []byte) ([]by
 
 func wireFromIdentity(identity root.TokenIdentity) wireClaims {
 	wire := wireClaims{
-		Issuer:                identity.Issuer,
-		SubjectID:             identity.Subject.ID,
-		Audience:              append(audienceClaim(nil), identity.Audience...),
-		ExpiresAt:             identity.ExpiresAt.Unix(),
-		NotBefore:             identity.NotBefore.Unix(),
-		IssuedAt:              identity.IssuedAt.Unix(),
-		TokenID:               identity.TokenID,
-		TenantID:              identity.Subject.TenantID,
-		SubjectType:           string(identity.Subject.Type),
-		Scopes:                append([]string(nil), identity.Scopes...),
-		Attributes:            cloneMap(identity.Subject.Attributes),
-		AuthenticationVersion: identity.AuthenticationVersion,
+		Issuer:                  identity.Issuer,
+		SubjectID:               identity.Subject.ID,
+		Audience:                append(audienceClaim(nil), identity.Audience...),
+		ExpiresAt:               identity.ExpiresAt.Unix(),
+		NotBefore:               identity.NotBefore.Unix(),
+		IssuedAt:                identity.IssuedAt.Unix(),
+		TokenID:                 identity.TokenID,
+		TenantID:                identity.Subject.TenantID,
+		AppID:                   identity.AppID,
+		DelegationID:            identity.DelegationID,
+		SubjectType:             string(identity.Subject.Type),
+		Scopes:                  append([]string(nil), identity.Scopes...),
+		Attributes:              cloneMap(identity.Subject.Attributes),
+		AuthenticationMethods:   append([]string(nil), identity.AuthenticationMethods...),
+		AuthenticationAssurance: identity.AuthenticationAssurance,
+		AuthenticationVersion:   identity.AuthenticationVersion,
+	}
+	if !identity.AuthenticatedAt.IsZero() {
+		wire.AuthenticatedAt = identity.AuthenticatedAt.UTC().Truncate(time.Second).Unix()
 	}
 	if identity.Subject.Actor != nil {
 		wire.Actor = &actorClaim{

@@ -1,10 +1,10 @@
 # 凭证与 Token 实现审查
 
-审查日期：2026-10-22
+审查日期：2026-10-24
 
 ## 结论
 
-实现符合已批准的纯 SDK 设计。密码、API Key、Client Secret、签名密钥元数据、JWT 和 Refresh Token 已接入现有认证与 Token 协议，没有引入 HTTP 服务、持久化动作、私钥状态或凭证明文事件。
+实现符合已批准的纯 SDK 设计。密码、API Key、Client Secret、签名密钥元数据、JWT、Refresh Token、安全上下文、Step-up 和统一安全授权已接入现有协议，没有引入 HTTP 服务、持久化动作、私钥状态或凭证明文事件。
 
 ## 设计与代码追踪
 
@@ -19,6 +19,11 @@
 | JWT Claims 有边界 | issuer/audience/时间/最大寿命/密钥窗口检查 | 错误 audience、过期、未来 `nbf`、状态拒绝测试 |
 | Refresh Token 单次轮换 | `refresh.Machine.Rotate` 消费当前 Token | 连续轮换和状态版本测试 |
 | Refresh 重用撤销 Family | `OutcomeReuseDetected` 返回已撤销状态 | 已消费 Token 重用测试 |
+| 完整安全上下文 | `SecurityContext` 分离 Principal 与凭证边界 | 克隆隔离、多凭证 Scope/Audience 交集和最早过期测试 |
+| Step-up 失败关闭 | 强度、时效和必需方式联合判断 | 过旧、未来时间、缺失方式、旧 Token 和成功路径测试 |
+| 统一安全授权 | `AuthorizationPipeline` 固定顺序执行边界与双重授权 | 空 Scope、越权 Scope、Actor、委托和约束合并测试 |
+| Session 无写动作 | `EvaluateSession` 只返回 `SessionEffect` | Touch/超额撤销意图及旧写接口不调用测试 |
+| Refresh 默认最小化 | M2M、委托默认拒绝并受生命周期策略约束 | 默认拒绝、显式 Service 开放和策略 TTL 测试 |
 | 宿主拥有全部 I/O | Store、Resolver、Provider 均为接口 | 导入和调用点审查 |
 
 ## 现有接口兼容性
@@ -29,6 +34,9 @@
 - `apikey.ClientCredentialVerifier` 实现根包 `ClientCredentialVerifier`；
 - `TokenIdentity` 只增加 `IssuedAt`、`NotBefore` 和 `AuthenticationVersion` 字段，旧复合字面量仍可编译；
 - Client Credentials 和 Token Exchange 保留自身计算的主体、Scope、Audience 和最大过期时间，同时接收 Issuer 产生的 issuer、`jti`、时间与版本元数据。
+- `AuthResult.Principal`、旧 `Authorizer`、`PrincipalFromContext` 和 `Require` 保持兼容；新代码优先使用 `SecurityContext`、`SecurityAuthorizer` 和 `RequireSecurity`；
+- 旧 JWT 可继续普通验证，但没有 `auth_time`、`amr`、`assurance` 时不能满足对应 Step-up；
+- 旧 API Key 未声明边界时保持兼容的不受限语义，新记录应显式设置 `ScopeBound` 和 `AudienceBound`。
 
 ## 边界审查
 
@@ -39,7 +47,7 @@
 - 没有 `sql.Open`、持久化写入或文件写入调用；
 - 状态和事件中没有私钥、Pepper 值、摘要密钥、密码、API Key、Client Secret 或 Refresh Token 明文。
 
-已有 `middleware` 包属于请求适配器，不会启动服务。本次新增的一向校验值、API/Refresh HMAC 摘要和密码编码值可以序列化，用于宿主保存快照。
+已有 `middleware` 包属于请求适配器，不会启动服务。本次新增的单向校验值、API/Refresh HMAC 摘要和密码编码值可以序列化，用于宿主保存快照。
 
 ## 验证结果
 
@@ -51,20 +59,24 @@ go mod tidy
 go test ./...
 go test -race ./...
 go vet ./...
-go test -coverprofile=coverage.out ./...
+go test '-coverprofile=coverage.out' ./...
 ```
 
 语句覆盖率：
 
 | 包 | 覆盖率 |
 |---|---:|
-| 全模块 | 84.2% |
-| `credential` | 92.0% |
+| 全模块 | 84.3% |
+| `authn` | 83.9% |
+| 根包（含统一安全授权） | 82.4% |
+| `credential` | 86.6% |
 | `credential/apikey` | 86.0% |
 | `credential/password` | 81.6% |
-| `credential/refresh` | 84.7% |
-| `jose` | 84.0% |
+| `credential/refresh` | 85.5% |
+| `jose` | 83.3% |
 | `keyring` | 81.0% |
+| `middleware/gin` | 90.0% |
+| `middleware/httpauth` | 81.1% |
 
 `coverage.out` 是生成的合并覆盖率文件，不作为源码提交。密码校验值、Opaque Key、JWT 和 Refresh Token 解析器的 Fuzz Seed 会随普通 `go test` 执行。
 
@@ -79,4 +91,4 @@ go test -coverprofile=coverage.out ./...
 
 ## 验收结论
 
-六项实现任务及其验收标准均已满足。只要宿主提供密钥 Provider 和原子持久化，新安全能力即可在保持纯模型/状态机 SDK 边界的前提下投入集成。
+凭证与 Token 六项任务、安全上下文与增强认证五项任务及其验收标准均已满足。只要宿主提供密钥 Provider、状态读取和原子提交能力，新安全能力即可在保持纯模型/状态机 SDK 边界的前提下投入集成。

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	authz "authz-sdk"
 	"authz-sdk/authn"
@@ -23,6 +24,16 @@ type fakeAuthorizer struct {
 	decision authz.Decision
 	err      error
 	calls    int
+}
+
+type fakeSecurityAuthorizer struct {
+	decision authz.Decision
+	calls    int
+}
+
+func (a *fakeSecurityAuthorizer) AuthorizeSecurity(context.Context, authn.SecurityContext, string, authz.Resource) (authz.Decision, error) {
+	a.calls++
+	return a.decision, nil
 }
 
 func (a *fakeAuthorizer) Authorize(context.Context, authz.Subject, string, authz.Resource) (authz.Decision, error) {
@@ -84,6 +95,45 @@ func TestGinMiddlewareAbortsFailures(t *testing.T) {
 			engine.ServeHTTP(response, httptest.NewRequest("GET", "/", nil))
 			if response.Code != tt.status || handled != 0 || response.Body.Len() == 0 {
 				t.Fatalf("status=%d body=%q handled=%d", response.Code, response.Body.String(), handled)
+			}
+		})
+	}
+}
+
+func TestGinRequireSecurity(t *testing.T) {
+	ginframework.SetMode(ginframework.TestMode)
+	security := authn.SecurityContext{
+		Principal: authn.Principal{Type: authn.PrincipalUser, ID: "u1", TenantID: "t1"},
+		Credential: authn.CredentialContext{Evidence: []authn.AuthenticationEvidence{
+			{Method: authn.MethodPassword, Assurance: 1, AuthenticatedAt: time.Now()},
+		}},
+	}
+	resolve := func(*http.Request) (authz.Resource, error) { return authz.Resource{TenantID: "t1"}, nil }
+	tests := []struct {
+		name        string
+		requirement authn.StepUpRequirement
+		decision    authz.Decision
+		status      int
+		wantCalls   int
+	}{
+		{name: "step-up", requirement: authn.StepUpRequirement{MinimumAssurance: 2}, decision: authz.Decision{Effect: authz.EffectAllow}, status: http.StatusUnauthorized},
+		{name: "scope denied", decision: authz.Decision{Effect: authz.EffectDeny}, status: http.StatusForbidden, wantCalls: 1},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			engine := ginframework.New()
+			authorizer := &fakeSecurityAuthorizer{decision: test.decision}
+			engine.Use(func(ctx *ginframework.Context) {
+				ctx.Request = ctx.Request.WithContext(httpauth.WithSecurityContext(ctx.Request.Context(), security))
+				ctx.Next()
+			})
+			engine.Use(RequireSecurity(authorizer, "order:cancel", resolve, test.requirement))
+			handled := 0
+			engine.GET("/", func(*ginframework.Context) { handled++ })
+			response := httptest.NewRecorder()
+			engine.ServeHTTP(response, httptest.NewRequest("GET", "/", nil))
+			if response.Code != test.status || authorizer.calls != test.wantCalls || handled != 0 {
+				t.Fatalf("status=%d calls=%d handled=%d", response.Code, authorizer.calls, handled)
 			}
 		})
 	}

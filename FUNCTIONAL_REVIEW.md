@@ -13,6 +13,8 @@
 
 认证、凭证和 Token 能力的独立审查见[凭证与 Token 实现审查](docs/security/implementation-review.md)。
 
+本次兼容 V2 补齐还覆盖 `SecurityContext`、Step-up、凭证 Scope/Audience、Subject/Actor 双重授权和 Session 副作用意图；详细设计见[安全上下文与增强认证设计](docs/security/step-up-and-security-context.md)。
+
 ## 架构结论
 
 实现遵循函数核心边界：
@@ -63,6 +65,9 @@
 - ABAC Condition 使用确定性 AND 语义；
 - 委托请求要求 Subject 和 Actor 都被允许；
 - 缺少授权、未知 Tenant 或未知 Project 时默认拒绝。
+- `AuthorizationPipeline` 在基础 Authorizer 外统一执行凭证过期、空 Audience、Scope 和租户边界；
+- 存在 Actor 时必须有 `DelegationID`，Subject 与 Actor 都允许后才合并结构化约束；
+- `order:read` 等凭证 Scope 不会因主体拥有更高权限而扩大为 `order:cancel`。
 
 ### 应用生命周期
 
@@ -115,7 +120,7 @@ go vet ./...
 
 | 包 | 覆盖率 |
 |---|---:|
-| 全模块 | 84.2% |
+| 全模块 | 84.3% |
 | `tenant` | 84.4% |
 | `appreg` | 85.5% |
 | `dep` | 96.2% |

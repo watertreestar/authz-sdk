@@ -421,32 +421,60 @@ type AuthMethodPolicy struct {
 
 每个应用可以独立决定是否支持密码、短信、OIDC、Session、API Key、Bearer 或 mTLS。
 
-## 6. 统一 Principal
+### 5.5 安全上下文与增强认证
 
-所有认证方式最终转换为统一身份：
+当前 SDK 使用兼容 V2 模型：`Principal` 只表达“是谁”，`SecurityContext` 同时表达主体、凭证边界、认证证据和需要宿主提交的会话副作用。
 
 ```go
-type Principal struct {
-	Subject Subject
-	Actor   *Subject
+type SecurityContext struct {
+	Principal      Principal
+	Credential     CredentialContext
+	SessionEffects []SessionEffect
+}
 
-	TenantID string
-	AppID    string
-
-	Method    AuthMethod
-	Assurance AssuranceLevel
-
+type CredentialContext struct {
+	Kind         string
+	AppID        string
 	SessionID    string
 	CredentialID string
 	TokenID      string
 	DelegationID string
+	ScopeBound   bool
+	Scopes       []string
+	AudienceBound bool
+	Audience     []string
+	ExpiresAt    time.Time
+	Evidence     []AuthenticationEvidence
+}
+```
 
-	Scopes   []string
-	Audience []string
+`ScopeBound` 和 `AudienceBound` 用于区分“不受该维度限制”和“被限制为空集合”。被限制为空集合必须默认拒绝，不能解释为无限权限。多凭证认证时，Scope、Audience 和过期时间分别取交集、交集和最早时间。
 
-	AuthenticatedAt time.Time
-	ExpiresAt       time.Time
-	Attributes      map[string]string
+敏感操作通过 `StepUpRequirement` 声明最低强度、最长认证时效和必需认证方式：
+
+```go
+type StepUpRequirement struct {
+	MinimumAssurance int
+	MaximumAge       time.Duration
+	RequiredMethods  []AuthMethod
+}
+```
+
+SDK 只判断现有认证证据是否满足要求并返回 `StepUpChallenge`，不生成验证码、不启动 MFA 流程、不保存 Challenge。配置时效窗口后，每个必需认证方式都必须在窗口内完成；缺失、过旧、未来时间或强度不足均失败关闭。宿主完成重新认证后，应签发包含新 `auth_time`、`amr` 和 `assurance` 的 Session 或 Token，再重试敏感操作。
+
+## 6. 统一 Principal 与凭证边界
+
+所有认证方式最终产生 `SecurityContext`。其中 `Principal` 是稳定身份，凭证 ID、Scope、Audience、过期时间和认证证据属于 `CredentialContext`，避免把“主体拥有的权限”和“本次凭证允许使用的权限”混为一谈。
+
+```go
+type Principal struct {
+	Type       PrincipalType
+	ID         string
+	TenantID   string
+	Actor      *Principal
+	Attributes map[string]any
+	Methods    []AuthMethod
+	Assurance  int
 }
 ```
 
@@ -460,6 +488,8 @@ type Principal struct {
 ```
 
 `Subject` 是权限计算对象，`Actor` 是实际操作方，两者都必须写入审计日志。
+
+统一授权管线按固定顺序执行：安全上下文有效性、凭证过期、Audience 空约束、凭证 Scope、租户边界、Subject 授权、DelegationID、Actor 授权和约束合并。存在 Actor 时要求 Subject 与 Actor 都允许，且必须携带有效委托标识。
 
 ## 7. Session 与 Token
 

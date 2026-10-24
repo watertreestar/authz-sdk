@@ -3,6 +3,7 @@ package authz
 import (
 	"context"
 
+	"authz-sdk/authn"
 	authorization "authz-sdk/authz"
 )
 
@@ -62,6 +63,12 @@ func (d Decision) IsAllowed() bool {
 // Authorizer is implemented by local, cached, or remote authorization backends.
 type Authorizer interface {
 	Authorize(ctx context.Context, subject Subject, permission string, resource Resource) (Decision, error)
+}
+
+// SecurityAuthorizer consumes the complete authentication result and can
+// enforce credential and delegation boundaries that are not part of Subject.
+type SecurityAuthorizer interface {
+	AuthorizeSecurity(ctx context.Context, security authn.SecurityContext, permission string, resource Resource) (Decision, error)
 }
 
 // TokenVerifier authenticates an access token and returns its normalized identity.

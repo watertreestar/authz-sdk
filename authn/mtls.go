@@ -5,26 +5,32 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 const CredentialMTLS = "mtls"
 
 type MTLSIdentity struct {
-	Principal Principal
-	Assurance int
+	Principal       Principal
+	CredentialID    string
+	AuthenticatedAt time.Time
+	Assurance       int
 }
 
 type MTLSVerifier interface {
 	VerifyMTLS(ctx context.Context, fingerprint string, attributes map[string]string) (MTLSIdentity, error)
 }
 
-type MTLSAuthenticator struct{ verifier MTLSVerifier }
+type MTLSAuthenticator struct {
+	verifier MTLSVerifier
+	now      func() time.Time
+}
 
 func NewMTLSAuthenticator(verifier MTLSVerifier) (*MTLSAuthenticator, error) {
 	if verifier == nil {
 		return nil, errors.New("mtls verifier is required")
 	}
-	return &MTLSAuthenticator{verifier: verifier}, nil
+	return &MTLSAuthenticator{verifier: verifier, now: time.Now}, nil
 }
 
 func (a *MTLSAuthenticator) Name() string       { return "mtls" }
@@ -46,5 +52,19 @@ func (a *MTLSAuthenticator) Authenticate(ctx context.Context, req AuthRequest) A
 		}
 		return Rejected(fmt.Errorf("%w: mtls verification failed", ErrInvalidCredentials))
 	}
-	return Authenticated(identity.Principal.Clone(), MethodMTLS, identity.Assurance)
+	authenticatedAt := identity.AuthenticatedAt
+	if authenticatedAt.IsZero() {
+		authenticatedAt = a.now()
+	}
+	credentialID := identity.CredentialID
+	if credentialID == "" {
+		credentialID = fingerprint
+	}
+	return AuthenticatedContext(SecurityContext{
+		Principal: identity.Principal.Clone(),
+		Credential: CredentialContext{
+			Kind: CredentialMTLS, CredentialID: credentialID,
+			Evidence: []AuthenticationEvidence{{Method: MethodMTLS, Assurance: identity.Assurance, AuthenticatedAt: authenticatedAt}},
+		},
+	}, MethodMTLS, identity.Assurance)
 }

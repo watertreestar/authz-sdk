@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -78,11 +80,19 @@ func (s *ClientCredentialsService) Exchange(ctx context.Context, request AccessT
 	if policy.AccessTokenTTL <= 0 {
 		return IssuedToken{}, fmt.Errorf("%w: access token ttl is required", ErrTokenIssuance)
 	}
+	authenticationMethod := request.Credential.Type
+	if authenticationMethod == "" {
+		authenticationMethod = "client_secret"
+	}
+	issuedAt := s.now()
 	identity := TokenIdentity{
-		Subject:   Subject{Type: SubjectService, ID: client.ID, TenantID: client.TenantID, Attributes: cloneStringMap(client.Attributes)},
-		Scopes:    scopes,
-		Audience:  []string{request.Audience},
-		ExpiresAt: s.now().Add(policy.AccessTokenTTL),
+		Subject:                 Subject{Type: SubjectService, ID: client.ID, TenantID: client.TenantID, Attributes: cloneStringMap(client.Attributes)},
+		Scopes:                  scopes,
+		Audience:                []string{request.Audience},
+		ExpiresAt:               issuedAt.Add(policy.AccessTokenTTL),
+		AuthenticatedAt:         issuedAt,
+		AuthenticationMethods:   []string{authenticationMethod},
+		AuthenticationAssurance: 1,
 	}
 	issued, err := s.issuer.IssueToken(ctx, TokenIssueRequest{Identity: identity, TTL: policy.AccessTokenTTL})
 	if err != nil {
@@ -96,8 +106,20 @@ func (s *ClientCredentialsService) Exchange(ctx context.Context, request AccessT
 }
 
 func mergeIssuedIdentity(base, signed TokenIdentity) (TokenIdentity, error) {
-	if signed.Subject.ID != "" && (signed.Subject.Type != base.Subject.Type || signed.Subject.ID != base.Subject.ID || signed.Subject.TenantID != base.Subject.TenantID) {
-		return TokenIdentity{}, fmt.Errorf("%w: issuer changed token subject", ErrTokenIssuance)
+	// A complete identity returned by the issuer must not rewrite any security
+	// boundary selected before signing. Only issuance metadata and a shorter
+	// expiration are issuer-owned.
+	if signed.Subject.ID != "" {
+		if !sameTokenSubject(signed.Subject, base.Subject) {
+			return TokenIdentity{}, fmt.Errorf("%w: issuer changed token subject", ErrTokenIssuance)
+		}
+		if !slices.Equal(signed.Scopes, base.Scopes) || !slices.Equal(signed.Audience, base.Audience) ||
+			signed.AppID != base.AppID || signed.DelegationID != base.DelegationID ||
+			!signed.AuthenticatedAt.Equal(base.AuthenticatedAt) ||
+			!slices.Equal(signed.AuthenticationMethods, base.AuthenticationMethods) ||
+			signed.AuthenticationAssurance != base.AuthenticationAssurance {
+			return TokenIdentity{}, fmt.Errorf("%w: issuer changed token security boundaries", ErrTokenIssuance)
+		}
 	}
 	if !signed.ExpiresAt.IsZero() {
 		if signed.ExpiresAt.After(base.ExpiresAt) {
@@ -111,6 +133,16 @@ func mergeIssuedIdentity(base, signed TokenIdentity) (TokenIdentity, error) {
 	base.NotBefore = signed.NotBefore
 	base.AuthenticationVersion = signed.AuthenticationVersion
 	return base, nil
+}
+
+func sameTokenSubject(left, right Subject) bool {
+	if left.Type != right.Type || left.ID != right.ID || left.TenantID != right.TenantID || !maps.Equal(left.Attributes, right.Attributes) {
+		return false
+	}
+	if left.Actor == nil || right.Actor == nil {
+		return left.Actor == nil && right.Actor == nil
+	}
+	return sameTokenSubject(*left.Actor, *right.Actor)
 }
 
 func cloneStringMap(values map[string]string) map[string]string {

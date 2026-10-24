@@ -100,15 +100,16 @@ func TestSessionAuthenticatorLifecycle(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	base := Session{ID: "s1", Principal: Principal{Type: PrincipalUser, ID: "u1", TenantID: "t1"}, TenantID: "t1", CreatedAt: now.Add(-time.Hour), LastSeenAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), AuthVersion: 2}
 	tests := []struct {
-		name    string
-		mutate  func(*lifecycleSessionStore)
-		wantErr error
-		touched bool
+		name       string
+		mutate     func(*lifecycleSessionStore)
+		wantErr    error
+		wantEffect SessionEffectType
+		wantCount  int
 	}{
 		{name: "success and touch", mutate: func(store *lifecycleSessionStore) {
 			store.policy = lifetime.ResolvedPolicy{SessionIdleTTL: 5 * time.Minute, SlidingExpiration: true}
 			store.version = 2
-		}, touched: true},
+		}, wantEffect: SessionEffectTouch},
 		{name: "idle expired", mutate: func(store *lifecycleSessionStore) {
 			store.policy = lifetime.ResolvedPolicy{SessionIdleTTL: 30 * time.Second}
 			store.version = 2
@@ -118,7 +119,7 @@ func TestSessionAuthenticatorLifecycle(t *testing.T) {
 			store.policy = lifetime.ResolvedPolicy{MaxActiveSessions: 2}
 			store.version = 2
 			store.active = 4
-		}, wantErr: ErrSessionLimitExceeded},
+		}, wantErr: ErrSessionLimitExceeded, wantEffect: SessionEffectRevokeExcess, wantCount: 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -135,11 +136,13 @@ func TestSessionAuthenticatorLifecycle(t *testing.T) {
 			if tt.wantErr == nil && result.Status != AuthAuthenticated {
 				t.Fatalf("result = %#v", result)
 			}
-			if store.touched != tt.touched {
-				t.Fatalf("touched = %v", store.touched)
+			if store.touched || store.revokedCount != 0 {
+				t.Fatalf("session authentication executed writes: touched=%v revoked=%d", store.touched, store.revokedCount)
 			}
-			if errors.Is(tt.wantErr, ErrSessionLimitExceeded) && store.revokedCount != 2 {
-				t.Fatalf("revoked = %d", store.revokedCount)
+			if tt.wantEffect != "" {
+				if len(result.SecurityContext.SessionEffects) != 1 || result.SecurityContext.SessionEffects[0].Type != tt.wantEffect || result.SecurityContext.SessionEffects[0].Count != tt.wantCount {
+					t.Fatalf("effects = %#v", result.SecurityContext.SessionEffects)
+				}
 			}
 		})
 	}

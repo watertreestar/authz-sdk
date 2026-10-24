@@ -9,7 +9,7 @@
 3. 移动端、PC/Web 端和后端服务应如何完成认证；
 4. 认证成功后，业务服务应如何执行多租户授权。
 
-本文描述的是当前源码已经实现的能力，不把长期规划当作现成功能。
+本文描述的是当前源码已经实现的能力，不把长期规划当作已完成功能。
 
 ## 2. SDK 定位
 
@@ -47,6 +47,8 @@ SDK 不执行以下动作：
 |---|---|---|
 | 认证主体 | User/Service Principal、Actor、属性、认证方式和认证强度 | `authn`、根包 |
 | 认证编排 | First/Any/All、多凭证冲突、防认证降级、租户边界 | `authn.Manager` |
+| 安全上下文 | Principal、凭证 Scope/Audience、过期时间、认证证据和会话副作用 | `authn.SecurityContext` |
+| 增强认证 | 最低认证强度、认证时效、必需方式和结构化 Challenge | `authn.EvaluateStepUp` |
 | 浏览器会话 | Session 加载协议、绝对/空闲过期、版本和数量扩展点 | `authn`、`authn/lifetime` |
 | 密码 | Argon2id、随机盐、Pepper Provider、参数上限、重哈希判断 | `credential/password` |
 | API Key | 一次性明文、Public ID、HMAC 摘要、过期/撤销验证 | `credential/apikey` |
@@ -57,6 +59,7 @@ SDK 不执行以下动作：
 | mTLS | 只接受 Go `VerifiedChains` 中已验证的客户端证书 | `authn` |
 | M2M | Client、Audience、Scope 降权、Client Credentials | 根包 |
 | 委托调用 | Token Exchange、Subject/Actor、DelegationValidator、范围交集 | 根包、`appreg` |
+| 统一安全授权 | 凭证 Scope、租户、Subject、Actor、委托和约束的固定顺序交集 | `AuthorizationPipeline` |
 | 权限注册 | Capability、Permission、API、Module、Feature | 根包 Registry |
 | 权限依赖 | DAG、闭包、拓扑排序、级联撤销分析 | `dep`、Registry |
 | 多租户授权 | Tenant、Project、Role、Assignment、Entitlement、Policy | `tenant` |
@@ -106,6 +109,8 @@ SDK 不执行以下动作：
 
 宿主职责：提供登录与刷新 Endpoint、设备风控、MFA、限流、原子保存 Refresh Family。Go SDK 通常运行在服务端，不直接嵌入 iOS/Android 应用。
 
+支付、修改安全设置等敏感操作应额外调用 Step-up 判断。服务端返回 401 和不含秘密的 Challenge 信息，移动端完成密码、TOTP、WebAuthn 等宿主流程后换取带新认证证据的 Token。SDK 不实现验证码或设备 UI。
+
 ### 5.2 PC 原生客户端
 
 PC 客户端与移动端类似，优先使用短期 Access Token 和轮换 Refresh Token。凭证应放入操作系统凭证库，例如 Windows Credential Manager、macOS Keychain 或 Linux Secret Service。
@@ -126,6 +131,8 @@ PC 客户端与移动端类似，优先使用短期 Access Token 和轮换 Refre
 ```
 
 宿主必须设置 `Secure`、`HttpOnly`、合适的 `SameSite`，并提供 CSRF 防护。SDK 只定义 Session 加载和生命周期扩展接口，不保存 Cookie 或 Session。
+
+管理后台的导出、退款、角色变更等操作可使用 `RequireSecurity` 声明增强认证条件。Session 评估只返回 `touch` 或超额撤销意图，宿主在自己的事务中决定是否提交，不会由 SDK 写入 Session Store。
 
 SPA 也可以使用 Bearer Token，但应慎重评估 XSS 风险。不要把长期 Refresh Token 放入可被普通 JavaScript 读取的存储中。
 
@@ -292,6 +299,35 @@ result := manager.Authenticate(ctx, request)
 
 只要请求携带了某种无效凭证，Manager 就拒绝请求，不会降级到更弱的认证方式。
 
+### 6.7 安全上下文与增强认证
+
+普通请求可以继续读取兼容的 `Principal`；新接入应使用完整安全上下文：
+
+```go
+security := result.SecurityContext
+
+err := authn.EvaluateStepUp(security, authn.StepUpRequirement{
+	MinimumAssurance: 2,
+	MaximumAge:       10 * time.Minute,
+	RequiredMethods:  []authn.AuthMethod{authn.MethodPassword, authn.MethodTOTP},
+}, time.Now())
+```
+
+JWT 可携带 `auth_time`、`amr`、`assurance`、`app_id` 和 `delegation_id`。旧 Token 仍可做普通验签，但因缺少认证证据，不能满足需要时效、强度或指定方式的 Step-up。
+
+### 6.8 Refresh 策略
+
+优先调用 `IssueWithPolicy`，使 `AllowRefresh` 和 `RefreshTokenTTL` 在创建 Family 前生效。Service/M2M 和带 `DelegationID` 的请求默认禁止 Refresh；只有宿主明确设置 `AllowServiceSubjects` 才能为服务主体开放，委托 Token 始终不应刷新。
+
+### 6.9 统一安全授权
+
+```go
+pipeline, _ := authz.NewAuthorizationPipeline(baseAuthorizer, registry)
+decision, err := pipeline.AuthorizeSecurity(ctx, security, "order:cancel", resource)
+```
+
+管线先限制凭证 Scope 和租户，再计算 Subject 权限；存在 Actor 时还要求 `DelegationID`，并对 Actor 执行第二次授权。只有两者都允许才合并约束。`order:read` Scope 不能调用 `order:cancel`，即使主体角色本身拥有该权限。
+
 ## 7. 授权能力使用方式
 
 ### 7.1 注册业务能力与权限
@@ -444,11 +480,14 @@ COMMIT
 
 - SDK 不提供 OAuth2/OIDC Authorization Code、PKCE、SAML 或社交登录 Endpoint；
 - 不提供 TOTP、WebAuthn/Passkey 和完整 MFA 流程；
+- Step-up 只评估证据并生成 Challenge，不生成或持久化 MFA Challenge；
 - 不发布 JWKS，只提供公私钥 Provider 协议；
 - 不保存 Session、账号、凭证、状态快照或事件；
 - Snapshot 使用切片查找，超大规模数据应由宿主构建索引；
 - JWT 使用严格 Claim 配置，面向宽松第三方 OIDC Token 时可实现独立 `TokenVerifier`；
 - 多状态机之间的跨聚合事务由宿主协调。
+- 旧 API Key 记录若未设置 `ScopeBound`/`AudienceBound`，按兼容语义视为该维度不受限；新记录建议显式绑定最小 Scope 和 Audience；
+- 当前未实现 Account、IdentityBinding、完整 PasswordAuthenticator、OIDC/SAML Endpoint 和完整管理员 RunAs 子 Session。
 
 ## 13. 接入顺序建议
 
@@ -457,10 +496,13 @@ COMMIT
 3. 实现宿主的账号、凭证快照和 Provider；
 4. 选择 Session 或 Access/Refresh Token 认证方案；
 5. 接入 `authn.Manager`，保证无效凭证不降级；
-6. 建立 `tenant.State` 持久化和乐观锁；
-7. 将业务请求映射为 Subject、Permission、Resource；
-8. 加入审计、限流、密钥轮换和撤销运营流程；
-9. 最后接入 HTTP/Gin 适配器，保持领域逻辑与传输层分离。
+6. 新接入使用 `SecurityContext`，为 API Key、Session 和 Token 显式绑定 Scope/Audience；
+7. 使用 `AuthorizationPipeline` 统一凭证、主体和代理者边界；
+8. 为敏感操作配置 `StepUpRequirement`，由宿主实现实际重新认证；
+9. 建立 `tenant.State` 持久化和乐观锁；
+10. 将业务请求映射为 Subject、Permission、Resource；
+11. 加入审计、限流、密钥轮换和撤销运营流程；
+12. 最后接入 HTTP/Gin 适配器，保持领域逻辑与传输层分离。
 
 ## 14. 验收状态
 
@@ -469,7 +511,7 @@ COMMIT
 - `go test ./...` 通过；
 - `go test -race ./...` 通过；
 - `go vet ./...` 通过；
-- 全仓语句覆盖率 84.2%；
+- 全仓语句覆盖率 84.3%；
 - `credential`、`apikey`、`password`、`refresh`、`jose` 和 `keyring` 覆盖率均超过 80%。
 
 详细设计和审查证据见：
@@ -477,3 +519,4 @@ COMMIT
 - [租户授权集成功能审查](FUNCTIONAL_REVIEW.md)
 - [凭证与 Token 总体架构](docs/security/architecture.md)
 - [凭证与 Token 实现审查](docs/security/implementation-review.md)
+- [安全上下文与增强认证设计](docs/security/step-up-and-security-context.md)

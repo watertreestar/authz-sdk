@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	authz "authz-sdk"
 	"authz-sdk/authn"
@@ -18,6 +19,17 @@ type fakeAuthorizer struct {
 	subject    authz.Subject
 	permission string
 	resource   authz.Resource
+}
+
+type fakeSecurityAuthorizer struct {
+	decision authz.Decision
+	err      error
+	calls    int
+}
+
+func (a *fakeSecurityAuthorizer) AuthorizeSecurity(context.Context, authn.SecurityContext, string, authz.Resource) (authz.Decision, error) {
+	a.calls++
+	return a.decision, a.err
 }
 
 func (a *fakeAuthorizer) Authorize(_ context.Context, subject authz.Subject, permission string, resource authz.Resource) (authz.Decision, error) {
@@ -84,4 +96,42 @@ func TestRequireFailuresSkipDownstream(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRequireSecurityStepUpAndAuthorization(t *testing.T) {
+	now := time.Now()
+	resolve := func(*http.Request) (authz.Resource, error) { return authz.Resource{TenantID: "t1"}, nil }
+	security := authn.SecurityContext{
+		Principal: authn.Principal{Type: authn.PrincipalUser, ID: "u1", TenantID: "t1"},
+		Credential: authn.CredentialContext{Evidence: []authn.AuthenticationEvidence{
+			{Method: authn.MethodPassword, Assurance: 1, AuthenticatedAt: now},
+		}},
+	}
+
+	t.Run("Step-up不足返回401", func(t *testing.T) {
+		authorizer := &fakeSecurityAuthorizer{decision: authz.Decision{Effect: authz.EffectAllow}}
+		handler := RequireSecurity(authorizer, "order:cancel", resolve, authn.StepUpRequirement{MinimumAssurance: 2})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			t.Fatal("downstream handler must not run")
+		}))
+		request := httptest.NewRequest("POST", "/orders/1/cancel", nil)
+		request = request.WithContext(WithSecurityContext(request.Context(), security))
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusUnauthorized || authorizer.calls != 0 {
+			t.Fatalf("status=%d calls=%d", response.Code, authorizer.calls)
+		}
+	})
+
+	t.Run("凭证范围拒绝返回403", func(t *testing.T) {
+		authorizer := &fakeSecurityAuthorizer{decision: authz.Decision{Effect: authz.EffectDeny}}
+		called := 0
+		handler := RequireSecurity(authorizer, "order:cancel", resolve, authn.StepUpRequirement{})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called++ }))
+		request := httptest.NewRequest("POST", "/orders/1/cancel", nil)
+		request = request.WithContext(WithSecurityContext(request.Context(), security))
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusForbidden || authorizer.calls != 1 || called != 0 {
+			t.Fatalf("status=%d calls=%d downstream=%d", response.Code, authorizer.calls, called)
+		}
+	})
 }

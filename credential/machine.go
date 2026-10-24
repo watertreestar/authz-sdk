@@ -150,6 +150,15 @@ func normalizeNewRecord(record Record, now time.Time) (Record, error) {
 	record.PublicID = strings.TrimSpace(record.PublicID)
 	record.Verifier.Scheme = strings.TrimSpace(record.Verifier.Scheme)
 	record.Verifier.KeyID = strings.TrimSpace(record.Verifier.KeyID)
+	var valid bool
+	record.Scopes, valid = uniqueNonEmptyStrings(record.Scopes)
+	if !valid {
+		return Record{}, fmt.Errorf("%w: invalid credential scope", ErrInvalidRecord)
+	}
+	record.Audience, valid = uniqueNonEmptyStrings(record.Audience)
+	if !valid {
+		return Record{}, fmt.Errorf("%w: invalid credential audience", ErrInvalidRecord)
+	}
 	if record.ID == "" || record.Subject.ID == "" || record.Verifier.Scheme == "" || record.Verifier.Value == "" {
 		return Record{}, ErrInvalidRecord
 	}
@@ -181,6 +190,23 @@ func normalizeNewRecord(record Record, now time.Time) (Record, error) {
 	record.CreatedAt = now
 	record.UpdatedAt = now
 	return record, nil
+}
+
+func uniqueNonEmptyStrings(values []string) ([]string, bool) {
+	seen := make(map[string]struct{}, len(values))
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			return nil, false
+		}
+		if _, exists := seen[value]; exists {
+			continue
+		}
+		seen[value] = struct{}{}
+		result = append(result, value)
+	}
+	return result, true
 }
 
 func recordIndex(state State, id string) int {

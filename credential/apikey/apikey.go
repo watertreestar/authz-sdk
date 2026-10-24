@@ -174,9 +174,14 @@ func (v *APIKeyVerifier) VerifyAPIKey(ctx context.Context, raw string) (authn.AP
 	}
 	principalType := authn.PrincipalType(record.Subject.Type)
 	return authn.APIKeyIdentity{
-		Principal: authn.Principal{Type: principalType, ID: record.Subject.ID, TenantID: record.Subject.TenantID, Assurance: v.assurance},
-		ExpiresAt: record.ExpiresAt,
-		Assurance: v.assurance,
+		Principal:     authn.Principal{Type: principalType, ID: record.Subject.ID, TenantID: record.Subject.TenantID, Assurance: v.assurance},
+		CredentialID:  record.ID,
+		ScopeBound:    record.ScopeBound,
+		Scopes:        append([]string(nil), record.Scopes...),
+		AudienceBound: record.AudienceBound,
+		Audience:      append([]string(nil), record.Audience...),
+		ExpiresAt:     record.ExpiresAt,
+		Assurance:     v.assurance,
 	}, nil
 }
 

@@ -17,13 +17,22 @@ type SessionVersionProvider interface {
 	CurrentAuthVersion(ctx context.Context, principal Principal) (int64, error)
 }
 
-// SessionToucher records successful activity for sliding expiration.
+// SessionToucher is retained for source compatibility. SDK evaluation never
+// calls it and returns SessionEffectTouch instead.
+// Deprecated: the host should commit SessionEffects returned by authentication.
 type SessionToucher interface {
 	TouchSession(ctx context.Context, sessionID string, seenAt time.Time) error
 }
 
-// SessionLimiter counts sessions and revokes the oldest excess sessions.
-type SessionLimiter interface {
+// SessionCounter supplies the read-only count needed by pure evaluation.
+type SessionCounter interface {
 	CountActiveSessions(ctx context.Context, principal Principal, appID, kind string) (int, error)
+}
+
+// SessionLimiter is retained for source compatibility. New SDK code only uses
+// its read-only SessionCounter portion and never calls the write method.
+// Deprecated: the host should commit SessionEffects returned by authentication.
+type SessionLimiter interface {
+	SessionCounter
 	RevokeOldestSessions(ctx context.Context, principal Principal, appID, kind, excludeSessionID string, count int) error
 }

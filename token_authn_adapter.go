@@ -48,11 +48,22 @@ func (a *TokenAuthnAdapter) VerifyBearer(ctx context.Context, rawToken, expected
 		return authn.BearerIdentity{}, err
 	}
 	return authn.BearerIdentity{
-		Principal: identity.Principal(),
-		Scopes:    append([]string(nil), identity.Scopes...),
-		Audience:  append([]string(nil), identity.Audience...),
-		Issuer:    identity.Issuer,
-		TokenID:   identity.TokenID,
-		ExpiresAt: identity.ExpiresAt,
+		Principal:       identity.Principal(),
+		Scopes:          append([]string(nil), identity.Scopes...),
+		Audience:        append([]string(nil), identity.Audience...),
+		Issuer:          identity.Issuer,
+		AppID:           identity.AppID,
+		TokenID:         identity.TokenID,
+		DelegationID:    identity.DelegationID,
+		ExpiresAt:       identity.ExpiresAt,
+		AuthenticatedAt: identity.AuthenticatedAt,
+		Methods: func() []authn.AuthMethod {
+			methods := make([]authn.AuthMethod, 0, len(identity.AuthenticationMethods))
+			for _, method := range identity.AuthenticationMethods {
+				methods = append(methods, authn.AuthMethod(method))
+			}
+			return methods
+		}(),
+		Assurance: identity.AuthenticationAssurance,
 	}, nil
 }
