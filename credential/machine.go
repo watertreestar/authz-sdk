@@ -1,17 +1,18 @@
 package credential
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"authz-sdk/sdkerr"
 )
 
 var (
-	ErrInvalidRecord     = errors.New("invalid credential record")
-	ErrCredentialExists  = errors.New("credential already exists")
-	ErrCredentialMissing = errors.New("credential not found")
-	ErrInvalidTransition = errors.New("invalid credential transition")
+	ErrInvalidRecord     = sdkerr.New(sdkerr.CodeCredentialInvalid, sdkerr.ClassInvalidArgument, "invalid credential record")
+	ErrCredentialExists  = sdkerr.New(sdkerr.CodeCredentialConflict, sdkerr.ClassConflict, "credential already exists")
+	ErrCredentialMissing = sdkerr.New(sdkerr.CodeCredentialNotFound, sdkerr.ClassNotFound, "credential not found")
+	ErrInvalidTransition = sdkerr.New(sdkerr.CodeCredentialInvalid, sdkerr.ClassFailedPrecondition, "invalid credential transition")
 )
 
 type Machine struct {

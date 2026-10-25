@@ -8,15 +8,16 @@ import (
 	"time"
 
 	core "authz-sdk"
+	"authz-sdk/sdkerr"
 	"authz-sdk/tenant"
 )
 
 var (
-	ErrInvalid      = errors.New("appreg: invalid state transition")
-	ErrNotFound     = errors.New("appreg: aggregate not found")
-	ErrConflict     = errors.New("appreg: aggregate conflict")
-	ErrNotInstalled = errors.New("appreg: application is not installed")
-	ErrScopeDenied  = errors.New("appreg: scope is not approved")
+	ErrInvalid      = sdkerr.New(sdkerr.CodeStateInvalid, sdkerr.ClassInvalidArgument, "appreg: invalid state transition")
+	ErrNotFound     = sdkerr.New(sdkerr.CodeStateNotFound, sdkerr.ClassNotFound, "appreg: aggregate not found")
+	ErrConflict     = sdkerr.New(sdkerr.CodeStateConflict, sdkerr.ClassConflict, "appreg: aggregate conflict")
+	ErrNotInstalled = sdkerr.New(sdkerr.CodeStateNotFound, sdkerr.ClassNotFound, "appreg: application is not installed")
+	ErrScopeDenied  = sdkerr.New(sdkerr.CodeAuthorizationDenied, sdkerr.ClassPermissionDenied, "appreg: scope is not approved")
 )
 
 type Machine struct {

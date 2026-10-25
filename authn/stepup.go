@@ -1,15 +1,15 @@
 package authn
 
 import (
-	"errors"
+	"authz-sdk/sdkerr"
 	"fmt"
 	"slices"
 	"time"
 )
 
 var (
-	ErrStepUpRequired           = errors.New("step-up authentication required")
-	ErrInvalidStepUpRequirement = errors.New("invalid step-up requirement")
+	ErrStepUpRequired           = sdkerr.New(sdkerr.CodeAuthStepUpRequired, sdkerr.ClassUnauthenticated, "step-up authentication required")
+	ErrInvalidStepUpRequirement = sdkerr.New(sdkerr.CodeAuthInvalidPolicy, sdkerr.ClassInvalidArgument, "invalid step-up requirement")
 )
 
 // StepUpRequirement describes authentication properties required by a

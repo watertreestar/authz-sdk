@@ -1,5 +1,16 @@
 # authz-sdk
 
+> 2026-10-25：IAM 核心闭环已完成。新增身份、应用认证策略、Session 状态机、Delegation/RunAs、Modify 约束、统一审计和稳定错误码。全仓语句覆盖率为 84.4%。详细设计见 [IAM 核心闭环设计与接入](docs/security/iam-core-closure.md)，任务证据见 [IAM 核心闭环任务清单](docs/tasks/iam-core-closure/README.md)。
+
+新增核心包：
+
+- `identity`：Account、IdentityBinding 和密码身份快照投影；
+- `authn/session`：不执行持久化的 Session 生命周期状态机；
+- `delegation`：审批式 Delegation/RunAs 状态机和校验适配器；
+- `audit`：统一、无 Sink 的审计事件信封；
+- `sdkerr`：稳定错误码和错误分类；
+- `authz`：类型化 Constraints、规范化与 AND 合并。
+
 `authz-sdk` 是一个面向 Go 宿主系统的认证与授权领域 SDK。它提供凭证密码学、认证编排、Token、权限注册、多租户授权、应用安装与委托等模型和状态机，但不启动 HTTP 服务，也不直接访问数据库、Redis、文件系统或远程服务。
 
 完整能力、使用场景和接入示例请阅读：[SDK 功能总览与场景指南](SDK-功能总览与场景指南.md)。

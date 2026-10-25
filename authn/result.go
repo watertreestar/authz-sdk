@@ -1,6 +1,10 @@
 package authn
 
-import "time"
+import (
+	"time"
+
+	"authz-sdk/audit"
+)
 
 // AuthStatus distinguishes absence, successful authentication, and rejected credentials.
 type AuthStatus uint8
@@ -23,9 +27,11 @@ type AuthRequest struct {
 	Credentials              []Credential
 	ExpectedAudience         string
 	TenantID                 string
+	AppID                    string
 	RequiredAssurance        int
 	MaximumAuthenticationAge time.Duration
 	RequiredMethods          []AuthMethod
+	ApplicationPolicy        *ApplicationAuthPolicy
 	Attributes               map[string]any
 }
 
@@ -36,6 +42,7 @@ type AuthResult struct {
 	Method          AuthMethod
 	Assurance       int
 	SecurityContext SecurityContext
+	AuditEvents     []audit.Event
 	Err             error
 }
 

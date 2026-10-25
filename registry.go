@@ -8,19 +8,20 @@ import (
 	"sync"
 
 	"authz-sdk/dep"
+	"authz-sdk/sdkerr"
 )
 
 var (
-	ErrDuplicateCapability = errors.New("duplicate capability")
-	ErrDuplicatePermission = errors.New("duplicate permission")
-	ErrDuplicateAPI        = errors.New("duplicate api")
-	ErrUnknownCapability   = errors.New("unknown capability")
-	ErrUnknownPermission   = errors.New("unknown permission")
-	ErrDependencyCycle     = errors.New("permission dependency cycle")
-	ErrDuplicateModule     = errors.New("duplicate module")
-	ErrDuplicateFeature    = errors.New("duplicate feature")
-	ErrUnknownModule       = errors.New("unknown module")
-	ErrUnknownFeature      = errors.New("unknown feature")
+	ErrDuplicateCapability = sdkerr.New(sdkerr.CodeStateConflict, sdkerr.ClassConflict, "duplicate capability")
+	ErrDuplicatePermission = sdkerr.New(sdkerr.CodeStateConflict, sdkerr.ClassConflict, "duplicate permission")
+	ErrDuplicateAPI        = sdkerr.New(sdkerr.CodeStateConflict, sdkerr.ClassConflict, "duplicate api")
+	ErrUnknownCapability   = sdkerr.New(sdkerr.CodeStateNotFound, sdkerr.ClassNotFound, "unknown capability")
+	ErrUnknownPermission   = sdkerr.New(sdkerr.CodeStateNotFound, sdkerr.ClassNotFound, "unknown permission")
+	ErrDependencyCycle     = sdkerr.New(sdkerr.CodeStateConflict, sdkerr.ClassFailedPrecondition, "permission dependency cycle")
+	ErrDuplicateModule     = sdkerr.New(sdkerr.CodeStateConflict, sdkerr.ClassConflict, "duplicate module")
+	ErrDuplicateFeature    = sdkerr.New(sdkerr.CodeStateConflict, sdkerr.ClassConflict, "duplicate feature")
+	ErrUnknownModule       = sdkerr.New(sdkerr.CodeStateNotFound, sdkerr.ClassNotFound, "unknown module")
+	ErrUnknownFeature      = sdkerr.New(sdkerr.CodeStateNotFound, sdkerr.ClassNotFound, "unknown feature")
 )
 
 // Registry stores permission metadata declared by a service.

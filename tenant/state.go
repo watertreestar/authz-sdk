@@ -1,5 +1,7 @@
 package tenant
 
+import authorization "authz-sdk/authz"
+
 // State is a serializable authorization aggregate snapshot.
 // Transition functions always clone their input and never mutate it.
 type State struct {
@@ -48,6 +50,20 @@ func clonePolicy(value Policy) Policy {
 	for i, condition := range conditions {
 		condition.Values = append([]string(nil), condition.Values...)
 		value.Conditions[i] = condition
+	}
+	constraints := value.Constraints
+	value.Constraints = make([]authorization.Constraint, len(constraints))
+	for i, constraint := range constraints {
+		attributes := make(map[string]any, len(constraint.Attributes))
+		for key, item := range constraint.Attributes {
+			if values, ok := item.([]string); ok {
+				attributes[key] = append([]string(nil), values...)
+			} else {
+				attributes[key] = item
+			}
+		}
+		constraint.Attributes = attributes
+		value.Constraints[i] = constraint
 	}
 	return value
 }

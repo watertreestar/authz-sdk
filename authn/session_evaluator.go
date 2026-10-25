@@ -102,7 +102,7 @@ func sessionSecurityContext(session Session) SecurityContext {
 	return SecurityContext{
 		Principal: session.Principal.Clone(),
 		Credential: CredentialContext{
-			Kind: CredentialSession, AppID: session.AppID, SessionID: session.ID,
+			Kind: CredentialSession, AppID: session.AppID, SessionID: session.ID, DelegationID: session.DelegationID,
 			ScopeBound: session.ScopeBound, Scopes: append([]string(nil), session.Scopes...),
 			AudienceBound: session.AudienceBound, Audience: append([]string(nil), session.Audience...),
 			ExpiresAt: session.ExpiresAt, Evidence: evidence,

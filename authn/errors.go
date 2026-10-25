@@ -1,20 +1,20 @@
 package authn
 
-import "errors"
+import "authz-sdk/sdkerr"
 
 var (
-	ErrNoCredentials             = errors.New("no credentials")
-	ErrInvalidCredentials        = errors.New("invalid credentials")
-	ErrExpiredCredentials        = errors.New("expired credentials")
-	ErrCredentialConflict        = errors.New("credential conflict")
-	ErrAudienceMismatch          = errors.New("audience mismatch")
-	ErrInsufficientAssurance     = errors.New("insufficient authentication assurance")
-	ErrTenantBoundary            = errors.New("tenant boundary violation")
-	ErrUnsupportedPrincipal      = errors.New("unsupported principal")
-	ErrSessionNotFound           = errors.New("session not found")
-	ErrAuthenticationUnavailable = errors.New("authentication service unavailable")
-	ErrMethodDisabled            = errors.New("authentication method disabled")
-	ErrIdleExpired               = errors.New("credential idle lifetime expired")
-	ErrStaleAuthVersion          = errors.New("stale authentication version")
-	ErrSessionLimitExceeded      = errors.New("active session limit exceeded")
+	ErrNoCredentials             = sdkerr.New(sdkerr.CodeAuthNoCredentials, sdkerr.ClassUnauthenticated, "no credentials")
+	ErrInvalidCredentials        = sdkerr.New(sdkerr.CodeAuthInvalidCredentials, sdkerr.ClassUnauthenticated, "invalid credentials")
+	ErrExpiredCredentials        = sdkerr.New(sdkerr.CodeAuthExpiredCredentials, sdkerr.ClassUnauthenticated, "expired credentials")
+	ErrCredentialConflict        = sdkerr.New(sdkerr.CodeAuthCredentialConflict, sdkerr.ClassUnauthenticated, "credential conflict")
+	ErrAudienceMismatch          = sdkerr.New(sdkerr.CodeAuthAudienceMismatch, sdkerr.ClassUnauthenticated, "audience mismatch")
+	ErrInsufficientAssurance     = sdkerr.New(sdkerr.CodeAuthInsufficientAssurance, sdkerr.ClassUnauthenticated, "insufficient authentication assurance")
+	ErrTenantBoundary            = sdkerr.New(sdkerr.CodeAuthTenantBoundary, sdkerr.ClassPermissionDenied, "tenant boundary violation")
+	ErrUnsupportedPrincipal      = sdkerr.New(sdkerr.CodeAuthUnsupportedPrincipal, sdkerr.ClassInvalidArgument, "unsupported principal")
+	ErrSessionNotFound           = sdkerr.New(sdkerr.CodeSessionNotFound, sdkerr.ClassNotFound, "session not found")
+	ErrAuthenticationUnavailable = sdkerr.New(sdkerr.CodeAuthUnavailable, sdkerr.ClassUnavailable, "authentication service unavailable")
+	ErrMethodDisabled            = sdkerr.New(sdkerr.CodeAuthMethodDisabled, sdkerr.ClassUnauthenticated, "authentication method disabled")
+	ErrIdleExpired               = sdkerr.New(sdkerr.CodeSessionExpired, sdkerr.ClassUnauthenticated, "credential idle lifetime expired")
+	ErrStaleAuthVersion          = sdkerr.New(sdkerr.CodeSessionRevoked, sdkerr.ClassUnauthenticated, "stale authentication version")
+	ErrSessionLimitExceeded      = sdkerr.New(sdkerr.CodeSessionConflict, sdkerr.ClassFailedPrecondition, "active session limit exceeded")
 )

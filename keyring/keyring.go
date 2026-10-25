@@ -5,10 +5,11 @@ package keyring
 import (
 	"context"
 	"crypto"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"authz-sdk/sdkerr"
 )
 
 type Algorithm string
@@ -98,10 +99,10 @@ type VerificationKeyResolver interface {
 }
 
 var (
-	ErrInvalidKey        = errors.New("invalid signing-key metadata")
-	ErrKeyExists         = errors.New("signing key already exists")
-	ErrKeyNotFound       = errors.New("signing key not found")
-	ErrInvalidTransition = errors.New("invalid signing-key transition")
+	ErrInvalidKey        = sdkerr.New(sdkerr.CodeCredentialInvalid, sdkerr.ClassInvalidArgument, "invalid signing-key metadata")
+	ErrKeyExists         = sdkerr.New(sdkerr.CodeCredentialConflict, sdkerr.ClassConflict, "signing key already exists")
+	ErrKeyNotFound       = sdkerr.New(sdkerr.CodeCredentialNotFound, sdkerr.ClassNotFound, "signing key not found")
+	ErrInvalidTransition = sdkerr.New(sdkerr.CodeCredentialInvalid, sdkerr.ClassFailedPrecondition, "invalid signing-key transition")
 )
 
 type Machine struct{ now func() time.Time }

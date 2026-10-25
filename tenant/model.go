@@ -2,7 +2,11 @@
 // It performs no persistence, networking, credential handling, or token issuance.
 package tenant
 
-import "time"
+import (
+	"time"
+
+	authorization "authz-sdk/authz"
+)
 
 type Status string
 
@@ -31,8 +35,9 @@ type Project struct {
 type Effect string
 
 const (
-	EffectAllow Effect = "allow"
-	EffectDeny  Effect = "deny"
+	EffectAllow  Effect = "allow"
+	EffectDeny   Effect = "deny"
+	EffectModify Effect = "modify"
 )
 
 type ConditionOperator string
@@ -56,10 +61,11 @@ type Condition struct {
 // Policy is a direct role rule. Feature permissions are unconditional allows;
 // Policy is used for explicit deny and conditional or direct allow rules.
 type Policy struct {
-	Permission string      `json:"permission"`
-	Effect     Effect      `json:"effect"`
-	Conditions []Condition `json:"conditions,omitempty"`
-	Reason     string      `json:"reason,omitempty"`
+	Permission  string                     `json:"permission"`
+	Effect      Effect                     `json:"effect"`
+	Conditions  []Condition                `json:"conditions,omitempty"`
+	Constraints []authorization.Constraint `json:"constraints,omitempty"`
+	Reason      string                     `json:"reason,omitempty"`
 }
 
 type Role struct {

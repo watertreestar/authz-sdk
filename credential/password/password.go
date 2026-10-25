@@ -15,15 +15,16 @@ import (
 	"strings"
 
 	"authz-sdk/credential"
+	"authz-sdk/sdkerr"
 	"golang.org/x/crypto/argon2"
 )
 
 const Scheme = "argon2id"
 
 var (
-	ErrMalformedVerifier = errors.New("malformed password verifier")
-	ErrInvalidParameters = errors.New("invalid argon2id parameters")
-	ErrPepperUnavailable = errors.New("password pepper unavailable")
+	ErrMalformedVerifier = sdkerr.New(sdkerr.CodeCredentialInvalid, sdkerr.ClassUnauthenticated, "malformed password verifier")
+	ErrInvalidParameters = sdkerr.New(sdkerr.CodeCredentialInvalid, sdkerr.ClassInvalidArgument, "invalid argon2id parameters")
+	ErrPepperUnavailable = sdkerr.New(sdkerr.CodeCredentialUnavailable, sdkerr.ClassUnavailable, "password pepper unavailable")
 )
 
 type Params struct {

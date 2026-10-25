@@ -18,16 +18,17 @@ import (
 	"authz-sdk/authn/lifetime"
 	"authz-sdk/credential"
 	"authz-sdk/credential/apikey"
+	"authz-sdk/sdkerr"
 )
 
 const tokenPrefix = "rt"
 
 var (
-	ErrInvalidRequest    = errors.New("invalid refresh-token request")
-	ErrInvalidToken      = errors.New("invalid refresh token")
-	ErrKeyUnavailable    = errors.New("refresh digest key unavailable")
-	ErrFamilyNotFound    = errors.New("refresh-token family not found")
-	ErrRefreshNotAllowed = errors.New("refresh token is not allowed")
+	ErrInvalidRequest    = sdkerr.New(sdkerr.CodeTokenInvalid, sdkerr.ClassInvalidArgument, "invalid refresh-token request")
+	ErrInvalidToken      = sdkerr.New(sdkerr.CodeTokenInvalid, sdkerr.ClassUnauthenticated, "invalid refresh token")
+	ErrKeyUnavailable    = sdkerr.New(sdkerr.CodeTokenUnavailable, sdkerr.ClassUnavailable, "refresh digest key unavailable")
+	ErrFamilyNotFound    = sdkerr.New(sdkerr.CodeTokenInvalid, sdkerr.ClassNotFound, "refresh-token family not found")
+	ErrRefreshNotAllowed = sdkerr.New(sdkerr.CodeTokenInvalid, sdkerr.ClassPermissionDenied, "refresh token is not allowed")
 )
 
 type FamilyStatus string

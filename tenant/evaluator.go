@@ -9,6 +9,7 @@ import (
 	"time"
 
 	core "authz-sdk"
+	authorization "authz-sdk/authz"
 )
 
 type Evaluator struct {
@@ -231,6 +232,15 @@ func (e *Evaluator) Authorize(state State, subject core.Subject, permission stri
 		actorDecision.Reason = "delegated actor denied: " + actorDecision.Reason
 		return actorDecision, nil
 	}
+	constraints, mergeErr := authorization.MergeConstraints(decision.Constraints, actorDecision.Constraints)
+	if mergeErr != nil {
+		return core.Decision{Effect: core.EffectDeny, Reason: mergeErr.Error(), Source: "tenant.intersection"}, nil
+	}
+	decision.Constraints = constraints
+	if decision.Effect == core.EffectModify || actorDecision.Effect == core.EffectModify {
+		decision.Effect = core.EffectModify
+		decision.Allowed = true
+	}
 	decision.Reason = "subject and delegated actor allowed"
 	decision.Source = "tenant.intersection"
 	return decision, nil
@@ -253,6 +263,26 @@ func (e *Evaluator) evaluateIdentity(state State, subject core.Subject, permissi
 			}
 			return core.Decision{Effect: core.EffectDeny, Reason: reason, Source: "tenant.policy"}, nil
 		}
+	}
+	modifyConstraints := []authorization.Constraint{}
+	modifyReason := ""
+	for _, policy := range effective.Policies {
+		if policy.Effect == EffectModify && permissionMatches(policy.Permission, permission) && conditionsMatch(policy.Conditions, attributes) {
+			modifyConstraints = append(modifyConstraints, policy.Constraints...)
+			if policy.Reason != "" {
+				modifyReason = policy.Reason
+			}
+		}
+	}
+	if len(modifyConstraints) > 0 {
+		merged, mergeErr := authorization.MergeConstraints(modifyConstraints)
+		if mergeErr != nil {
+			return core.Decision{Effect: core.EffectDeny, Reason: mergeErr.Error(), Source: "tenant.policy"}, nil
+		}
+		if modifyReason == "" {
+			modifyReason = "modify policy matched"
+		}
+		return core.Decision{Allowed: true, Effect: core.EffectModify, Reason: modifyReason, Constraints: merged, Source: "tenant.policy"}, nil
 	}
 	for _, granted := range effective.Permissions {
 		if permissionMatches(granted, permission) {

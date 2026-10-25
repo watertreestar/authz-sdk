@@ -35,6 +35,7 @@ func Authentication(manager AuthenticationManager, config RequestConfig, respond
 				return
 			}
 			result := manager.Authenticate(request.Context(), authRequest)
+			request = request.WithContext(WithAuditEvents(request.Context(), result.AuditEvents))
 			if result.Status != authn.AuthAuthenticated {
 				status := http.StatusUnauthorized
 				if errors.Is(result.Err, authn.ErrAuthenticationUnavailable) {

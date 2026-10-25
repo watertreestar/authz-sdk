@@ -1,5 +1,9 @@
 # 凭证与 Token 实现审查
 
+> 增量复审（2026-10-25）：Account/IdentityBinding、PasswordAuthenticator、ApplicationAuthPolicy、Session 状态机、Delegation/RunAs、Modify/Constraints、统一审计和稳定错误码已完成。新增状态和事件仍不包含密码、API Key、Client Secret、Refresh Token、Session Cookie、Pepper 或私钥明文。全仓语句覆盖率 84.4%；新增包 `audit` 100.0%、`authn/session` 86.9%、`delegation` 86.6%、`identity` 90.7%、`sdkerr` 100.0%。
+
+新增验证覆盖应用策略防降级与必需证据、密码认证投影、Session 创建/轮换/撤销/效果应用、委托审批与资源/Scope 越界、约束冲突、HTTP 错误映射以及审计事件合法性。最终命令与最新覆盖率以本次提交的验收记录为准。
+
 审查日期：2026-10-24
 
 ## 结论

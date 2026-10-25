@@ -2,14 +2,15 @@
 package dep
 
 import (
-	"errors"
 	"fmt"
 	"sort"
+
+	"authz-sdk/sdkerr"
 )
 
 var (
-	ErrCycle   = errors.New("dependency cycle")
-	ErrSelfDep = errors.New("self dependency")
+	ErrCycle   = sdkerr.New(sdkerr.CodeStateConflict, sdkerr.ClassFailedPrecondition, "dependency cycle")
+	ErrSelfDep = sdkerr.New(sdkerr.CodeStateInvalid, sdkerr.ClassInvalidArgument, "self dependency")
 )
 
 // Graph is a directed acyclic graph whose edges mean "node requires dependency".

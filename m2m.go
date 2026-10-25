@@ -1,24 +1,25 @@
 package authz
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"sort"
 	"strings"
 	"time"
+
+	"authz-sdk/sdkerr"
 )
 
 var (
-	ErrInvalidClient            = errors.New("invalid client")
-	ErrScopeNotGranted          = errors.New("requested scope is not granted")
-	ErrAudienceNotAllowed       = errors.New("audience is not allowed")
-	ErrInvalidTokenIdentity     = errors.New("invalid token identity")
-	ErrInvalidClientCredentials = errors.New("invalid client credentials")
-	ErrTokenIssuance            = errors.New("token issuance failed")
-	ErrDelegationNotFound       = errors.New("delegation not found")
-	ErrDelegationExpired        = errors.New("delegation expired")
-	ErrDelegationScopeExceeded  = errors.New("delegation scope exceeded")
+	ErrInvalidClient            = sdkerr.New(sdkerr.CodeCredentialInvalid, sdkerr.ClassUnauthenticated, "invalid client")
+	ErrScopeNotGranted          = sdkerr.New(sdkerr.CodeAuthorizationDenied, sdkerr.ClassPermissionDenied, "requested scope is not granted")
+	ErrAudienceNotAllowed       = sdkerr.New(sdkerr.CodeAuthAudienceMismatch, sdkerr.ClassPermissionDenied, "audience is not allowed")
+	ErrInvalidTokenIdentity     = sdkerr.New(sdkerr.CodeTokenInvalid, sdkerr.ClassUnauthenticated, "invalid token identity")
+	ErrInvalidClientCredentials = sdkerr.New(sdkerr.CodeAuthInvalidCredentials, sdkerr.ClassUnauthenticated, "invalid client credentials")
+	ErrTokenIssuance            = sdkerr.New(sdkerr.CodeTokenUnavailable, sdkerr.ClassUnavailable, "token issuance failed")
+	ErrDelegationNotFound       = sdkerr.New(sdkerr.CodeDelegationNotFound, sdkerr.ClassNotFound, "delegation not found")
+	ErrDelegationExpired        = sdkerr.New(sdkerr.CodeDelegationExpired, sdkerr.ClassFailedPrecondition, "delegation expired")
+	ErrDelegationScopeExceeded  = sdkerr.New(sdkerr.CodeDelegationScopeExceeded, sdkerr.ClassPermissionDenied, "delegation scope exceeded")
 )
 
 // Client describes a machine identity registered with an authorization server.

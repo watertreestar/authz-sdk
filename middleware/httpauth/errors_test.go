@@ -1,0 +1,20 @@
+package httpauth
+
+import (
+	"fmt"
+	"net/http"
+	"testing"
+
+	"authz-sdk/sdkerr"
+)
+
+func TestMapError(t *testing.T) {
+	mapped := MapError(fmt.Errorf("wrapped: %w", sdkerr.New(sdkerr.CodeAuthInvalidCredentials, sdkerr.ClassUnauthenticated, "invalid")))
+	if mapped.Status != http.StatusUnauthorized || mapped.Code != sdkerr.CodeAuthInvalidCredentials {
+		t.Fatalf("mapped=%#v", mapped)
+	}
+	unknown := MapError(fmt.Errorf("boom"))
+	if unknown.Status != http.StatusInternalServerError || unknown.Code != sdkerr.CodeUnknown {
+		t.Fatalf("unknown=%#v", unknown)
+	}
+}

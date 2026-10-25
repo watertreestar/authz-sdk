@@ -1,0 +1,127 @@
+// Package sdkerr defines stable, transport-neutral SDK error contracts.
+package sdkerr
+
+import "errors"
+
+type Code string
+
+type Class string
+
+const (
+	ClassInvalidArgument    Class = "invalid_argument"
+	ClassUnauthenticated    Class = "unauthenticated"
+	ClassPermissionDenied   Class = "permission_denied"
+	ClassNotFound           Class = "not_found"
+	ClassConflict           Class = "conflict"
+	ClassFailedPrecondition Class = "failed_precondition"
+	ClassUnavailable        Class = "unavailable"
+	ClassInternal           Class = "internal"
+)
+
+const (
+	CodeUnknown Code = "sdk.unknown"
+
+	CodeAuthNoCredentials         Code = "auth.no_credentials"
+	CodeAuthInvalidCredentials    Code = "auth.invalid_credentials"
+	CodeAuthExpiredCredentials    Code = "auth.expired_credentials"
+	CodeAuthCredentialConflict    Code = "auth.credential_conflict"
+	CodeAuthAudienceMismatch      Code = "auth.audience_mismatch"
+	CodeAuthInsufficientAssurance Code = "auth.insufficient_assurance"
+	CodeAuthTenantBoundary        Code = "auth.tenant_boundary"
+	CodeAuthUnsupportedPrincipal  Code = "auth.unsupported_principal"
+	CodeAuthUnavailable           Code = "auth.unavailable"
+	CodeAuthMethodDisabled        Code = "auth.method_disabled"
+	CodeAuthStepUpRequired        Code = "auth.step_up_required"
+	CodeAuthInvalidPolicy         Code = "auth.invalid_policy"
+	CodeAuthPolicyNotFound        Code = "auth.policy_not_found"
+
+	CodeIdentityInvalid         Code = "identity.invalid"
+	CodeIdentityAccountNotFound Code = "identity.account_not_found"
+	CodeIdentityBindingNotFound Code = "identity.binding_not_found"
+	CodeIdentityConflict        Code = "identity.conflict"
+	CodeIdentityDisabled        Code = "identity.disabled"
+
+	CodeSessionInvalid  Code = "session.invalid"
+	CodeSessionNotFound Code = "session.not_found"
+	CodeSessionConflict Code = "session.conflict"
+	CodeSessionExpired  Code = "session.expired"
+	CodeSessionRevoked  Code = "session.revoked"
+
+	CodeDelegationInvalid        Code = "delegation.invalid"
+	CodeDelegationNotFound       Code = "delegation.not_found"
+	CodeDelegationExpired        Code = "delegation.expired"
+	CodeDelegationDenied         Code = "delegation.denied"
+	CodeDelegationScopeExceeded  Code = "delegation.scope_exceeded"
+	CodeDelegationResourceDenied Code = "delegation.resource_denied"
+
+	CodeAuthorizationDenied Code = "authorization.denied"
+	CodeConstraintInvalid   Code = "authorization.constraint_invalid"
+	CodeConstraintConflict  Code = "authorization.constraint_conflict"
+
+	CodeCredentialInvalid     Code = "credential.invalid"
+	CodeCredentialNotFound    Code = "credential.not_found"
+	CodeCredentialConflict    Code = "credential.conflict"
+	CodeCredentialUnavailable Code = "credential.unavailable"
+	CodeTokenInvalid          Code = "token.invalid"
+	CodeTokenExpired          Code = "token.expired"
+	CodeTokenUnavailable      Code = "token.unavailable"
+	CodeStateInvalid          Code = "state.invalid"
+	CodeStateNotFound         Code = "state.not_found"
+	CodeStateConflict         Code = "state.conflict"
+)
+
+type Error struct {
+	code    Code
+	class   Class
+	message string
+}
+
+func New(code Code, class Class, message string) *Error {
+	if code == "" {
+		code = CodeUnknown
+	}
+	if class == "" {
+		class = ClassInternal
+	}
+	return &Error{code: code, class: class, message: message}
+}
+
+func (e *Error) Error() string {
+	if e == nil {
+		return ""
+	}
+	return e.message
+}
+
+func (e *Error) SDKErrorCode() Code {
+	if e == nil {
+		return CodeUnknown
+	}
+	return e.code
+}
+
+func (e *Error) SDKErrorClass() Class {
+	if e == nil {
+		return ClassInternal
+	}
+	return e.class
+}
+
+type coded interface{ SDKErrorCode() Code }
+type classified interface{ SDKErrorClass() Class }
+
+func CodeOf(err error) Code {
+	var value coded
+	if errors.As(err, &value) {
+		return value.SDKErrorCode()
+	}
+	return CodeUnknown
+}
+
+func ClassOf(err error) Class {
+	var value classified
+	if errors.As(err, &value) {
+		return value.SDKErrorClass()
+	}
+	return ClassInternal
+}

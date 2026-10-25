@@ -1,5 +1,13 @@
 # IAM 与 Authz SDK 设计方案
 
+> 完成状态（2026-10-25）：本文要求的 Account、IdentityBinding、PasswordAuthenticator、ApplicationAuthPolicy、Session 纯状态机、Delegation/RunAs、EffectModify、Constraints、统一审计事件和稳定错误码均已实现。具体类型、状态流转、宿主职责与安全取舍见 [IAM 核心闭环设计与接入](docs/security/iam-core-closure.md)。
+
+## 实现闭环说明
+
+原设计中的“当前未实现 Account、IdentityBinding、完整 PasswordAuthenticator 和完整管理员 RunAs”等限制已失效，以本节和实现审查文档为准。SDK 仍有意不实现 OAuth/OIDC/SAML 登录 Endpoint、数据库存储、Cookie 下发、MFA Challenge 持久化、KMS 和审计落库；这些不是缺口，而是纯 SDK 边界。
+
+闭环采用兼容扩展：保留原有 `Principal`、`AuthResult`、`Authorizer`、`SessionStore`、`appreg.Delegation` 和 sentinel error；新能力通过状态机、投影器、可选验证接口、审计返回值和稳定错误码叠加。
+
 > 本文包含长期 IAM 蓝图和当前 SDK 设计。当前已经实现的功能、适用场景和接入方式以[SDK 功能总览与场景指南](SDK-功能总览与场景指南.md)为准。
 
 ## 1. 文档目标

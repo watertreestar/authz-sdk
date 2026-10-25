@@ -8,14 +8,16 @@ import (
 	"time"
 
 	core "authz-sdk"
+	authorization "authz-sdk/authz"
+	"authz-sdk/sdkerr"
 )
 
 var (
-	ErrInvalid            = errors.New("tenant: invalid state transition")
-	ErrNotFound           = errors.New("tenant: aggregate not found")
-	ErrConflict           = errors.New("tenant: aggregate conflict")
-	ErrDependencyConflict = errors.New("tenant: dependency conflict")
-	ErrTenantBoundary     = errors.New("tenant: tenant boundary violation")
+	ErrInvalid            = sdkerr.New(sdkerr.CodeStateInvalid, sdkerr.ClassInvalidArgument, "tenant: invalid state transition")
+	ErrNotFound           = sdkerr.New(sdkerr.CodeStateNotFound, sdkerr.ClassNotFound, "tenant: aggregate not found")
+	ErrConflict           = sdkerr.New(sdkerr.CodeStateConflict, sdkerr.ClassConflict, "tenant: aggregate conflict")
+	ErrDependencyConflict = sdkerr.New(sdkerr.CodeStateConflict, sdkerr.ClassFailedPrecondition, "tenant: dependency conflict")
+	ErrTenantBoundary     = sdkerr.New(sdkerr.CodeAuthTenantBoundary, sdkerr.ClassPermissionDenied, "tenant: tenant boundary violation")
 )
 
 type Machine struct {
@@ -452,8 +454,18 @@ func (m *Machine) RevokeRole(state State, assignment RoleAssignment, actorID str
 
 func (m *Machine) validatePolicy(policy Policy) error {
 	policy.Permission = strings.TrimSpace(policy.Permission)
-	if policy.Permission == "" || (policy.Effect != EffectAllow && policy.Effect != EffectDeny) {
+	if policy.Permission == "" || (policy.Effect != EffectAllow && policy.Effect != EffectDeny && policy.Effect != EffectModify) {
 		return fmt.Errorf("%w: policy permission and valid effect are required", ErrInvalid)
+	}
+	if policy.Effect == EffectModify {
+		if len(policy.Constraints) == 0 {
+			return fmt.Errorf("%w: modify policy requires constraints", ErrInvalid)
+		}
+		if _, err := authorization.NormalizeConstraints(policy.Constraints); err != nil {
+			return fmt.Errorf("%w: %v", ErrInvalid, err)
+		}
+	} else if len(policy.Constraints) > 0 {
+		return fmt.Errorf("%w: constraints require modify effect", ErrInvalid)
 	}
 	if policy.Permission != "*" && !strings.HasSuffix(policy.Permission, "*") {
 		if _, exists := m.registry.Permission(policy.Permission); !exists {

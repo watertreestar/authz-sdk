@@ -1,11 +1,13 @@
 package httpauth
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
 
 	authz "authz-sdk"
+	"authz-sdk/audit"
 	"authz-sdk/authn"
 )
 
@@ -50,6 +52,7 @@ func Require(authorizer authz.Authorizer, permission string, resolve ResourceRes
 				responder(writer, request, http.StatusInternalServerError, err)
 				return
 			}
+			request = request.WithContext(WithAuditEvents(request.Context(), appendAuditEvents(request.Context(), decision.AuditEvents)))
 			if !decision.IsAllowed() {
 				responder(writer, request, http.StatusForbidden, errors.New("authorization denied"))
 				return
@@ -93,6 +96,7 @@ func RequireSecurity(authorizer authz.SecurityAuthorizer, permission string, res
 				responder(writer, request, http.StatusInternalServerError, err)
 				return
 			}
+			request = request.WithContext(WithAuditEvents(request.Context(), appendAuditEvents(request.Context(), decision.AuditEvents)))
 			if !decision.IsAllowed() {
 				responder(writer, request, http.StatusForbidden, errors.New("authorization denied"))
 				return
@@ -101,4 +105,9 @@ func RequireSecurity(authorizer authz.SecurityAuthorizer, permission string, res
 			next.ServeHTTP(writer, request.WithContext(ctx))
 		})
 	}
+}
+
+func appendAuditEvents(ctx context.Context, next []audit.Event) []audit.Event {
+	current, _ := AuditEventsFromContext(ctx)
+	return append(current, next...)
 }

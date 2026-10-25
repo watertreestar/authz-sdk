@@ -3,6 +3,7 @@ package authz
 import (
 	"context"
 
+	"authz-sdk/audit"
 	"authz-sdk/authn"
 	authorization "authz-sdk/authz"
 )
@@ -51,6 +52,7 @@ type Decision struct {
 	Reason      string
 	Constraints []Constraint
 	Source      string
+	AuditEvents []audit.Event
 }
 
 func (d Decision) IsAllowed() bool {
@@ -69,6 +71,18 @@ type Authorizer interface {
 // enforce credential and delegation boundaries that are not part of Subject.
 type SecurityAuthorizer interface {
 	AuthorizeSecurity(ctx context.Context, security authn.SecurityContext, permission string, resource Resource) (Decision, error)
+}
+
+// DelegationAccessValidator validates the active grant behind a RunAs context.
+// Implementations receive snapshots from the host and must not perform writes.
+type DelegationAccessValidator interface {
+	ValidateDelegationAccess(ctx context.Context, delegationID string, actor, subject Subject, permission string, resource Resource) error
+}
+
+// ConstraintApplier is a host-side boundary: SDK decisions describe restrictions,
+// while business adapters apply them to queries or response shaping.
+type ConstraintApplier interface {
+	ApplyConstraints(ctx context.Context, resource Resource, constraints []Constraint) (Resource, error)
 }
 
 // TokenVerifier authenticates an access token and returns its normalized identity.

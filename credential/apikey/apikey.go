@@ -18,6 +18,7 @@ import (
 	root "authz-sdk"
 	"authz-sdk/authn"
 	"authz-sdk/credential"
+	"authz-sdk/sdkerr"
 )
 
 const (
@@ -27,8 +28,8 @@ const (
 )
 
 var (
-	ErrInvalidKey     = errors.New("invalid opaque credential")
-	ErrKeyUnavailable = errors.New("digest key unavailable")
+	ErrInvalidKey     = sdkerr.New(sdkerr.CodeCredentialInvalid, sdkerr.ClassUnauthenticated, "invalid opaque credential")
+	ErrKeyUnavailable = sdkerr.New(sdkerr.CodeCredentialUnavailable, sdkerr.ClassUnavailable, "digest key unavailable")
 )
 
 type DigestKey struct {

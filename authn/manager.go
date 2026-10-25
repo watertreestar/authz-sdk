@@ -4,7 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"sort"
+	"strings"
 	"time"
+
+	"authz-sdk/audit"
 )
 
 // Authenticator authenticates one credential family.
@@ -46,16 +51,94 @@ func NewManager(mode Mode, authenticators ...Authenticator) (*Manager, error) {
 }
 
 func (m *Manager) Authenticate(ctx context.Context, req AuthRequest) AuthResult {
-	switch m.mode {
-	case ModeFirst:
-		return m.authenticateFirst(ctx, req)
-	case ModeAny:
-		return m.authenticateAny(ctx, req)
-	case ModeAll:
-		return m.authenticateAll(ctx, req)
-	default:
-		return Rejected(fmt.Errorf("unsupported authentication mode %q", m.mode))
+	mode := m.mode
+	authenticators := m.authenticators
+	if req.ApplicationPolicy != nil {
+		policy := req.ApplicationPolicy.Clone()
+		if err := validateApplicationPolicy(policy); err != nil || policy.Status != ApplicationPolicyActive ||
+			policy.TenantID != req.TenantID || policy.AppID != req.AppID {
+			result := Rejected(ErrInvalidApplicationPolicy)
+			result.AuditEvents = []audit.Event{authenticationAudit(req, result, time.Now())}
+			return result
+		}
+		configured := make(map[AuthMethod]AuthMethodPolicy, len(policy.Methods))
+		for _, method := range policy.Methods {
+			configured[method.Method] = method
+		}
+		for _, credential := range req.Credentials {
+			method := methodForCredential(credential.Kind)
+			if method == "" {
+				continue
+			}
+			entry, exists := configured[method]
+			if !exists || !entry.Enabled {
+				result := Rejected(fmt.Errorf("%w: %s", ErrMethodDisabled, method))
+				result.AuditEvents = []audit.Event{authenticationAudit(req, result, time.Now())}
+				return result
+			}
+			if entry.Provider != "" && !strings.EqualFold(strings.TrimSpace(credential.Attributes["provider"]), strings.TrimSpace(entry.Provider)) {
+				result := Rejected(fmt.Errorf("%w: provider for %s", ErrMethodDisabled, method))
+				result.AuditEvents = []audit.Event{authenticationAudit(req, result, time.Now())}
+				return result
+			}
+		}
+		authenticators = append([]Authenticator(nil), m.authenticators...)
+		authenticators = slices.DeleteFunc(authenticators, func(a Authenticator) bool { entry, ok := configured[a.Method()]; return !ok || !entry.Enabled })
+		sort.SliceStable(authenticators, func(i, j int) bool {
+			return configured[authenticators[i].Method()].Priority < configured[authenticators[j].Method()].Priority
+		})
+		if len(authenticators) == 0 {
+			result := Rejected(ErrNoCredentials)
+			result.AuditEvents = []audit.Event{authenticationAudit(req, result, time.Now())}
+			return result
+		}
+		mode = policy.Mode
 	}
+	result := m.authenticate(ctx, req, mode, authenticators)
+	if result.Status == AuthAuthenticated && req.ApplicationPolicy != nil {
+		if err := evaluateApplicationPolicy(result.SecurityContext, *req.ApplicationPolicy, time.Now()); err != nil {
+			result = RejectedContext(err, result.SecurityContext)
+		}
+	}
+	result.AuditEvents = append(result.AuditEvents, authenticationAudit(req, result, time.Now()))
+	return result
+}
+
+func (m *Manager) authenticate(ctx context.Context, req AuthRequest, mode Mode, authenticators []Authenticator) AuthResult {
+	copy := &Manager{mode: mode, authenticators: authenticators}
+	switch mode {
+	case ModeFirst:
+		return copy.authenticateFirst(ctx, req)
+	case ModeAny:
+		return copy.authenticateAny(ctx, req)
+	case ModeAll:
+		return copy.authenticateAll(ctx, req)
+	default:
+		return Rejected(fmt.Errorf("unsupported authentication mode %q", mode))
+	}
+}
+
+func evaluateApplicationPolicy(context SecurityContext, policy ApplicationAuthPolicy, now time.Time) error {
+	for _, required := range policy.Methods {
+		if !required.Required {
+			continue
+		}
+		found := false
+		for _, evidence := range context.Credential.Evidence {
+			if evidence.Method != required.Method || evidence.Assurance < required.MinimumAssurance {
+				continue
+			}
+			if required.MaximumAge > 0 && (evidence.AuthenticatedAt.IsZero() || evidence.AuthenticatedAt.After(now) || now.Sub(evidence.AuthenticatedAt) > required.MaximumAge) {
+				continue
+			}
+			found = true
+			break
+		}
+		if !found {
+			return fmt.Errorf("%w: method %s requirement not met", ErrStepUpRequired, required.Method)
+		}
+	}
+	return nil
 }
 
 func (m *Manager) authenticateFirst(ctx context.Context, req AuthRequest) AuthResult {

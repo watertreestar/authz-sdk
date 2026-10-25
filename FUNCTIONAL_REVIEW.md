@@ -1,5 +1,9 @@
 # 租户授权集成功能审查
 
+> 复审结论（2026-10-25）：IAM 核心七项闭环已实现并纳入全仓验收。新增 `EffectModify` 与约束合并、Delegation/RunAs 逐请求校验、授权审计事件和稳定错误码。详细证据见 [IAM 核心闭环设计与接入](docs/security/iam-core-closure.md) 与 [任务清单](docs/tasks/iam-core-closure/README.md)。
+
+复审确认：Modify 策略必须携带合法约束；Tenant/Project 冲突、Field Allow 空交集均关闭失败；Actor 与 Subject 的约束按 AND 合并；可选 `DelegationAccessValidator` 会在授权阶段再次检查 Grant 的 Scope 与资源边界。SDK 只返回 Decision 和 AuditEvents，不执行数据库查询或审计写入。
+
 ## 审查范围
 
 本次审查覆盖已经合并到 SDK 的租户授权能力：

@@ -7,21 +7,25 @@ import (
 	"strings"
 	"time"
 
+	"authz-sdk/audit"
 	"authz-sdk/authn"
+	authorization "authz-sdk/authz"
+	"authz-sdk/sdkerr"
 )
 
 var (
-	ErrInvalidSecurityContext = errors.New("invalid security context")
-	ErrCredentialScopeDenied  = errors.New("credential scope denied")
-	ErrDelegationRequired     = errors.New("delegation is required")
+	ErrInvalidSecurityContext = sdkerr.New(sdkerr.CodeAuthInvalidCredentials, sdkerr.ClassUnauthenticated, "invalid security context")
+	ErrCredentialScopeDenied  = sdkerr.New(sdkerr.CodeAuthorizationDenied, sdkerr.ClassPermissionDenied, "credential scope denied")
+	ErrDelegationRequired     = sdkerr.New(sdkerr.CodeDelegationDenied, sdkerr.ClassPermissionDenied, "delegation is required")
 )
 
 // AuthorizationPipeline applies credential boundaries and Actor intersection
 // consistently around any existing Authorizer implementation.
 type AuthorizationPipeline struct {
-	base     Authorizer
-	registry *Registry
-	now      func() time.Time
+	base       Authorizer
+	registry   *Registry
+	delegation DelegationAccessValidator
+	now        func() time.Time
 }
 
 type AuthorizationPipelineOption func(*AuthorizationPipeline)
@@ -33,6 +37,10 @@ func WithAuthorizationClock(now func() time.Time) AuthorizationPipelineOption {
 			pipeline.now = now
 		}
 	}
+}
+
+func WithDelegationAccessValidator(validator DelegationAccessValidator) AuthorizationPipelineOption {
+	return func(pipeline *AuthorizationPipeline) { pipeline.delegation = validator }
 }
 
 func NewAuthorizationPipeline(base Authorizer, registry *Registry, options ...AuthorizationPipelineOption) (*AuthorizationPipeline, error) {
@@ -54,9 +62,12 @@ func (p *AuthorizationPipeline) Authorize(ctx context.Context, subject Subject, 
 	return p.base.Authorize(ctx, subject, permission, resource)
 }
 
-func (p *AuthorizationPipeline) AuthorizeSecurity(ctx context.Context, security authn.SecurityContext, permission string, resource Resource) (Decision, error) {
+func (p *AuthorizationPipeline) AuthorizeSecurity(ctx context.Context, security authn.SecurityContext, permission string, resource Resource) (decision Decision, err error) {
 	security = security.Clone()
 	permission = strings.TrimSpace(permission)
+	defer func() {
+		decision.AuditEvents = append(decision.AuditEvents, authorizationAudit(security, permission, resource, decision, err, p.now()))
+	}()
 	if security.Principal.ID == "" || security.Principal.TenantID == "" || permission == "" {
 		return Decision{Effect: EffectDeny, Reason: ErrInvalidSecurityContext.Error(), Source: "security"}, nil
 	}
@@ -89,6 +100,15 @@ func (p *AuthorizationPipeline) AuthorizeSecurity(ctx context.Context, security 
 	}
 	if actor.TenantID != security.Principal.TenantID {
 		return Decision{Effect: EffectDeny, Reason: authn.ErrTenantBoundary.Error(), Source: "actor"}, nil
+	}
+	if p.delegation != nil {
+		actorSubject, actorErr := PrincipalToSubject(actor.Clone())
+		if actorErr != nil {
+			return Decision{}, actorErr
+		}
+		if validateErr := p.delegation.ValidateDelegationAccess(ctx, security.Credential.DelegationID, actorSubject, subject, permission, resource); validateErr != nil {
+			return Decision{Effect: EffectDeny, Reason: validateErr.Error(), Source: "delegation"}, nil
+		}
 	}
 	actorSubject, err := PrincipalToSubject(actor.Clone())
 	if err != nil {
@@ -141,12 +161,30 @@ func intersectDecisions(subject, actor Decision) Decision {
 	if subject.Effect == EffectModify || actor.Effect == EffectModify {
 		effect = EffectModify
 	}
-	constraints := make([]Constraint, 0, len(subject.Constraints)+len(actor.Constraints))
-	constraints = append(constraints, subject.Constraints...)
-	constraints = append(constraints, actor.Constraints...)
+	constraints, err := authorization.MergeConstraints(subject.Constraints, actor.Constraints)
+	if err != nil {
+		return Decision{Effect: EffectDeny, Reason: err.Error(), Source: "intersection"}
+	}
 	return Decision{
 		Allowed: true, Effect: effect,
 		Reason:      "subject and delegated actor allowed",
 		Constraints: constraints, Source: fmt.Sprintf("intersection(%s,%s)", subject.Source, actor.Source),
 	}
+}
+
+func authorizationAudit(security authn.SecurityContext, permission string, resource Resource, decision Decision, err error, at time.Time) audit.Event {
+	outcome := audit.OutcomeDenied
+	code := sdkerr.CodeAuthorizationDenied
+	if err != nil {
+		outcome = audit.OutcomeFailure
+		code = sdkerr.CodeOf(err)
+	} else if decision.IsAllowed() {
+		outcome = audit.OutcomeSuccess
+		code = ""
+	}
+	actor := audit.Identity{}
+	if security.Principal.Actor != nil {
+		actor = audit.Identity{Type: string(security.Principal.Actor.Type), ID: security.Principal.Actor.ID, TenantID: security.Principal.Actor.TenantID}
+	}
+	return audit.Event{Category: audit.CategoryAuthorization, Action: "authorize", Outcome: outcome, Code: code, TenantID: security.Principal.TenantID, AppID: security.Credential.AppID, Actor: actor, Subject: audit.Identity{Type: string(security.Principal.Type), ID: security.Principal.ID, TenantID: security.Principal.TenantID}, Resource: audit.Resource{Type: resource.Type, ID: resource.ID, TenantID: resource.TenantID, ProjectID: resource.ProjectID, AppID: resource.AppID}, CredentialID: security.Credential.CredentialID, SessionID: security.Credential.SessionID, DelegationID: security.Credential.DelegationID, Permission: permission, Reason: decision.Reason, At: at}
 }

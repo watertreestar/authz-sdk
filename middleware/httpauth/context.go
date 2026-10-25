@@ -4,6 +4,7 @@ import (
 	"context"
 
 	authz "authz-sdk"
+	"authz-sdk/audit"
 	"authz-sdk/authn"
 )
 
@@ -13,6 +14,7 @@ const (
 	principalContextKey contextKey = iota
 	securityContextKey
 	decisionContextKey
+	auditEventsContextKey
 )
 
 // WithSecurityContext returns a context containing an isolated authentication
@@ -62,6 +64,7 @@ func DecisionFromContext(ctx context.Context) (authz.Decision, bool) {
 }
 
 func cloneDecision(decision authz.Decision) authz.Decision {
+	decision.AuditEvents = audit.Clone(decision.AuditEvents)
 	decision.Constraints = append([]authz.Constraint(nil), decision.Constraints...)
 	for i := range decision.Constraints {
 		attributes := make(map[string]any, len(decision.Constraints[i].Attributes))
@@ -71,4 +74,12 @@ func cloneDecision(decision authz.Decision) authz.Decision {
 		decision.Constraints[i].Attributes = attributes
 	}
 	return decision
+}
+
+func WithAuditEvents(ctx context.Context, events []audit.Event) context.Context {
+	return context.WithValue(ctx, auditEventsContextKey, audit.Clone(events))
+}
+func AuditEventsFromContext(ctx context.Context) ([]audit.Event, bool) {
+	events, ok := ctx.Value(auditEventsContextKey).([]audit.Event)
+	return audit.Clone(events), ok
 }

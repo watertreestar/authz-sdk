@@ -4,20 +4,20 @@ package jose
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	root "authz-sdk"
 	"authz-sdk/keyring"
+	"authz-sdk/sdkerr"
 )
 
 var (
-	ErrMalformedToken       = errors.New("malformed jwt")
-	ErrUnsupportedAlgorithm = errors.New("unsupported jwt algorithm")
-	ErrInvalidSignature     = errors.New("invalid jwt signature")
-	ErrInvalidClaims        = errors.New("invalid jwt claims")
-	ErrKeyUnavailable       = errors.New("jwt key unavailable")
-	ErrTokenRejected        = errors.New("jwt rejected by status validator")
+	ErrMalformedToken       = sdkerr.New(sdkerr.CodeTokenInvalid, sdkerr.ClassUnauthenticated, "malformed jwt")
+	ErrUnsupportedAlgorithm = sdkerr.New(sdkerr.CodeTokenInvalid, sdkerr.ClassUnauthenticated, "unsupported jwt algorithm")
+	ErrInvalidSignature     = sdkerr.New(sdkerr.CodeTokenInvalid, sdkerr.ClassUnauthenticated, "invalid jwt signature")
+	ErrInvalidClaims        = sdkerr.New(sdkerr.CodeTokenInvalid, sdkerr.ClassUnauthenticated, "invalid jwt claims")
+	ErrKeyUnavailable       = sdkerr.New(sdkerr.CodeTokenUnavailable, sdkerr.ClassUnavailable, "jwt key unavailable")
+	ErrTokenRejected        = sdkerr.New(sdkerr.CodeTokenInvalid, sdkerr.ClassUnauthenticated, "jwt rejected by status validator")
 )
 
 type Claims struct {

@@ -15,6 +15,8 @@ const CredentialSession = "session"
 // Session is the normalized state returned by a SessionStore.
 type Session struct {
 	ID              string
+	ParentSessionID string
+	DelegationID    string
 	Principal       Principal
 	TenantID        string
 	AppID           string

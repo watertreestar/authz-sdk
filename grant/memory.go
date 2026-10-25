@@ -2,17 +2,18 @@ package grant
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"sync"
+
+	"authz-sdk/sdkerr"
 )
 
 var (
-	ErrInvalidGrant = errors.New("invalid grant")
-	ErrRoleNotFound = errors.New("role not found")
-	ErrRoleCycle    = errors.New("role inheritance cycle")
+	ErrInvalidGrant = sdkerr.New(sdkerr.CodeStateInvalid, sdkerr.ClassInvalidArgument, "invalid grant")
+	ErrRoleNotFound = sdkerr.New(sdkerr.CodeStateNotFound, sdkerr.ClassNotFound, "role not found")
+	ErrRoleCycle    = sdkerr.New(sdkerr.CodeStateConflict, sdkerr.ClassFailedPrecondition, "role inheritance cycle")
 )
 
 type MemoryStore struct {

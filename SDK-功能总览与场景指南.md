@@ -1,5 +1,22 @@
 # SDK 功能总览与场景指南
 
+> 2026-10-25 更新：已纳入完整 IAM 核心闭环，设计与边界见 [IAM 核心闭环设计与接入](docs/security/iam-core-closure.md)。
+
+## IAM 核心能力与使用场景
+
+| 场景 | 推荐组合 | 宿主职责 |
+|---|---|---|
+| 移动端 | Password/OIDC 适配器 + 短期 Access Token + Refresh Family | 登录 Endpoint、安全存储 Refresh Token、设备风控 |
+| PC Web | Password/OIDC 适配器 + `authn/session` + SessionAuthenticator | 生成随机 Session ID、HttpOnly/Secure Cookie、CSRF 和 Session 快照提交 |
+| 桌面端 | 系统浏览器登录结果 + Bearer/JWT，必要时设备 API Key | 回调协议、系统凭证库和 Token 安全保存 |
+| 服务间认证 | Client Secret/API Key 或 mTLS + Client Credentials + JWT | KMS/HMAC Key Provider、客户端登记和限流 |
+| 认证编排 | `ApplicationAuthPolicy` + `authn.Manager` | 为 Tenant/App 加载策略和凭证快照 |
+| 多租户授权 | `tenant.Machine` + `tenant.Evaluator` + `AuthorizationPipeline` | 原子保存授权快照，把业务资源映射为 Resource |
+| 客服代办/管理员 RunAs | `delegation.Machine` + Validator + RunAs Session | 审批流程、理由采集、父 Session、可靠审计落库 |
+| 数据级授权 | `EffectModify` + Constraints | 在 Repository/查询构造层强制应用约束 |
+
+认证回答“是谁、如何证明以及凭证边界”，授权回答“能否对资源执行操作”。业务处理器应只接收已经验证的 `SecurityContext` 和 `Decision`，并在 `EffectModify` 时先应用约束。移动端、PC 端只是传输与凭证保存方式不同，共用相同的身份、策略、授权和审计模型。
+
 ## 1. 文档目的
 
 本文是 `authz-sdk` 的总功能入口，回答四个问题：
