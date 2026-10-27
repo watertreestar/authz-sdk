@@ -9,10 +9,11 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"authz-sdk/sdkerr"
 
 	root "authz-sdk"
 	"authz-sdk/keyring"
@@ -34,7 +35,7 @@ type Issuer struct {
 func NewIssuer(config IssuerConfig) (*Issuer, error) {
 	config.Issuer = strings.TrimSpace(config.Issuer)
 	if config.Issuer == "" || config.Keys == nil || config.MaxTokenTTL <= 0 {
-		return nil, errors.New("issuer, key provider, and positive max token ttl are required")
+		return nil, sdkerr.ErrInvalidConfiguration
 	}
 	if config.Algorithm != keyring.AlgorithmEdDSA && config.Algorithm != keyring.AlgorithmRS256 {
 		return nil, ErrUnsupportedAlgorithm

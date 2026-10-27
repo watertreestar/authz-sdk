@@ -64,14 +64,14 @@ func NewClientSecretGenerator(keys DigestKeyProvider) (*Generator, error) {
 
 func newGenerator(prefix string, kind credential.Kind, keys DigestKeyProvider) (*Generator, error) {
 	if keys == nil {
-		return nil, errors.New("digest key provider is required")
+		return nil, sdkerr.ErrInvalidConfiguration
 	}
 	return &Generator{prefix: prefix, kind: kind, keys: keys, random: rand.Reader}, nil
 }
 
 func (g *Generator) Generate(ctx context.Context, recordID string, subject credential.SubjectRef, expiresAt time.Time) (Issued, error) {
 	if strings.TrimSpace(recordID) == "" || strings.TrimSpace(subject.ID) == "" {
-		return Issued{}, errors.New("record id and subject are required")
+		return Issued{}, sdkerr.ErrInvalidArgument
 	}
 	key, err := g.keys.ActiveDigestKey(ctx)
 	if err := validateDigestKey(key, err); err != nil {
@@ -147,10 +147,10 @@ type APIKeyVerifier struct {
 
 func NewAPIKeyVerifier(records RecordResolver, keys DigestKeyProvider, assurance int) (*APIKeyVerifier, error) {
 	if records == nil || keys == nil {
-		return nil, errors.New("record resolver and digest key provider are required")
+		return nil, sdkerr.ErrInvalidConfiguration
 	}
 	if assurance < 0 {
-		return nil, errors.New("assurance cannot be negative")
+		return nil, sdkerr.ErrInvalidConfiguration
 	}
 	return &APIKeyVerifier{records: records, keys: keys, now: time.Now, assurance: assurance}, nil
 }
@@ -199,7 +199,7 @@ type ClientCredentialVerifier struct {
 
 func NewClientCredentialVerifier(records RecordResolver, clients ClientResolver, keys DigestKeyProvider) (*ClientCredentialVerifier, error) {
 	if records == nil || clients == nil || keys == nil {
-		return nil, errors.New("record, client, and digest key providers are required")
+		return nil, sdkerr.ErrInvalidConfiguration
 	}
 	return &ClientCredentialVerifier{records: records, clients: clients, keys: keys, now: time.Now}, nil
 }

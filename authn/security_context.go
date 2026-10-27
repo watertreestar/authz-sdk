@@ -12,8 +12,19 @@ import (
 // not to the stable identity.
 type AuthenticationEvidence struct {
 	Method          AuthMethod
+	Provider        string
 	Assurance       int
 	AuthenticatedAt time.Time
+}
+
+type CredentialEffectType string
+
+const CredentialEffectRehashRequired CredentialEffectType = "rehash_required"
+
+// CredentialEffect is a persistence-neutral intent returned to the host.
+type CredentialEffect struct {
+	Type         CredentialEffectType
+	CredentialID string
 }
 
 // CredentialContext contains the authorization boundaries carried by the
@@ -62,9 +73,10 @@ type SessionEffect struct {
 // who the caller is, while Credential answers within which boundaries the
 // caller proved that identity.
 type SecurityContext struct {
-	Principal      Principal
-	Credential     CredentialContext
-	SessionEffects []SessionEffect
+	Principal         Principal
+	Credential        CredentialContext
+	CredentialEffects []CredentialEffect
+	SessionEffects    []SessionEffect
 }
 
 // Clone returns an isolated copy suitable for request contexts.
@@ -74,6 +86,7 @@ func (s SecurityContext) Clone() SecurityContext {
 	out.Credential.Scopes = append([]string(nil), s.Credential.Scopes...)
 	out.Credential.Audience = append([]string(nil), s.Credential.Audience...)
 	out.Credential.Evidence = append([]AuthenticationEvidence(nil), s.Credential.Evidence...)
+	out.CredentialEffects = append([]CredentialEffect(nil), s.CredentialEffects...)
 	out.SessionEffects = append([]SessionEffect(nil), s.SessionEffects...)
 	return out
 }
@@ -145,6 +158,7 @@ func mergeSecurityContexts(left, right SecurityContext) SecurityContext {
 		right.Credential.Evidence...,
 	))
 	out.SessionEffects = append(append([]SessionEffect(nil), left.SessionEffects...), right.SessionEffects...)
+	out.CredentialEffects = append(append([]CredentialEffect(nil), left.CredentialEffects...), right.CredentialEffects...)
 
 	// A merged context can contain more than one credential. Preserve an
 	// identifier only when both contexts agree; otherwise leave it empty rather
@@ -205,7 +219,7 @@ func normalizedEvidence(values []AuthenticationEvidence) []AuthenticationEvidenc
 		}
 		duplicate := false
 		for _, existing := range result {
-			if existing.Method == value.Method && existing.Assurance == value.Assurance && existing.AuthenticatedAt.Equal(value.AuthenticatedAt) {
+			if existing.Method == value.Method && existing.Provider == value.Provider && existing.Assurance == value.Assurance && existing.AuthenticatedAt.Equal(value.AuthenticatedAt) {
 				duplicate = true
 				break
 			}

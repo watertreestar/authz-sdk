@@ -9,7 +9,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -74,7 +73,7 @@ type Result struct {
 
 func NewHasher(params Params, peppers PepperProvider) (*Hasher, error) {
 	if peppers == nil {
-		return nil, errors.New("password pepper provider is required")
+		return nil, sdkerr.ErrInvalidConfiguration
 	}
 	if err := validateParams(params); err != nil {
 		return nil, err
@@ -92,7 +91,7 @@ func NewUnpepperedHasher(params Params) (*Hasher, error) {
 
 func (h *Hasher) Hash(ctx context.Context, password []byte) (credential.Verifier, error) {
 	if len(password) == 0 {
-		return credential.Verifier{}, errors.New("password is required")
+		return credential.Verifier{}, sdkerr.ErrInvalidArgument
 	}
 	pepper, err := h.activePepper(ctx)
 	if err != nil {

@@ -43,28 +43,86 @@ type Resource struct {
 }
 
 type Event struct {
-	Category     Category          `json:"category"`
-	Action       string            `json:"action"`
-	Outcome      Outcome           `json:"outcome"`
-	Code         sdkerr.Code       `json:"code,omitempty"`
-	TenantID     string            `json:"tenant_id,omitempty"`
-	AppID        string            `json:"app_id,omitempty"`
-	Actor        Identity          `json:"actor,omitempty"`
-	Subject      Identity          `json:"subject,omitempty"`
-	Resource     Resource          `json:"resource,omitempty"`
-	CredentialID string            `json:"credential_id,omitempty"`
-	SessionID    string            `json:"session_id,omitempty"`
-	DelegationID string            `json:"delegation_id,omitempty"`
-	Permission   string            `json:"permission,omitempty"`
-	Reason       string            `json:"reason,omitempty"`
-	StateVersion uint64            `json:"state_version,omitempty"`
-	At           time.Time         `json:"at"`
-	Details      map[string]string `json:"details,omitempty"`
+	EventID               string            `json:"event_id,omitempty"`
+	RequestID             string            `json:"request_id,omitempty"`
+	CorrelationID         string            `json:"correlation_id,omitempty"`
+	TraceID               string            `json:"trace_id,omitempty"`
+	Category              Category          `json:"category"`
+	Action                string            `json:"action"`
+	Outcome               Outcome           `json:"outcome"`
+	Code                  sdkerr.Code       `json:"code,omitempty"`
+	TenantID              string            `json:"tenant_id,omitempty"`
+	AppID                 string            `json:"app_id,omitempty"`
+	Actor                 Identity          `json:"actor,omitempty"`
+	Subject               Identity          `json:"subject,omitempty"`
+	Resource              Resource          `json:"resource,omitempty"`
+	CredentialID          string            `json:"credential_id,omitempty"`
+	SessionID             string            `json:"session_id,omitempty"`
+	DelegationID          string            `json:"delegation_id,omitempty"`
+	Permission            string            `json:"permission,omitempty"`
+	SourceIP              string            `json:"source_ip,omitempty"`
+	UserAgent             string            `json:"user_agent,omitempty"`
+	AuthenticationMethods []string          `json:"authentication_methods,omitempty"`
+	Assurance             int               `json:"assurance,omitempty"`
+	Reason                string            `json:"reason,omitempty"`
+	StateVersion          uint64            `json:"state_version,omitempty"`
+	At                    time.Time         `json:"at"`
+	Details               map[string]string `json:"details,omitempty"`
 }
 
 func (e Event) Clone() Event {
 	e.Details = maps.Clone(e.Details)
+	e.AuthenticationMethods = append([]string(nil), e.AuthenticationMethods...)
 	return e
+}
+
+type Metadata struct {
+	EventID               string
+	RequestID             string
+	CorrelationID         string
+	TraceID               string
+	SourceIP              string
+	UserAgent             string
+	AuthenticationMethods []string
+	Assurance             int
+}
+
+// WithMetadata enriches an event without overwriting fields already supplied
+// by the domain that produced it.
+func (e Event) WithMetadata(metadata Metadata) Event {
+	if e.EventID == "" {
+		e.EventID = metadata.EventID
+	}
+	if e.RequestID == "" {
+		e.RequestID = metadata.RequestID
+	}
+	if e.CorrelationID == "" {
+		e.CorrelationID = metadata.CorrelationID
+	}
+	if e.TraceID == "" {
+		e.TraceID = metadata.TraceID
+	}
+	if e.SourceIP == "" {
+		e.SourceIP = metadata.SourceIP
+	}
+	if e.UserAgent == "" {
+		e.UserAgent = metadata.UserAgent
+	}
+	if len(e.AuthenticationMethods) == 0 {
+		e.AuthenticationMethods = append([]string(nil), metadata.AuthenticationMethods...)
+	}
+	if e.Assurance == 0 {
+		e.Assurance = metadata.Assurance
+	}
+	return e
+}
+
+func Enrich(values []Event, metadata Metadata) []Event {
+	out := make([]Event, len(values))
+	for index, event := range values {
+		out[index] = event.WithMetadata(metadata)
+	}
+	return out
 }
 
 func Clone(values []Event) []Event {

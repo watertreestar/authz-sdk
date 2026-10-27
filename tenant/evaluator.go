@@ -10,6 +10,7 @@ import (
 
 	core "authz-sdk"
 	authorization "authz-sdk/authz"
+	"authz-sdk/sdkerr"
 )
 
 type Evaluator struct {
@@ -29,7 +30,7 @@ func WithEvaluationClock(now func() time.Time) EvaluatorOption {
 
 func NewEvaluator(registry *core.Registry, options ...EvaluatorOption) (*Evaluator, error) {
 	if registry == nil {
-		return nil, errors.New("tenant: registry is required")
+		return nil, sdkerr.ErrInvalidConfiguration
 	}
 	evaluator := &Evaluator{registry: registry, now: time.Now}
 	for _, option := range options {
@@ -320,7 +321,7 @@ type Authorizer struct {
 
 func NewAuthorizer(evaluator *Evaluator, provider StateProvider) (*Authorizer, error) {
 	if evaluator == nil || provider == nil {
-		return nil, errors.New("tenant: evaluator and state provider are required")
+		return nil, sdkerr.ErrInvalidConfiguration
 	}
 	return &Authorizer{evaluator: evaluator, provider: provider}, nil
 }

@@ -8,6 +8,7 @@ import (
 
 	core "authz-sdk"
 	"authz-sdk/appreg"
+	"authz-sdk/authn"
 )
 
 func TestDelegationRunAsLifecycle(t *testing.T) {
@@ -29,11 +30,18 @@ func TestDelegationRunAsLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	session := RunAsSession{ID: "rs1", ParentSessionID: "s1", DelegationID: "d1", Actor: actor, Subject: subject, Reason: "工单处理"}
-	state, events, err = machine.BeginRunAs(state, session, []string{"order:read"}, core.Resource{TenantID: "t1", ProjectID: "p1"}, "support")
+	parent := ParentSessionSnapshot{ID: "s1", TenantID: "t1", Principal: authn.Principal{Type: authn.PrincipalService, ID: "support", TenantID: "t1"}, ExpiresAt: now.Add(30 * time.Minute)}
+	state, events, err = machine.BeginRunAs(state, session, []string{"order:read"}, core.Resource{TenantID: "t1", ProjectID: "p1"}, "support", parent)
 	if err != nil || len(events) != 1 {
 		t.Fatal(err)
 	}
-	security := state.Sessions[0].SecurityContext(2)
+	if want := now.Add(defaultRunAsMaxTTL); !state.Sessions[0].ExpiresAt.Equal(want) {
+		t.Fatalf("expires_at=%v want=%v", state.Sessions[0].ExpiresAt, want)
+	}
+	security, err := state.Sessions[0].SecurityContextAt(now, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if security.Principal.Actor == nil || security.Credential.DelegationID != "d1" {
 		t.Fatalf("security=%#v", security)
 	}
@@ -93,6 +101,55 @@ func TestDelegationEndRunAsProjectionAndFailures(t *testing.T) {
 		t.Fatalf("err=%v", err)
 	}
 }
+
+func TestRunAsRequiresValidParentAndCascadesParentRevocation(t *testing.T) {
+	now := time.Date(2026, 10, 25, 10, 0, 0, 0, time.UTC)
+	machine := NewMachine(func() time.Time { return now })
+	actor := core.Subject{Type: core.SubjectService, ID: "support", TenantID: "t1"}
+	subject := core.Subject{Type: core.SubjectUser, ID: "u1", TenantID: "t1"}
+	state := State{Grants: []Grant{{ID: "d1", TenantID: "t1", Mode: ModeRestricted, Actor: actor, Subject: subject, Scopes: []string{"read"}, StartsAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), Status: StatusActive}}}
+	session := RunAsSession{ID: "r1", ParentSessionID: "s1", DelegationID: "d1", Actor: actor, Subject: subject}
+	parent := ParentSessionSnapshot{ID: "s1", TenantID: "t1", Principal: authn.Principal{Type: authn.PrincipalService, ID: "support", TenantID: "t1"}, ExpiresAt: now.Add(10 * time.Minute)}
+
+	if _, events, err := machine.BeginRunAs(state, session, nil, core.Resource{}, "support"); !errors.Is(err, ErrInvalid) || len(events) != 1 || events[0].Outcome != "denied" {
+		t.Fatalf("events=%#v err=%v", events, err)
+	}
+	wrong := parent
+	wrong.Principal.ID = "other"
+	if _, _, err := machine.BeginRunAs(state, session, nil, core.Resource{}, "support", wrong); !errors.Is(err, ErrDenied) {
+		t.Fatalf("err=%v", err)
+	}
+	state, _, err := machine.BeginRunAs(state, session, nil, core.Resource{}, "support", parent)
+	if err != nil || !state.Sessions[0].ExpiresAt.Equal(parent.ExpiresAt) {
+		t.Fatalf("state=%#v err=%v", state, err)
+	}
+	state, events, err := machine.EndRunAsByParentSession(state, "s1", "system")
+	if err != nil || len(events) != 1 || state.Sessions[0].EndedAt.IsZero() {
+		t.Fatalf("state=%#v events=%#v err=%v", state, events, err)
+	}
+	if _, err := state.Sessions[0].SecurityContextAt(now, 2); !errors.Is(err, ErrDenied) {
+		t.Fatalf("projection err=%v", err)
+	}
+}
+
+func TestImpersonationGrantRequiresApprovalAndStrongFreshAuthentication(t *testing.T) {
+	now := time.Now()
+	machine := NewMachine(func() time.Time { return now })
+	actor := core.Subject{Type: core.SubjectService, ID: "admin", TenantID: "t"}
+	subject := core.Subject{Type: core.SubjectUser, ID: "u", TenantID: "t"}
+	grant := Grant{ID: "d", TenantID: "t", Mode: ModeImpersonation, Actor: actor, Subject: subject, Scopes: []string{"read"}, ExpiresAt: now.Add(time.Hour)}
+	if _, _, err := machine.RequestGrant(State{}, grant, "admin"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("err=%v", err)
+	}
+	grant.Approval.Required = true
+	grant.RequireMFA = true
+	grant.MinimumAssurance = 2
+	grant.MaximumAuthenticationAge = 5 * time.Minute
+	if _, _, err := machine.RequestGrant(State{}, grant, "admin"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDelegationValidator(t *testing.T) {
 	now := time.Now()
 	actor := core.Subject{Type: core.SubjectService, ID: "svc", TenantID: "t1"}

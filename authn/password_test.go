@@ -79,3 +79,29 @@ func TestPasswordAuthenticator(t *testing.T) {
 		t.Fatalf("result=%#v", result)
 	}
 }
+
+func TestPasswordAuthenticatorEnforcesAppBoundaryAndReturnsRehashEffect(t *testing.T) {
+	now := time.Now()
+	identity := PasswordIdentity{Principal: Principal{Type: PrincipalUser, ID: "u1", TenantID: "t1"}, AppID: "pc", Credential: credential.Record{ID: "c1", Kind: credential.KindPassword, Subject: credential.SubjectRef{Type: credential.SubjectUser, ID: "u1", TenantID: "t1"}, Status: credential.StatusActive}}
+	authenticator, err := NewPasswordAuthenticator(passwordResolverStub{value: identity}, passwordVerifierStub{result: passwordcrypto.Result{Valid: true, NeedsRehash: true}}, WithPasswordClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := AuthRequest{TenantID: "t1", AppID: "pc", Credentials: []Credential{{Kind: CredentialPassword, Value: "secret", Attributes: map[string]string{"identifier": "alice", "provider": "local"}}}}
+	result := authenticator.Authenticate(context.Background(), request)
+	if result.Status != AuthAuthenticated || len(result.SecurityContext.CredentialEffects) != 1 || result.SecurityContext.CredentialEffects[0].Type != CredentialEffectRehashRequired {
+		t.Fatalf("result=%#v", result)
+	}
+
+	request.Credentials[0].Attributes["app_id"] = "mobile"
+	if result = authenticator.Authenticate(context.Background(), request); !errors.Is(result.Err, ErrInvalidCredentials) {
+		t.Fatalf("credential app result=%#v", result)
+	}
+	request.Credentials[0].Attributes["app_id"] = "pc"
+	otherIdentity := identity
+	otherIdentity.AppID = "mobile"
+	other, _ := NewPasswordAuthenticator(passwordResolverStub{value: otherIdentity}, passwordVerifierStub{result: passwordcrypto.Result{Valid: true}})
+	if result = other.Authenticate(context.Background(), request); !errors.Is(result.Err, ErrInvalidCredentials) {
+		t.Fatalf("identity app result=%#v", result)
+	}
+}

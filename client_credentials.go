@@ -2,7 +2,6 @@ package authz
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	"authz-sdk/authn/lifetime"
+	"authz-sdk/sdkerr"
 )
 
 type ClientCredential struct {
@@ -53,7 +53,7 @@ type ClientCredentialsService struct {
 
 func NewClientCredentialsService(registry *Registry, verifier ClientCredentialVerifier, issuer TokenIssuer, policies ...lifetime.Policy) (*ClientCredentialsService, error) {
 	if registry == nil || verifier == nil || issuer == nil {
-		return nil, errors.New("registry, client credential verifier, and token issuer are required")
+		return nil, sdkerr.ErrInvalidConfiguration
 	}
 	return &ClientCredentialsService{registry: registry, verifier: verifier, issuer: issuer, policies: append([]lifetime.Policy(nil), policies...), now: time.Now}, nil
 }

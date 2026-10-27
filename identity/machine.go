@@ -17,7 +17,10 @@ var (
 	ErrDisabled        = sdkerr.New(sdkerr.CodeIdentityDisabled, sdkerr.ClassFailedPrecondition, "identity is disabled")
 )
 
-type Machine struct{ now func() time.Time }
+type Machine struct {
+	now        func() time.Time
+	normalizer IdentifierNormalizer
+}
 type Option func(*Machine)
 
 func WithClock(now func() time.Time) Option {
@@ -28,8 +31,16 @@ func WithClock(now func() time.Time) Option {
 	}
 }
 
+func WithIdentifierNormalizer(normalizer IdentifierNormalizer) Option {
+	return func(machine *Machine) {
+		if normalizer != nil {
+			machine.normalizer = normalizer
+		}
+	}
+}
+
 func NewMachine(options ...Option) *Machine {
-	machine := &Machine{now: time.Now}
+	machine := &Machine{now: time.Now, normalizer: DefaultIdentifierNormalizer{}}
 	for _, option := range options {
 		if option != nil {
 			option(machine)
@@ -104,8 +115,12 @@ func (m *Machine) Bind(state State, binding IdentityBinding, actor string) (Stat
 	binding.TenantID = strings.TrimSpace(binding.TenantID)
 	binding.AppID = strings.TrimSpace(binding.AppID)
 	binding.AccountID = strings.TrimSpace(binding.AccountID)
-	binding.Provider = strings.ToLower(strings.TrimSpace(binding.Provider))
-	binding.Identifier = NormalizeIdentifier(binding.Identifier)
+	binding.Provider = NormalizeProvider(binding.Provider)
+	identifier, err := m.normalizer.NormalizeIdentifier(binding.Provider, binding.Identifier)
+	if err != nil {
+		return state, nil, ErrInvalid
+	}
+	binding.Identifier = identifier
 	binding.CredentialID = strings.TrimSpace(binding.CredentialID)
 	if binding.ID == "" || binding.TenantID == "" || binding.AccountID == "" || binding.Provider == "" || binding.Identifier == "" || (binding.Status != "" && binding.Status != BindingActive) {
 		return state, nil, ErrInvalid
@@ -134,15 +149,34 @@ func (m *Machine) Bind(state State, binding IdentityBinding, actor string) (Stat
 }
 
 func (m *Machine) SetBindingStatus(state State, bindingID string, status BindingStatus, actor string) (State, []audit.Event, error) {
+	next, events, _, err := m.SetBindingStatusWithEffects(state, bindingID, status, actor)
+	return next, events, err
+}
+
+type EffectType string
+
+const (
+	EffectRevokeBindingSessions    EffectType = "revoke_binding_sessions"
+	EffectRevokeBindingCredentials EffectType = "revoke_binding_credentials"
+)
+
+type Effect struct {
+	Type      EffectType `json:"type"`
+	TenantID  string     `json:"tenant_id"`
+	AccountID string     `json:"account_id"`
+	BindingID string     `json:"binding_id"`
+}
+
+func (m *Machine) SetBindingStatusWithEffects(state State, bindingID string, status BindingStatus, actor string) (State, []audit.Event, []Effect, error) {
 	if status != BindingActive && status != BindingSuspended {
-		return state, nil, ErrInvalid
+		return state, nil, nil, ErrInvalid
 	}
 	index := bindingIndex(state, bindingID)
 	if index < 0 {
-		return state, nil, ErrBindingNotFound
+		return state, nil, nil, ErrBindingNotFound
 	}
 	if state.Bindings[index].Status == status {
-		return state, nil, ErrInvalid
+		return state, nil, nil, ErrInvalid
 	}
 	now := m.now()
 	next := state.Clone()
@@ -151,23 +185,48 @@ func (m *Machine) SetBindingStatus(state State, bindingID string, status Binding
 	next.Bindings[index].Version++
 	next.Bindings[index].UpdatedAt = now
 	binding := next.Bindings[index]
-	return next, []audit.Event{identityEvent("identity.status_changed", binding.TenantID, actor, binding.AccountID, binding.ID, now, next.Version)}, nil
+	account := accountIndex(next, binding.TenantID, binding.AccountID)
+	if account >= 0 {
+		next.Accounts[account].AuthVersion++
+		next.Accounts[account].Version++
+		next.Accounts[account].UpdatedAt = now
+	}
+	effects := bindingSecurityEffects(binding)
+	return next, []audit.Event{identityEvent("identity.status_changed", binding.TenantID, actor, binding.AccountID, binding.ID, now, next.Version)}, effects, nil
 }
 
 func (m *Machine) Unbind(state State, bindingID, actor string) (State, []audit.Event, error) {
+	next, events, _, err := m.UnbindWithEffects(state, bindingID, actor)
+	return next, events, err
+}
+
+func (m *Machine) UnbindWithEffects(state State, bindingID, actor string) (State, []audit.Event, []Effect, error) {
 	index := bindingIndex(state, bindingID)
 	if index < 0 {
-		return state, nil, ErrBindingNotFound
+		return state, nil, nil, ErrBindingNotFound
 	}
 	now := m.now()
 	binding := state.Bindings[index]
 	next := state.Clone()
 	next.Version++
 	next.Bindings = append(next.Bindings[:index], next.Bindings[index+1:]...)
-	return next, []audit.Event{identityEvent("identity.unbound", binding.TenantID, actor, binding.AccountID, binding.ID, now, next.Version)}, nil
+	account := accountIndex(next, binding.TenantID, binding.AccountID)
+	if account >= 0 {
+		next.Accounts[account].AuthVersion++
+		next.Accounts[account].Version++
+		next.Accounts[account].UpdatedAt = now
+	}
+	return next, []audit.Event{identityEvent("identity.unbound", binding.TenantID, actor, binding.AccountID, binding.ID, now, next.Version)}, bindingSecurityEffects(binding), nil
 }
 
 func NormalizeIdentifier(value string) string { return strings.ToLower(strings.TrimSpace(value)) }
+
+func bindingSecurityEffects(binding IdentityBinding) []Effect {
+	return []Effect{
+		{Type: EffectRevokeBindingSessions, TenantID: binding.TenantID, AccountID: binding.AccountID, BindingID: binding.ID},
+		{Type: EffectRevokeBindingCredentials, TenantID: binding.TenantID, AccountID: binding.AccountID, BindingID: binding.ID},
+	}
+}
 
 func accountIndex(state State, tenantID, accountID string) int {
 	for index := range state.Accounts {

@@ -19,7 +19,9 @@ const (
 )
 
 const (
-	CodeUnknown Code = "sdk.unknown"
+	CodeUnknown              Code = "sdk.unknown"
+	CodeInvalidConfiguration Code = "sdk.invalid_configuration"
+	CodeInvalidArgument      Code = "sdk.invalid_argument"
 
 	CodeAuthNoCredentials         Code = "auth.no_credentials"
 	CodeAuthInvalidCredentials    Code = "auth.invalid_credentials"
@@ -54,9 +56,10 @@ const (
 	CodeDelegationScopeExceeded  Code = "delegation.scope_exceeded"
 	CodeDelegationResourceDenied Code = "delegation.resource_denied"
 
-	CodeAuthorizationDenied Code = "authorization.denied"
-	CodeConstraintInvalid   Code = "authorization.constraint_invalid"
-	CodeConstraintConflict  Code = "authorization.constraint_conflict"
+	CodeAuthorizationDenied           Code = "authorization.denied"
+	CodeConstraintInvalid             Code = "authorization.constraint_invalid"
+	CodeConstraintConflict            Code = "authorization.constraint_conflict"
+	CodeConstraintEnforcementRequired Code = "authorization.constraint_enforcement_required"
 
 	CodeCredentialInvalid     Code = "credential.invalid"
 	CodeCredentialNotFound    Code = "credential.not_found"
@@ -68,6 +71,11 @@ const (
 	CodeStateInvalid          Code = "state.invalid"
 	CodeStateNotFound         Code = "state.not_found"
 	CodeStateConflict         Code = "state.conflict"
+)
+
+var (
+	ErrInvalidConfiguration = New(CodeInvalidConfiguration, ClassInvalidArgument, "invalid sdk configuration")
+	ErrInvalidArgument      = New(CodeInvalidArgument, ClassInvalidArgument, "invalid sdk argument")
 )
 
 type Error struct {

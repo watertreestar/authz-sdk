@@ -3,6 +3,7 @@ package session
 
 import (
 	"context"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -126,47 +127,73 @@ func (m *Machine) Rotate(state State, currentID string, replacement Record, acto
 	if current.Status != StatusActive {
 		return state, nil, ErrRevoked
 	}
+	replacement.ID = strings.TrimSpace(replacement.ID)
+	if replacement.ID == "" || replacement.ID == current.ID {
+		return state, nil, ErrInvalid
+	}
+	if _, exists := state.Find(replacement.ID); exists {
+		return state, nil, ErrConflict
+	}
 	if replacement.ParentSessionID == "" {
 		replacement.ParentSessionID = current.ID
 	}
-	if replacement.TenantID == "" {
-		replacement.TenantID = current.TenantID
+	if replacement.ParentSessionID != current.ID {
+		return state, nil, ErrInvalid
 	}
-	if replacement.AppID == "" {
-		replacement.AppID = current.AppID
+	if replacement.TenantID != "" && replacement.TenantID != current.TenantID {
+		return state, nil, ErrInvalid
 	}
-	if replacement.Kind == "" {
-		replacement.Kind = current.Kind
+	if replacement.AppID != "" && replacement.AppID != current.AppID {
+		return state, nil, ErrInvalid
 	}
-	if replacement.Principal.ID == "" {
-		replacement.Principal = current.Principal.Clone()
+	if replacement.Kind != "" && replacement.Kind != current.Kind {
+		return state, nil, ErrInvalid
 	}
-	if replacement.DelegationID == "" {
-		replacement.DelegationID = current.DelegationID
+	if replacement.Principal.ID != "" && !reflect.DeepEqual(replacement.Principal, current.Principal) {
+		return state, nil, ErrInvalid
 	}
+	if replacement.DelegationID != "" && replacement.DelegationID != current.DelegationID {
+		return state, nil, ErrInvalid
+	}
+	now := m.now()
+	if replacement.ExpiresAt.IsZero() || !now.Before(replacement.ExpiresAt) || replacement.ExpiresAt.After(current.ExpiresAt) {
+		return state, nil, ErrInvalid
+	}
+
+	// Rotation changes only the opaque session identifier and timestamps. All
+	// security boundaries are inherited from the current session.
+	replacement.TenantID = current.TenantID
+	replacement.AppID = current.AppID
+	replacement.Kind = current.Kind
+	replacement.Principal = current.Principal.Clone()
+	replacement.DelegationID = current.DelegationID
 	replacement.AuthVersion = current.AuthVersion
 	replacement.ScopeBound = current.ScopeBound
 	replacement.Scopes = append([]string(nil), current.Scopes...)
 	replacement.AudienceBound = current.AudienceBound
 	replacement.Audience = append([]string(nil), current.Audience...)
-	next, created, err := m.Create(state, replacement, actor)
-	if err != nil {
-		return state, nil, err
+	replacement.Status = StatusActive
+	replacement.Version = 1
+	replacement.CreatedAt = now
+	if replacement.LastSeenAt.IsZero() {
+		replacement.LastSeenAt = now
 	}
-	now := m.now()
-	idx := -1
-	for i := range next.Records {
-		if next.Records[i].ID == currentID {
-			idx = i
-			break
-		}
+	if replacement.AuthenticatedAt.IsZero() {
+		replacement.AuthenticatedAt = current.AuthenticatedAt
 	}
+
+	next := state.Clone()
 	next.Version++
-	next.Records[idx].Status = StatusRevoked
-	next.Records[idx].RevokedAt = now
-	next.Records[idx].Version++
-	events := []audit.Event{event("session.rotated", next.Records[idx], actor, now, next.Version)}
-	events = append(events, created...)
+	next.Records[index].Status = StatusRevoked
+	next.Records[index].RevokedAt = now
+	next.Records[index].Version++
+	revoked := next.Records[index].clone()
+	next.Records = append(next.Records, replacement)
+	sort.Slice(next.Records, func(i, j int) bool { return next.Records[i].ID < next.Records[j].ID })
+	events := []audit.Event{
+		event("session.rotated", revoked, actor, now, next.Version),
+		event("session.created", replacement, actor, now, next.Version),
+	}
 	return next, events, nil
 }
 

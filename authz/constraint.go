@@ -22,6 +22,38 @@ var (
 	ErrConstraintConflict = sdkerr.New(sdkerr.CodeConstraintConflict, sdkerr.ClassPermissionDenied, "authorization constraint conflict")
 )
 
+var builtInConstraintKinds = map[string]struct{}{
+	ConstraintTenant: {}, ConstraintProject: {}, ConstraintAttributeFilter: {},
+	ConstraintFieldAllow: {}, ConstraintFieldDeny: {}, ConstraintLimit: {},
+}
+
+// ConstraintRegistry explicitly enables host-defined constraint kinds. The
+// built-in kinds are always enabled; unknown kinds fail closed by default.
+type ConstraintRegistry struct{ extensions map[string]struct{} }
+
+func NewConstraintRegistry(kinds ...string) (*ConstraintRegistry, error) {
+	registry := &ConstraintRegistry{extensions: make(map[string]struct{}, len(kinds))}
+	for _, kind := range kinds {
+		kind = strings.TrimSpace(kind)
+		if kind == "" {
+			return nil, ErrInvalidConstraint
+		}
+		registry.extensions[kind] = struct{}{}
+	}
+	return registry, nil
+}
+
+func (r *ConstraintRegistry) allows(kind string) bool {
+	if _, ok := builtInConstraintKinds[kind]; ok {
+		return true
+	}
+	if r == nil {
+		return false
+	}
+	_, ok := r.extensions[kind]
+	return ok
+}
+
 func TenantConstraint(id string) Constraint {
 	return Constraint{Kind: ConstraintTenant, Attributes: map[string]any{"id": id}}
 }
@@ -42,8 +74,15 @@ func Limit(max int) Constraint {
 }
 
 func ValidateConstraint(c Constraint) error {
+	return validateConstraint(c, nil)
+}
+
+func validateConstraint(c Constraint, registry *ConstraintRegistry) error {
 	c.Kind = strings.TrimSpace(c.Kind)
 	if c.Kind == "" || c.Attributes == nil {
+		return ErrInvalidConstraint
+	}
+	if !registry.allows(c.Kind) {
 		return ErrInvalidConstraint
 	}
 	switch c.Kind {
@@ -70,10 +109,14 @@ func ValidateConstraint(c Constraint) error {
 }
 
 func NormalizeConstraints(values []Constraint) ([]Constraint, error) {
+	return NormalizeConstraintsWithRegistry(values, nil)
+}
+
+func NormalizeConstraintsWithRegistry(values []Constraint, registry *ConstraintRegistry) ([]Constraint, error) {
 	out := make([]Constraint, 0, len(values))
 	for _, c := range values {
 		c.Kind = strings.TrimSpace(c.Kind)
-		if err := ValidateConstraint(c); err != nil {
+		if err := validateConstraint(c, registry); err != nil {
 			return nil, fmt.Errorf("%w: %s", err, c.Kind)
 		}
 		attributes := make(map[string]any, len(c.Attributes))
@@ -94,9 +137,13 @@ func NormalizeConstraints(values []Constraint) ([]Constraint, error) {
 
 // MergeConstraints applies logical AND. Conflicting tenant/project bounds fail closed.
 func MergeConstraints(groups ...[]Constraint) ([]Constraint, error) {
+	return MergeConstraintsWithRegistry(nil, groups...)
+}
+
+func MergeConstraintsWithRegistry(registry *ConstraintRegistry, groups ...[]Constraint) ([]Constraint, error) {
 	all := []Constraint{}
 	for _, g := range groups {
-		normalized, err := NormalizeConstraints(g)
+		normalized, err := NormalizeConstraintsWithRegistry(g, registry)
 		if err != nil {
 			return nil, err
 		}
@@ -149,7 +196,7 @@ func MergeConstraints(groups ...[]Constraint) ([]Constraint, error) {
 	if limit > 0 {
 		result = append(result, Limit(limit))
 	}
-	return NormalizeConstraints(result)
+	return NormalizeConstraintsWithRegistry(result, registry)
 }
 
 func constraintID(c Constraint) string {

@@ -7,10 +7,11 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"authz-sdk/sdkerr"
 
 	root "authz-sdk"
 	"authz-sdk/keyring"
@@ -35,7 +36,7 @@ type Verifier struct {
 func NewVerifier(config VerifierConfig) (*Verifier, error) {
 	config.Issuer = strings.TrimSpace(config.Issuer)
 	if config.Issuer == "" || config.Keys == nil || config.MaxTokenTTL <= 0 || config.ClockSkew < 0 || config.ClockSkew > 5*time.Minute {
-		return nil, errors.New("issuer, key resolver, positive max ttl, and bounded clock skew are required")
+		return nil, sdkerr.ErrInvalidConfiguration
 	}
 	algorithms := make(map[keyring.Algorithm]struct{}, len(config.AllowedAlgorithms))
 	for _, algorithm := range config.AllowedAlgorithms {
@@ -45,13 +46,13 @@ func NewVerifier(config VerifierConfig) (*Verifier, error) {
 		algorithms[algorithm] = struct{}{}
 	}
 	if len(algorithms) == 0 {
-		return nil, errors.New("at least one jwt algorithm is required")
+		return nil, sdkerr.ErrInvalidConfiguration
 	}
 	if config.MaxTokenSize == 0 {
 		config.MaxTokenSize = 16 * 1024
 	}
 	if config.MaxTokenSize < 512 || config.MaxTokenSize > 1024*1024 {
-		return nil, errors.New("max token size is outside allowed bounds")
+		return nil, sdkerr.ErrInvalidConfiguration
 	}
 	if config.Clock == nil {
 		config.Clock = time.Now

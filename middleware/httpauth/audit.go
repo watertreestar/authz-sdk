@@ -1,0 +1,28 @@
+package httpauth
+
+import (
+	"net"
+	"net/http"
+	"strings"
+
+	"authz-sdk/audit"
+)
+
+func auditMetadataFromRequest(request *http.Request) audit.Metadata {
+	sourceIP := strings.TrimSpace(request.RemoteAddr)
+	if host, _, err := net.SplitHostPort(sourceIP); err == nil {
+		sourceIP = host
+	}
+	traceID := strings.TrimSpace(request.Header.Get("Traceparent"))
+	return audit.Metadata{
+		RequestID:     strings.TrimSpace(request.Header.Get("X-Request-ID")),
+		CorrelationID: strings.TrimSpace(request.Header.Get("X-Correlation-ID")),
+		TraceID:       traceID,
+		SourceIP:      sourceIP,
+		UserAgent:     request.UserAgent(),
+	}
+}
+
+func enrichAuditEvents(request *http.Request, events []audit.Event) []audit.Event {
+	return audit.Enrich(events, auditMetadataFromRequest(request))
+}

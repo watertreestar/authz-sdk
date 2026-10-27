@@ -2,11 +2,11 @@ package appreg
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
 	core "authz-sdk"
+	"authz-sdk/sdkerr"
 	"authz-sdk/tenant"
 )
 
@@ -32,7 +32,7 @@ func Client(state State, tenantID, appID string) (core.Client, error) {
 // The host may submit them to tenant.Machine and persist the resulting state itself.
 func AccessBindings(registry *core.Registry, state State, tenantID, appID string) (tenant.Role, []tenant.RoleAssignment, error) {
 	if registry == nil {
-		return tenant.Role{}, nil, errors.New("appreg: registry is required")
+		return tenant.Role{}, nil, sdkerr.ErrInvalidConfiguration
 	}
 	installationIndex := state.installationIndex(tenantID, appID)
 	if installationIndex < 0 {
@@ -106,7 +106,7 @@ type DelegationValidator struct {
 
 func NewDelegationValidator(provider StateProvider, now func() time.Time) (*DelegationValidator, error) {
 	if provider == nil {
-		return nil, errors.New("appreg: state provider is required")
+		return nil, sdkerr.ErrInvalidConfiguration
 	}
 	if now == nil {
 		now = time.Now

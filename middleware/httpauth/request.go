@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"authz-sdk/authn"
+	"authz-sdk/sdkerr"
 )
 
 // RequestConfig controls conversion from an HTTP request to authn.AuthRequest.
@@ -125,7 +126,7 @@ func ExtractAuthRequest(request *http.Request, config RequestConfig) (authn.Auth
 		}
 	}
 	if result.RequiredAssurance < 0 {
-		return authn.AuthRequest{}, fmt.Errorf("required assurance must not be negative")
+		return authn.AuthRequest{}, fmt.Errorf("%w: required assurance must not be negative", sdkerr.ErrInvalidArgument)
 	}
 	if config.ResolveMaximumAuthenticationAge != nil {
 		result.MaximumAuthenticationAge, err = config.ResolveMaximumAuthenticationAge(request)
@@ -134,7 +135,7 @@ func ExtractAuthRequest(request *http.Request, config RequestConfig) (authn.Auth
 		}
 	}
 	if result.MaximumAuthenticationAge < 0 {
-		return authn.AuthRequest{}, fmt.Errorf("maximum authentication age must not be negative")
+		return authn.AuthRequest{}, fmt.Errorf("%w: maximum authentication age must not be negative", sdkerr.ErrInvalidArgument)
 	}
 	if config.ResolveRequiredMethods != nil {
 		result.RequiredMethods, err = config.ResolveRequiredMethods(request)

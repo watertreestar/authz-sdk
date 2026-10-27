@@ -3,6 +3,7 @@ package identity
 
 import (
 	"maps"
+	"strings"
 	"time"
 )
 
@@ -76,7 +77,18 @@ func (s State) Account(tenantID, accountID string) (Account, bool) {
 }
 
 func (s State) Binding(tenantID, appID, provider, identifier string) (IdentityBinding, bool) {
-	identifier = NormalizeIdentifier(identifier)
+	return s.BindingWithNormalizer(tenantID, appID, provider, identifier, DefaultIdentifierNormalizer{})
+}
+
+func (s State) BindingWithNormalizer(tenantID, appID, provider, identifier string, normalizer IdentifierNormalizer) (IdentityBinding, bool) {
+	provider = NormalizeProvider(provider)
+	if normalizer == nil {
+		normalizer = DefaultIdentifierNormalizer{}
+	}
+	identifier, err := normalizer.NormalizeIdentifier(provider, identifier)
+	if err != nil {
+		return IdentityBinding{}, false
+	}
 	for _, binding := range s.Bindings {
 		if binding.TenantID == tenantID && binding.AppID == appID && binding.Provider == provider && binding.Identifier == identifier {
 			binding.Attributes = maps.Clone(binding.Attributes)
@@ -85,3 +97,25 @@ func (s State) Binding(tenantID, appID, provider, identifier string) (IdentityBi
 	}
 	return IdentityBinding{}, false
 }
+
+// IdentifierNormalizer keeps external provider subjects case-sensitive while
+// allowing local usernames and e-mail addresses to use case folding.
+type IdentifierNormalizer interface {
+	NormalizeIdentifier(provider, identifier string) (string, error)
+}
+
+type DefaultIdentifierNormalizer struct{}
+
+func (DefaultIdentifierNormalizer) NormalizeIdentifier(provider, identifier string) (string, error) {
+	identifier = strings.TrimSpace(identifier)
+	switch NormalizeProvider(provider) {
+	case "local", "password", "email":
+		identifier = strings.ToLower(identifier)
+	}
+	if identifier == "" {
+		return "", ErrInvalid
+	}
+	return identifier, nil
+}
+
+func NormalizeProvider(value string) string { return strings.ToLower(strings.TrimSpace(value)) }

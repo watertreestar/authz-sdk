@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"authz-sdk/sdkerr"
 )
 
 const CredentialMTLS = "mtls"
@@ -28,7 +30,7 @@ type MTLSAuthenticator struct {
 
 func NewMTLSAuthenticator(verifier MTLSVerifier) (*MTLSAuthenticator, error) {
 	if verifier == nil {
-		return nil, errors.New("mtls verifier is required")
+		return nil, sdkerr.ErrInvalidConfiguration
 	}
 	return &MTLSAuthenticator{verifier: verifier, now: time.Now}, nil
 }

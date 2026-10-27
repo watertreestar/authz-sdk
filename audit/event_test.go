@@ -25,3 +25,16 @@ func TestCloneEventsIsolated(t *testing.T) {
 		t.Fatal("源事件被修改")
 	}
 }
+
+func TestEventMetadataEnrichment(t *testing.T) {
+	event := Event{Category: CategoryAuthorization, Action: "authorize", Outcome: OutcomeSuccess, At: time.Now()}
+	enriched := event.WithMetadata(Metadata{EventID: "e1", RequestID: "r1", CorrelationID: "c1", TraceID: "t1", SourceIP: "127.0.0.1", UserAgent: "test", AuthenticationMethods: []string{"password"}, Assurance: 2})
+	if enriched.EventID != "e1" || enriched.RequestID != "r1" || enriched.CorrelationID != "c1" || enriched.TraceID != "t1" || enriched.SourceIP != "127.0.0.1" || enriched.UserAgent != "test" || enriched.Assurance != 2 || len(enriched.AuthenticationMethods) != 1 {
+		t.Fatalf("event=%#v", enriched)
+	}
+	clone := enriched.Clone()
+	clone.AuthenticationMethods[0] = "changed"
+	if enriched.AuthenticationMethods[0] != "password" {
+		t.Fatal("authentication methods were not cloned")
+	}
+}

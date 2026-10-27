@@ -9,7 +9,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -140,7 +139,7 @@ type Machine struct{ config Config }
 
 func NewMachine(config Config) (*Machine, error) {
 	if config.Keys == nil || config.MaxFamilyTTL <= 0 {
-		return nil, errors.New("digest key provider and positive max family ttl are required")
+		return nil, sdkerr.ErrInvalidConfiguration
 	}
 	if config.Clock == nil {
 		config.Clock = time.Now

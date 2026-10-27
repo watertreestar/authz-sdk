@@ -2,13 +2,13 @@ package authz
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"time"
 
 	"authz-sdk/authn/lifetime"
+	"authz-sdk/sdkerr"
 )
 
 type DelegationApproval struct {
@@ -40,7 +40,7 @@ type TokenExchangeService struct {
 
 func NewTokenExchangeService(verifier TokenVerifier, issuer TokenIssuer, validator DelegationValidator, policies ...lifetime.Policy) (*TokenExchangeService, error) {
 	if verifier == nil || issuer == nil || validator == nil {
-		return nil, errors.New("token verifier, token issuer, and delegation validator are required")
+		return nil, sdkerr.ErrInvalidConfiguration
 	}
 	return &TokenExchangeService{verifier: verifier, issuer: issuer, validator: validator, policies: append([]lifetime.Policy(nil), policies...), now: time.Now}, nil
 }

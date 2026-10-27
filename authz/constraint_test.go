@@ -22,7 +22,14 @@ func TestNormalizeRejectsInvalidConstraint(t *testing.T) {
 		t.Fatalf("err=%v", err)
 	}
 	unknown := Constraint{Kind: "business_filter", Attributes: map[string]any{"expression": "active"}}
-	if values, err := NormalizeConstraints([]Constraint{unknown}); err != nil || len(values) != 1 {
+	if _, err := NormalizeConstraints([]Constraint{unknown}); !errors.Is(err, ErrInvalidConstraint) {
+		t.Fatalf("err=%v", err)
+	}
+	registry, err := NewConstraintRegistry("business_filter")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if values, err := NormalizeConstraintsWithRegistry([]Constraint{unknown}, registry); err != nil || len(values) != 1 {
 		t.Fatalf("values=%#v err=%v", values, err)
 	}
 }

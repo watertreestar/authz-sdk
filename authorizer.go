@@ -2,10 +2,17 @@ package authz
 
 import (
 	"context"
+	"time"
 
 	"authz-sdk/audit"
 	"authz-sdk/authn"
 	authorization "authz-sdk/authz"
+	"authz-sdk/sdkerr"
+)
+
+var (
+	ErrConstraintEnforcementRequired = sdkerr.New(sdkerr.CodeConstraintEnforcementRequired, sdkerr.ClassFailedPrecondition, "authorization constraints require enforcement")
+	ErrAuthorizationDenied           = sdkerr.New(sdkerr.CodeAuthorizationDenied, sdkerr.ClassPermissionDenied, "authorization denied")
 )
 
 type SubjectType string
@@ -62,6 +69,11 @@ func (d Decision) IsAllowed() bool {
 	return d.Effect == EffectAllow || d.Effect == EffectModify
 }
 
+// RequiresEnforcement reports whether the host must apply Constraints before
+// business data can be accessed. A Modify decision is not an unconditional
+// allow decision.
+func (d Decision) RequiresEnforcement() bool { return d.Effect == EffectModify }
+
 // Authorizer is implemented by local, cached, or remote authorization backends.
 type Authorizer interface {
 	Authorize(ctx context.Context, subject Subject, permission string, resource Resource) (Decision, error)
@@ -77,6 +89,28 @@ type SecurityAuthorizer interface {
 // Implementations receive snapshots from the host and must not perform writes.
 type DelegationAccessValidator interface {
 	ValidateDelegationAccess(ctx context.Context, delegationID string, actor, subject Subject, permission string, resource Resource) error
+}
+
+type DelegationMode string
+
+const (
+	DelegationModeRestricted    DelegationMode = "restricted"
+	DelegationModeImpersonation DelegationMode = "impersonation"
+)
+
+// DelegationAccess describes the authorization and step-up requirements of a
+// validated grant. It contains no persistence or secret material.
+type DelegationAccess struct {
+	Mode                     DelegationMode
+	ActorPermission          string
+	MinimumAssurance         int
+	MaximumAuthenticationAge time.Duration
+}
+
+// DelegationAccessEvaluator is the mode-aware form of delegation validation.
+// Legacy validators are treated as restricted delegation.
+type DelegationAccessEvaluator interface {
+	EvaluateDelegationAccess(ctx context.Context, delegationID string, actor, subject Subject, permission string, resource Resource) (DelegationAccess, error)
 }
 
 // ConstraintApplier is a host-side boundary: SDK decisions describe restrictions,

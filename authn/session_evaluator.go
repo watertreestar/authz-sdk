@@ -39,6 +39,11 @@ func EvaluateSession(input SessionEvaluationInput) (SecurityContext, error) {
 	if policy.MethodDisabled(string(MethodSession)) {
 		return security, ErrMethodDisabled
 	}
+	if policy.RequireRecentAuth > 0 {
+		if err := EvaluateStepUp(security, StepUpRequirementFromLifetime(policy), now); err != nil {
+			return security, err
+		}
+	}
 	if policy.SessionAbsoluteTTL > 0 {
 		if session.CreatedAt.IsZero() {
 			return security, fmt.Errorf("%w: session creation time is required", ErrAuthenticationUnavailable)

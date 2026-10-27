@@ -1,7 +1,6 @@
 package appreg
 
 import (
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -37,7 +36,7 @@ func WithClock(now func() time.Time) MachineOption {
 
 func NewMachine(registry *core.Registry, options ...MachineOption) (*Machine, error) {
 	if registry == nil {
-		return nil, errors.New("appreg: registry is required")
+		return nil, sdkerr.ErrInvalidConfiguration
 	}
 	machine := &Machine{registry: registry, now: time.Now}
 	for _, option := range options {

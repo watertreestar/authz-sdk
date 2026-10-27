@@ -9,6 +9,7 @@ import (
 	"time"
 
 	authz "authz-sdk"
+	"authz-sdk/audit"
 	"authz-sdk/authn"
 )
 
@@ -25,6 +26,23 @@ type fakeSecurityAuthorizer struct {
 	decision authz.Decision
 	err      error
 	calls    int
+}
+
+type fakeConstraintApplier struct {
+	called int
+	err    error
+}
+
+func (a *fakeConstraintApplier) ApplyConstraints(_ context.Context, resource authz.Resource, constraints []authz.Constraint) (authz.Resource, error) {
+	a.called++
+	if a.err != nil {
+		return authz.Resource{}, a.err
+	}
+	if resource.Attributes == nil {
+		resource.Attributes = map[string]string{}
+	}
+	resource.Attributes["constraints_applied"] = "true"
+	return resource, nil
 }
 
 func (a *fakeSecurityAuthorizer) AuthorizeSecurity(context.Context, authn.SecurityContext, string, authz.Resource) (authz.Decision, error) {
@@ -134,4 +152,54 @@ func TestRequireSecurityStepUpAndAuthorization(t *testing.T) {
 			t.Fatalf("status=%d calls=%d downstream=%d", response.Code, authorizer.calls, called)
 		}
 	})
+}
+
+func TestRequireModifyFailsClosedUnlessConstraintsAreApplied(t *testing.T) {
+	principal := authn.Principal{Type: authn.PrincipalUser, ID: "u1", TenantID: "t1"}
+	decision := authz.Decision{Effect: authz.EffectModify, Constraints: []authz.Constraint{{Kind: "tenant", Attributes: map[string]any{"id": "t1"}}}}
+	resolve := func(*http.Request) (authz.Resource, error) { return authz.Resource{TenantID: "t1"}, nil }
+
+	request := httptest.NewRequest("GET", "/", nil)
+	request = request.WithContext(WithPrincipal(request.Context(), principal))
+	response := httptest.NewRecorder()
+	called := 0
+	Require(&fakeAuthorizer{decision: decision}, "read", resolve)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called++ })).ServeHTTP(response, request)
+	if response.Code != http.StatusPreconditionFailed || called != 0 {
+		t.Fatalf("status=%d called=%d", response.Code, called)
+	}
+
+	applier := &fakeConstraintApplier{}
+	response = httptest.NewRecorder()
+	RequireWithConstraints(&fakeAuthorizer{decision: decision}, "read", resolve, applier)(http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
+		called++
+		resource, ok := AuthorizedResourceFromContext(request.Context())
+		if !ok || resource.Attributes["constraints_applied"] != "true" {
+			t.Fatalf("resource=%#v ok=%v", resource, ok)
+		}
+	})).ServeHTTP(response, request)
+	if response.Code != http.StatusOK || called != 1 || applier.called != 1 {
+		t.Fatalf("status=%d called=%d applied=%d", response.Code, called, applier.called)
+	}
+}
+
+func TestRequireSecurityPreservesAuditEventsOnError(t *testing.T) {
+	security := authn.SecurityContext{Principal: authn.Principal{Type: authn.PrincipalUser, ID: "u1", TenantID: "t1"}}
+	authorizer := &fakeSecurityAuthorizer{err: errors.New("backend unavailable"), decision: authz.Decision{AuditEvents: []audit.Event{{Category: audit.CategoryAuthorization, Action: "authorize", Outcome: audit.OutcomeFailure, At: time.Now()}}}}
+	seen := false
+	responder := func(writer http.ResponseWriter, request *http.Request, status int, _ error) {
+		events, ok := AuditEventsFromContext(request.Context())
+		seen = ok && len(events) == 1
+		writer.WriteHeader(status)
+	}
+	handler := RequireSecurity(authorizer, "read", func(*http.Request) (authz.Resource, error) { return authz.Resource{}, nil }, authn.StepUpRequirement{}, responder)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("downstream must not run")
+	}))
+	request := httptest.NewRequest("GET", "/", nil)
+	request.Header.Set("X-Request-ID", "request-1")
+	request = request.WithContext(WithSecurityContext(request.Context(), security))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusInternalServerError || !seen {
+		t.Fatalf("status=%d seen=%v", response.Code, seen)
+	}
 }

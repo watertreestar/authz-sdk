@@ -114,6 +114,11 @@ func TestSessionAuthenticatorLifecycle(t *testing.T) {
 			store.policy = lifetime.ResolvedPolicy{SessionIdleTTL: 30 * time.Second}
 			store.version = 2
 		}, wantErr: ErrIdleExpired},
+		{name: "recent authentication required", mutate: func(store *lifecycleSessionStore) {
+			store.policy = lifetime.ResolvedPolicy{RequireRecentAuth: 5 * time.Minute}
+			store.session.AuthenticatedAt = now.Add(-10 * time.Minute)
+			store.version = 2
+		}, wantErr: ErrStepUpRequired},
 		{name: "stale version", mutate: func(store *lifecycleSessionStore) { store.version = 3 }, wantErr: ErrStaleAuthVersion},
 		{name: "session limit", mutate: func(store *lifecycleSessionStore) {
 			store.policy = lifetime.ResolvedPolicy{MaxActiveSessions: 2}

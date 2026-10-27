@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"authz-sdk/authn/lifetime"
+	"authz-sdk/sdkerr"
 )
 
 const CredentialSession = "session"
@@ -59,7 +60,7 @@ func WithSessionClock(now func() time.Time) SessionOption {
 
 func NewSessionAuthenticator(store SessionStore, options ...SessionOption) (*SessionAuthenticator, error) {
 	if store == nil {
-		return nil, errors.New("session store is required")
+		return nil, sdkerr.ErrInvalidConfiguration
 	}
 	authenticator := &SessionAuthenticator{store: store, now: time.Now}
 	for _, option := range options {

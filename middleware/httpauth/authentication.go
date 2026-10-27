@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"authz-sdk/authn"
+	"authz-sdk/sdkerr"
 )
 
 // AuthenticationManager is implemented by authn.Manager.
@@ -22,7 +23,7 @@ func Authentication(manager AuthenticationManager, config RequestConfig, respond
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			if manager == nil {
-				responder(writer, request, http.StatusInternalServerError, errors.New("authentication manager is required"))
+				responder(writer, request, http.StatusInternalServerError, sdkerr.ErrInvalidConfiguration)
 				return
 			}
 			authRequest, err := ExtractAuthRequest(request, config)
@@ -35,11 +36,11 @@ func Authentication(manager AuthenticationManager, config RequestConfig, respond
 				return
 			}
 			result := manager.Authenticate(request.Context(), authRequest)
-			request = request.WithContext(WithAuditEvents(request.Context(), result.AuditEvents))
+			request = request.WithContext(WithAuditEvents(request.Context(), enrichAuditEvents(request, result.AuditEvents)))
 			if result.Status != authn.AuthAuthenticated {
 				status := http.StatusUnauthorized
 				if errors.Is(result.Err, authn.ErrAuthenticationUnavailable) {
-					status = http.StatusInternalServerError
+					status = http.StatusServiceUnavailable
 				}
 				responder(writer, request, status, result.Err)
 				return

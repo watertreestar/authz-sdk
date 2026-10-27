@@ -18,21 +18,29 @@ func MapError(err error) ErrorResponse {
 		return ErrorResponse{Code: sdkerr.CodeUnknown, Status: http.StatusInternalServerError, Message: "internal error"}
 	}
 	status := http.StatusInternalServerError
+	message := "internal error"
 	switch sdkerr.ClassOf(err) {
 	case sdkerr.ClassInvalidArgument:
 		status = http.StatusBadRequest
+		message = "invalid request"
 	case sdkerr.ClassUnauthenticated:
 		status = http.StatusUnauthorized
+		message = "authentication failed"
 	case sdkerr.ClassPermissionDenied:
 		status = http.StatusForbidden
+		message = "permission denied"
 	case sdkerr.ClassNotFound:
 		status = http.StatusNotFound
+		message = "not found"
 	case sdkerr.ClassConflict:
 		status = http.StatusConflict
+		message = "conflict"
 	case sdkerr.ClassFailedPrecondition:
 		status = http.StatusPreconditionFailed
+		message = "precondition failed"
 	case sdkerr.ClassUnavailable:
 		status = http.StatusServiceUnavailable
+		message = "service unavailable"
 	}
-	return ErrorResponse{Code: sdkerr.CodeOf(err), Status: status, Message: err.Error()}
+	return ErrorResponse{Code: sdkerr.CodeOf(err), Status: status, Message: message}
 }

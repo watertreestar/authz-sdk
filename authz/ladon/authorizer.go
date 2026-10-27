@@ -2,7 +2,6 @@ package ladonauthz
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -11,6 +10,7 @@ import (
 	authorization "authz-sdk/authz"
 	"authz-sdk/grant"
 	"authz-sdk/resource"
+	"authz-sdk/sdkerr"
 
 	"github.com/ory/ladon"
 	pkgerrors "github.com/pkg/errors"
@@ -25,10 +25,10 @@ type Authorizer struct {
 
 func New(warden ladon.Warden, grants grant.Store, expander grant.PermissionExpander) (*Authorizer, error) {
 	if warden == nil {
-		return nil, errors.New("ladon warden is required")
+		return nil, sdkerr.ErrInvalidConfiguration
 	}
 	if grants == nil {
-		return nil, errors.New("grant store is required")
+		return nil, sdkerr.ErrInvalidConfiguration
 	}
 	return &Authorizer{warden: warden, grants: grants, expander: expander}, nil
 }
@@ -91,7 +91,7 @@ type LegacyAdapter struct {
 
 func (a LegacyAdapter) Authorize(ctx context.Context, subject legacyauthz.Subject, permission string, target legacyauthz.Resource) (legacyauthz.Decision, error) {
 	if a.Authorizer == nil {
-		return legacyauthz.Decision{}, errors.New("ladon authorizer is nil")
+		return legacyauthz.Decision{}, sdkerr.ErrInvalidConfiguration
 	}
 	tenantID := target.TenantID
 	if tenantID == "" {

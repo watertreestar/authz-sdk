@@ -1,9 +1,10 @@
 package resource
 
 import (
-	"errors"
 	"net/url"
 	"strings"
+
+	"authz-sdk/sdkerr"
 )
 
 // Resource is a strongly typed authorization target.
@@ -27,10 +28,10 @@ type Selector struct {
 
 func (r Resource) Validate() error {
 	if strings.TrimSpace(r.Kind) == "" {
-		return errors.New("resource kind is required")
+		return sdkerr.ErrInvalidArgument
 	}
 	if strings.TrimSpace(r.ID) == "" {
-		return errors.New("resource id is required")
+		return sdkerr.ErrInvalidArgument
 	}
 	return nil
 }

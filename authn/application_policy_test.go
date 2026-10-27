@@ -81,3 +81,33 @@ func TestApplicationPolicyValidationAndUpdate(t *testing.T) {
 		}
 	}
 }
+
+func TestApplicationPolicyValidatesActualEvidenceAndRegisteredAuthenticators(t *testing.T) {
+	now := time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC)
+	policy := ApplicationAuthPolicy{TenantID: "t", AppID: "pc", Mode: ModeFirst, Status: ApplicationPolicyActive, Methods: []AuthMethodPolicy{{Method: MethodPassword, Enabled: true, Provider: "local", MinimumAssurance: 2, MaximumAge: time.Minute}}}
+	principal := Principal{Type: PrincipalUser, ID: "u", TenantID: "t"}
+	result := Authenticated(principal, MethodPassword, 1)
+	result.SecurityContext.Credential.Evidence[0] = AuthenticationEvidence{Method: MethodPassword, Provider: "local", Assurance: 1, AuthenticatedAt: now}
+	manager, err := NewManagerWithOptions(ModeFirst, []Authenticator{fakeAuthenticator{name: "password", method: MethodPassword, result: result}}, WithManagerClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := AuthRequest{TenantID: "t", AppID: "pc", Credentials: []Credential{{Kind: CredentialPassword, Attributes: map[string]string{"provider": "forged"}}}, ApplicationPolicy: &policy}
+	if authenticated := manager.Authenticate(context.Background(), request); authenticated.Status != AuthRejected || !errors.Is(authenticated.Err, ErrStepUpRequired) {
+		t.Fatalf("result=%#v", authenticated)
+	}
+
+	result = Authenticated(principal, MethodPassword, 2)
+	result.SecurityContext.Credential.Evidence[0] = AuthenticationEvidence{Method: MethodPassword, Provider: "local", Assurance: 2, AuthenticatedAt: now}
+	manager, _ = NewManagerWithOptions(ModeFirst, []Authenticator{fakeAuthenticator{name: "password", method: MethodPassword, result: result}}, WithManagerClock(func() time.Time { return now }))
+	if authenticated := manager.Authenticate(context.Background(), request); authenticated.Status != AuthAuthenticated {
+		t.Fatalf("result=%#v", authenticated)
+	}
+
+	missing := policy
+	missing.Methods = append(missing.Methods, AuthMethodPolicy{Method: MethodWebAuthn, Enabled: true})
+	request.ApplicationPolicy = &missing
+	if authenticated := manager.Authenticate(context.Background(), request); authenticated.Status != AuthRejected || !errors.Is(authenticated.Err, ErrInvalidApplicationPolicy) {
+		t.Fatalf("missing authenticator result=%#v", authenticated)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"authz-sdk/authn"
+	"authz-sdk/sdkerr"
 )
 
 // SubjectToPrincipal converts the legacy Subject into the normalized authentication model.
@@ -28,7 +29,7 @@ func PrincipalToSubject(principal authn.Principal) (Subject, error) {
 	for key, value := range principal.Attributes {
 		text, ok := value.(string)
 		if !ok {
-			return Subject{}, fmt.Errorf("principal attribute %q is %T, want string", key, value)
+			return Subject{}, fmt.Errorf("%w: principal attribute %q is %T, want string", sdkerr.ErrInvalidArgument, key, value)
 		}
 		attributes[key] = text
 	}

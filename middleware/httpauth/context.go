@@ -15,6 +15,7 @@ const (
 	securityContextKey
 	decisionContextKey
 	auditEventsContextKey
+	authorizedResourceContextKey
 )
 
 // WithSecurityContext returns a context containing an isolated authentication
@@ -23,6 +24,16 @@ func WithSecurityContext(ctx context.Context, security authn.SecurityContext) co
 	security = security.Clone()
 	ctx = context.WithValue(ctx, securityContextKey, security)
 	return context.WithValue(ctx, principalContextKey, security.Principal.Clone())
+}
+
+// WithAuthorizedResource stores the resource after constraint application.
+func WithAuthorizedResource(ctx context.Context, resource authz.Resource) context.Context {
+	return context.WithValue(ctx, authorizedResourceContextKey, resource)
+}
+
+func AuthorizedResourceFromContext(ctx context.Context) (authz.Resource, bool) {
+	resource, ok := ctx.Value(authorizedResourceContextKey).(authz.Resource)
+	return resource, ok
 }
 
 // SecurityContextFromContext returns an isolated complete authentication

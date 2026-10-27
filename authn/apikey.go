@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"authz-sdk/sdkerr"
 )
 
 const CredentialAPIKey = "api_key"
@@ -44,7 +46,7 @@ func WithAPIKeyClock(now func() time.Time) APIKeyOption {
 
 func NewAPIKeyAuthenticator(verifier APIKeyVerifier, options ...APIKeyOption) (*APIKeyAuthenticator, error) {
 	if verifier == nil {
-		return nil, errors.New("api key verifier is required")
+		return nil, sdkerr.ErrInvalidConfiguration
 	}
 	a := &APIKeyAuthenticator{verifier: verifier, now: time.Now}
 	for _, option := range options {

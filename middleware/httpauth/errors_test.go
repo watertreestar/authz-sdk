@@ -13,6 +13,9 @@ func TestMapError(t *testing.T) {
 	if mapped.Status != http.StatusUnauthorized || mapped.Code != sdkerr.CodeAuthInvalidCredentials {
 		t.Fatalf("mapped=%#v", mapped)
 	}
+	if mapped.Message != "authentication failed" {
+		t.Fatalf("unsafe public message=%q", mapped.Message)
+	}
 	unknown := MapError(fmt.Errorf("boom"))
 	if unknown.Status != http.StatusInternalServerError || unknown.Code != sdkerr.CodeUnknown {
 		t.Fatalf("unknown=%#v", unknown)

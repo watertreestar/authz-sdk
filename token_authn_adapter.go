@@ -2,10 +2,10 @@ package authz
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"authz-sdk/authn"
+	"authz-sdk/sdkerr"
 )
 
 // TokenAuthnAdapter adapts the SDK TokenVerifier to authn.BearerVerifier.
@@ -28,7 +28,7 @@ func WithTokenAuthnClock(now func() time.Time) TokenAuthnAdapterOption {
 
 func NewTokenAuthnAdapter(verifier TokenVerifier, options ...TokenAuthnAdapterOption) (*TokenAuthnAdapter, error) {
 	if verifier == nil {
-		return nil, errors.New("token verifier is required")
+		return nil, sdkerr.ErrInvalidConfiguration
 	}
 	adapter := &TokenAuthnAdapter{verifier: verifier, now: time.Now}
 	for _, option := range options {

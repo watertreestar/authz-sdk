@@ -11,10 +11,11 @@ import (
 type SnapshotPasswordResolver struct {
 	Identities  State
 	Credentials credential.State
+	Normalizer  IdentifierNormalizer
 }
 
 func (r SnapshotPasswordResolver) ResolvePasswordIdentity(_ context.Context, tenantID, appID, provider, identifier string) (authn.PasswordIdentity, error) {
-	binding, found := r.Identities.Binding(tenantID, appID, provider, identifier)
+	binding, found := r.Identities.BindingWithNormalizer(tenantID, appID, provider, identifier, r.Normalizer)
 	if !found {
 		return authn.PasswordIdentity{}, ErrBindingNotFound
 	}

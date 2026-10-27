@@ -21,7 +21,7 @@ func TestSessionLifecycleAndProjection(t *testing.T) {
 	}
 	replacement := record("s2", now)
 	state, events, err = machine.Rotate(state, "s1", replacement, "u1")
-	if err != nil || len(events) != 2 {
+	if err != nil || len(events) != 2 || state.Version != 2 || events[0].StateVersion != state.Version || events[1].StateVersion != state.Version {
 		t.Fatal(err)
 	}
 	old, _ := state.Find("s1")
@@ -43,6 +43,41 @@ func TestSessionLifecycleAndProjection(t *testing.T) {
 	current, _ := state.Find("s2")
 	if current.Status != StatusRevoked {
 		t.Fatalf("current=%#v", current)
+	}
+}
+
+func TestRotatePreservesSecurityBoundaries(t *testing.T) {
+	now := time.Date(2026, 10, 25, 9, 0, 0, 0, time.UTC)
+	machine := NewMachine(func() time.Time { return now })
+	current := record("s1", now)
+	current.DelegationID = "d1"
+	current.AuthVersion = 7
+	current.ScopeBound = true
+	current.Scopes = []string{"order:read"}
+	current.AudienceBound = true
+	current.Audience = []string{"orders"}
+	state, _, _ := machine.Create(State{}, current, "u1")
+
+	tests := []Record{
+		{ID: "s2", ParentSessionID: "other", ExpiresAt: current.ExpiresAt},
+		{ID: "s2", TenantID: "t2", ExpiresAt: current.ExpiresAt},
+		{ID: "s2", Principal: authn.Principal{Type: authn.PrincipalUser, ID: "u2", TenantID: "t1"}, ExpiresAt: current.ExpiresAt},
+		{ID: "s2", DelegationID: "d2", ExpiresAt: current.ExpiresAt},
+		{ID: "s2", ExpiresAt: current.ExpiresAt.Add(time.Second)},
+	}
+	for _, replacement := range tests {
+		if next, _, err := machine.Rotate(state, "s1", replacement, "u1"); !errors.Is(err, ErrInvalid) || next.Version != state.Version {
+			t.Fatalf("replacement=%#v next=%#v err=%v", replacement, next, err)
+		}
+	}
+
+	next, _, err := machine.Rotate(state, "s1", Record{ID: "s2", ExpiresAt: current.ExpiresAt}, "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement, _ := next.Find("s2")
+	if replacement.ParentSessionID != "s1" || replacement.AuthVersion != 7 || replacement.DelegationID != "d1" || len(replacement.Scopes) != 1 || len(replacement.Audience) != 1 {
+		t.Fatalf("replacement=%#v", replacement)
 	}
 }
 func TestApplyEffectsRevokesOldest(t *testing.T) {

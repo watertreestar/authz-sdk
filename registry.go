@@ -1,7 +1,6 @@
 package authz
 
 import (
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -54,7 +53,7 @@ func (r *Registry) RegisterModule(module Module) error {
 	module.Name = strings.TrimSpace(module.Name)
 	module.DependsOn = uniqueStrings(module.DependsOn)
 	if module.Code == "" || module.Name == "" {
-		return errors.New("module code and name are required")
+		return sdkerr.ErrInvalidArgument
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -80,7 +79,7 @@ func (r *Registry) RegisterFeature(feature Feature) error {
 	feature.Permissions = uniqueStrings(feature.Permissions)
 	feature.DependsOn = uniqueStrings(feature.DependsOn)
 	if feature.Code == "" || feature.Name == "" || len(feature.Permissions) == 0 {
-		return errors.New("feature code, name and permissions are required")
+		return sdkerr.ErrInvalidArgument
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -203,7 +202,7 @@ func (r *Registry) RegisterCapability(c Capability) error {
 	c.Code = strings.TrimSpace(c.Code)
 	c.Name = strings.TrimSpace(c.Name)
 	if c.Code == "" || c.Name == "" {
-		return errors.New("capability code and name are required")
+		return sdkerr.ErrInvalidArgument
 	}
 
 	r.mu.Lock()
@@ -225,7 +224,7 @@ func (r *Registry) RegisterPermission(p Permission) error {
 	p.Name = strings.TrimSpace(p.Name)
 	p.Capability = strings.TrimSpace(p.Capability)
 	if p.Code == "" || p.Name == "" || p.Capability == "" {
-		return errors.New("permission code, name and capability are required")
+		return sdkerr.ErrInvalidArgument
 	}
 	p.DependsOn = uniqueStrings(p.DependsOn)
 
@@ -258,7 +257,7 @@ func (r *Registry) RegisterAPI(api API) error {
 	api.Path = strings.TrimSpace(api.Path)
 	api.Permission = strings.TrimSpace(api.Permission)
 	if api.Method == "" || api.Path == "" || api.Permission == "" {
-		return errors.New("api method, path and permission are required")
+		return sdkerr.ErrInvalidArgument
 	}
 
 	r.mu.Lock()

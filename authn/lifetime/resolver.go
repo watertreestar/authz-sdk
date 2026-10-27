@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sort"
 	"time"
+
+	"authz-sdk/sdkerr"
 )
 
 // Resolver intersects platform, tenant, application, method, subject, risk,
@@ -67,11 +69,11 @@ func validatePolicy(policy Policy) error {
 		"require recent auth":  policy.RequireRecentAuth,
 	} {
 		if value != nil && *value <= 0 {
-			return fmt.Errorf("%s must be positive", name)
+			return fmt.Errorf("%w: %s must be positive", sdkerr.ErrInvalidArgument, name)
 		}
 	}
 	if policy.MaxActiveSessions != nil && *policy.MaxActiveSessions <= 0 {
-		return fmt.Errorf("max active sessions must be positive")
+		return fmt.Errorf("%w: max active sessions must be positive", sdkerr.ErrInvalidArgument)
 	}
 	return nil
 }

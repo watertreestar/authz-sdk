@@ -27,6 +27,8 @@ func (d Decision) Allowed() bool {
 	return d.Effect == EffectAllow || d.Effect == EffectModify
 }
 
+func (d Decision) RequiresEnforcement() bool { return d.Effect == EffectModify }
+
 func Allow(reason, source string) Decision {
 	return Decision{Effect: EffectAllow, Reason: reason, Source: source}
 }

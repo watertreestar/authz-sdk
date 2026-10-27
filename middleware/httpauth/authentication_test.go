@@ -49,7 +49,7 @@ func TestAuthenticationFailuresSkipDownstream(t *testing.T) {
 	}{
 		{name: "malformed", manager: &fakeAuthenticationManager{}, header: "Basic x", status: http.StatusUnauthorized},
 		{name: "rejected", manager: &fakeAuthenticationManager{result: authn.Rejected(authn.ErrInvalidCredentials)}, status: http.StatusUnauthorized},
-		{name: "unavailable", manager: &fakeAuthenticationManager{result: authn.Rejected(authn.ErrAuthenticationUnavailable)}, status: http.StatusInternalServerError},
+		{name: "unavailable", manager: &fakeAuthenticationManager{result: authn.Rejected(authn.ErrAuthenticationUnavailable)}, status: http.StatusServiceUnavailable},
 		{name: "resolver", manager: &fakeAuthenticationManager{}, config: RequestConfig{ResolveTenantID: func(*http.Request) (string, error) { return "", errors.New("down") }}, status: http.StatusInternalServerError},
 	}
 	for _, tt := range tests {

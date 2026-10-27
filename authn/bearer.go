@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"authz-sdk/sdkerr"
 )
 
 const CredentialBearer = "bearer"
@@ -38,7 +40,7 @@ type BearerAuthenticator struct {
 
 func NewBearerAuthenticator(verifier BearerVerifier) (*BearerAuthenticator, error) {
 	if verifier == nil {
-		return nil, errors.New("bearer verifier is required")
+		return nil, sdkerr.ErrInvalidConfiguration
 	}
 	return &BearerAuthenticator{verifier: verifier}, nil
 }
