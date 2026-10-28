@@ -22,6 +22,10 @@ const (
 	CategoryApplication    Category = "application"
 	CategoryTenant         Category = "tenant"
 	CategoryKey            Category = "key"
+	CategoryFederation     Category = "federation"
+	CategoryMFA            Category = "mfa"
+	CategoryRecovery       Category = "recovery"
+	CategoryRisk           Category = "risk"
 
 	OutcomeSuccess Outcome = "success"
 	OutcomeDenied  Outcome = "denied"

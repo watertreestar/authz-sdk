@@ -10,12 +10,43 @@ import (
 
 type App struct {
 	ID               string    `json:"id"`
+	ProviderTenantID string    `json:"provider_tenant_id"`
 	Name             string    `json:"name"`
 	Description      string    `json:"description,omitempty"`
 	RequestedScopes  []string  `json:"requested_scopes"`
 	AllowedAudiences []string  `json:"allowed_audiences"`
 	Published        bool      `json:"published"`
 	CreatedAt        time.Time `json:"created_at,omitempty"`
+}
+
+type AppGrantStatus string
+
+const (
+	AppGrantRequested AppGrantStatus = "requested"
+	AppGrantApproved  AppGrantStatus = "approved"
+	AppGrantActive    AppGrantStatus = "active"
+	AppGrantRevoked   AppGrantStatus = "revoked"
+	AppGrantExpired   AppGrantStatus = "expired"
+)
+
+type AppGrant struct {
+	ID                   string         `json:"id"`
+	ProviderTenantID     string         `json:"provider_tenant_id"`
+	ProviderAppID        string         `json:"provider_app_id"`
+	ConsumerTenantID     string         `json:"consumer_tenant_id"`
+	ConsumerAppID        string         `json:"consumer_app_id"`
+	RequestedPermissions []string       `json:"requested_permissions"`
+	RequestedAudiences   []string       `json:"requested_audiences"`
+	Permissions          []string       `json:"permissions,omitempty"`
+	Audiences            []string       `json:"audiences,omitempty"`
+	Status               AppGrantStatus `json:"status"`
+	RequestedExpiresAt   time.Time      `json:"requested_expires_at"`
+	ExpiresAt            time.Time      `json:"expires_at,omitempty"`
+	RequestedBy          string         `json:"requested_by,omitempty"`
+	DecidedBy            string         `json:"decided_by,omitempty"`
+	CreatedAt            time.Time      `json:"created_at"`
+	UpdatedAt            time.Time      `json:"updated_at"`
+	Version              uint64         `json:"version"`
 }
 
 type Installation struct {
@@ -46,6 +77,7 @@ type State struct {
 	Apps          []App          `json:"apps,omitempty"`
 	Installations []Installation `json:"installations,omitempty"`
 	Delegations   []Delegation   `json:"delegations,omitempty"`
+	AppGrants     []AppGrant     `json:"app_grants,omitempty"`
 }
 
 func (s State) Clone() State {
@@ -67,6 +99,14 @@ func (s State) Clone() State {
 	for i, delegation := range s.Delegations {
 		delegation.Scopes = append([]string(nil), delegation.Scopes...)
 		out.Delegations[i] = delegation
+	}
+	out.AppGrants = make([]AppGrant, len(s.AppGrants))
+	for i, appGrant := range s.AppGrants {
+		appGrant.RequestedPermissions = append([]string(nil), appGrant.RequestedPermissions...)
+		appGrant.RequestedAudiences = append([]string(nil), appGrant.RequestedAudiences...)
+		appGrant.Permissions = append([]string(nil), appGrant.Permissions...)
+		appGrant.Audiences = append([]string(nil), appGrant.Audiences...)
+		out.AppGrants[i] = appGrant
 	}
 	return out
 }

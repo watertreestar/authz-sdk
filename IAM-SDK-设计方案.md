@@ -1256,16 +1256,24 @@ go-oidc / Goth + Fosite + pquerna/otp + go-webauthn
 - Tenant、Project、Role、RoleAssignment、Entitlement、Policy 和 ABAC；
 - 租户隔离、项目范围、过期授权、角色继承、Deny 优先和 Subject/Actor 权限交集；
 - 应用注册、发布、安装、卸载、Scope/Audience 和委托审批状态机；
+- OIDC/SAML Federation Provider、ClaimMapping、Issuer+Subject 身份映射以及 JIT/Invite/Approval 供应状态机；
+- TOTP 核心验证、Passkey 元数据和 SignCount 防回退、恢复码单次消费与账户恢复状态机；
+- Local/Tenant/Global Logout 效果规划以及不支持 IdP Back-Channel 时的部分完成语义；
+- `private_key_jwt` 严格验证、EdDSA/RS256 公钥适配和 JTI 重放扩展点；
+- Provider-owned ApplicationDefinition、Consumer Installation 和 AppGrant 申请、审批、激活、撤销、过期状态机；
+- ReBAC 关系元组 Snapshot 求值、深度/循环保护和外部关系引擎契约；
+- 设备可信、异常登录和泄漏信号的纯风险决策；
+- Signing Key、Pepper 和 Digest Key 的轮换计划、迁移进度及旧材料保留协调；
 - `net/http` 与 Gin 的请求提取、认证、授权和上下文适配器。
 
 仍由宿主或后续版本实现：
 
 - 完整 OAuth2/OIDC Authorization Code、PKCE、Discovery 和 Token HTTP Endpoint；
-- OIDC/SAML 身份联邦、社交登录、本地账号映射和 JIT 供应；
-- TOTP、WebAuthn/Passkey、完整 MFA 和账号恢复流程；
+- OIDC/SAML、社交登录和 Back-Channel Logout 的协议 Endpoint、外部签名验证与网络调用；
+- WebAuthn ceremony Challenge 的生成/持久化、设备 UI 和通知流程；
 - 数据库、Redis、KMS/HSM/Vault 和 JWKS 发布实现；
 - 持久化 Token 撤销、Session Store、审计存储和可观测性；
-- 更完整的统一资源选择器、结构化约束和跨租户审批流程。
+- 更完整的统一资源选择器以及宿主侧审批、风控和轮换运营后台。
 
 ## 18. 后续演进路线
 
@@ -1280,26 +1288,26 @@ go-oidc / Goth + Fosite + pquerna/otp + go-webauthn
 
 1. 实现 Authorization Code + PKCE；
 2. 实现 OIDC Discovery、JWKS 和标准 Token Endpoint；
-3. 接入外部 OIDC/SAML Provider；
-4. 实现登录、刷新、撤销和登出协议。
+3. 使用现有 Federation 模型接入外部 OIDC/SAML Provider 的协议适配器；
+4. 为现有登出效果实现宿主登录、刷新、撤销和 Back-Channel 协议。
 
 ### 阶段三：强认证和账号安全
 
-1. 实现 TOTP 与恢复码；
-2. 实现 WebAuthn/Passkey；
-3. 加入设备可信、异常登录和凭证泄漏检查；
-4. 建立账号找回、管理员解锁和高风险操作二次认证。
+1. 为现有 TOTP、恢复码和账户恢复状态机接入宿主交互；
+2. 为现有 Passkey 元数据状态机接入 WebAuthn ceremony 适配器；
+3. 为现有设备可信、异常登录和凭证泄漏决策接入事实采集；
+4. 建立管理员解锁和高风险操作运营流程。
 
 ### 阶段四：高级授权
 
 1. 扩展统一资源选择器和结构化约束；
-2. 完善跨租户共享、审批和临时授权；
+2. 为现有跨租户 AppGrant 状态机建设审批运营入口；
 3. 实现持久化 RunAs Session 和完整委托审计；
-4. 根据规模评估独立关系授权引擎。
+4. 根据规模通过现有 Checker 契约接入独立关系授权引擎。
 
 ### 阶段五：运营和合规
 
-1. 实现密钥、Pepper 和摘要密钥自动轮换；
+1. 为现有轮换协调状态机接入 KMS/Vault、调度器和运营后台；
 2. 建立权限变更和高风险操作审计报表；
 3. 完善数据保留、隐私删除和合规导出；
 4. 通过压测、故障注入和安全评审验证生产配置。

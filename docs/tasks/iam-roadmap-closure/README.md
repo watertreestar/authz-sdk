@@ -1,0 +1,15 @@
+# IAM 路线图闭环任务清单
+
+本任务组对应 `docs/review/IAM-SDK-设计方案复审与闭环清单.md` 第 5 节。所有能力只提供纯模型、状态机、验证器、效果和审计事件；HTTP、数据库、KMS、通知和持久化由宿主负责。
+
+- [x] T01：OIDC/SAML Federation 与 ClaimMapping。
+- [x] T02：JIT、Invite、Approval 账户供应。
+- [x] T03：TOTP、Passkey、恢复码和账户恢复。
+- [x] T04：Local/Tenant/Global Logout。
+- [x] T05：`private_key_jwt` 客户端认证。
+- [x] T06：ApplicationDefinition、Installation 和 AppGrant。
+- [x] T07：ReBAC 与外部关系引擎契约。
+- [x] T08：风险策略、设备可信和异常登录。
+- [x] T09：密钥、Pepper 和摘要密钥轮换协调。
+
+统一验收：转换不修改输入快照；错误使用稳定 `sdkerr.Code`；事件不含敏感明文；测试覆盖正常、拒绝、过期、重放或越界路径。

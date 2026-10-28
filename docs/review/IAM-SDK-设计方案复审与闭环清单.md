@@ -86,17 +86,25 @@
 
 ## 5. 中期 SDK 路线图
 
-以下能力属于完整 IAM 蓝图，但不属于本轮核心安全加固。未实现前保持未勾选：
+以下 IAM 蓝图能力已经按纯 SDK 边界完成。协议 Endpoint、存储和外部系统调用仍按第 6 节由宿主负责：
 
-- [ ] OIDC/SAML Federation 模型、Issuer + Subject 标识和 ClaimMapping。
-- [ ] JIT、Invite、Approval 账户供应决策状态机。
-- [ ] TOTP、WebAuthn/Passkey、恢复码和账户恢复模型。
-- [ ] Local/Tenant/Global Logout 协调效果模型。
-- [ ] `private_key_jwt` 客户端认证。
-- [ ] Provider-owned ApplicationDefinition 与 Consumer Installation/AppGrant 的完整申请、审批、激活、撤销和过期状态机。
-- [ ] ReBAC/关系授权模型或外部关系引擎适配契约。
-- [ ] 风险策略、设备可信和异常登录的纯数据决策模型。
-- [ ] 密钥、Pepper 和摘要密钥轮换的运营协调模型。
+- [x] OIDC/SAML Federation 模型、Issuer + Subject 标识和 ClaimMapping。
+- [x] JIT、Invite、Approval 账户供应决策状态机。
+- [x] TOTP、WebAuthn/Passkey、恢复码和账户恢复模型。
+- [x] Local/Tenant/Global Logout 协调效果模型。
+- [x] `private_key_jwt` 客户端认证。
+- [x] Provider-owned ApplicationDefinition 与 Consumer Installation/AppGrant 的完整申请、审批、激活、撤销和过期状态机。
+  - [x] Application 注册、发布、Tenant Installation、暂停、卸载及 Scope/Audience/Project 边界。
+  - [x] AppGrant 基础数据模型。
+  - [x] Provider Tenant 所有权与 Consumer Tenant 授权边界。
+  - [x] AppGrant 申请、审批、激活、撤销和过期状态机。
+- [x] ReBAC/关系授权模型或外部关系引擎适配契约。
+- [x] 风险策略、设备可信和异常登录的纯数据决策模型。
+- [x] 密钥、Pepper 和摘要密钥轮换的运营协调模型。
+  - [x] Keyring staged/active/retired/revoked 状态与 Rotate 状态机。
+  - [x] Pepper Provider、Pepper ID 与 NeedsRehash 判断。
+  - [x] HMAC 摘要密钥 Provider 与历史 KeyID 校验能力。
+  - [x] 自动轮换计划、旧密钥保留窗口、迁移进度和运营审计协调模型。
 
 ## 6. 明确不进入 SDK 的长期能力
 
@@ -123,7 +131,7 @@
 - [x] `go test ./...` 通过。
 - [x] `go test -race ./...` 通过。
 - [x] `go vet ./...` 通过。
-- [x] 覆盖率测试通过并记录结果：全仓语句覆盖率 84.0%。
+- [x] 覆盖率测试通过并记录结果：全仓语句覆盖率 84.2%。
 - [x] 静态扫描确认没有 HTTP Server、数据库/Redis 驱动、持久化写入和敏感明文事件。
 - [x] 已实现差异全部由未勾选改为已勾选；未实现路线图继续保持未勾选并说明原因。
 

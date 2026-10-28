@@ -6,6 +6,7 @@ import (
 	"time"
 
 	core "authz-sdk"
+	"authz-sdk/grant"
 	"authz-sdk/sdkerr"
 	"authz-sdk/tenant"
 )
@@ -26,6 +27,19 @@ func Client(state State, tenantID, appID string) (core.Client, error) {
 		AllowedAudiences: append([]string(nil), installation.Audiences...),
 		Attributes:       map[string]string{"app_id": appID},
 	}, nil
+}
+
+// ActiveAppGrant projects only a currently active cross-tenant grant.
+func ActiveAppGrant(state State, id string, now time.Time) (grant.AppGrant, error) {
+	i := state.appGrantIndex(id)
+	if i < 0 {
+		return grant.AppGrant{}, ErrNotFound
+	}
+	value := state.AppGrants[i]
+	if value.Status != AppGrantActive || !now.Before(value.ExpiresAt) {
+		return grant.AppGrant{}, ErrAppGrantDenied
+	}
+	return grant.AppGrant{ID: value.ID, ProviderTenantID: value.ProviderTenantID, ProviderAppID: value.ProviderAppID, ConsumerTenantID: value.ConsumerTenantID, ConsumerAppID: value.ConsumerAppID, Permissions: append([]string(nil), value.Permissions...), Audiences: append([]string(nil), value.Audiences...), ExpiresAt: value.ExpiresAt, Status: string(value.Status), Enabled: true}, nil
 }
 
 // AccessBindings projects an installation into tenant authorization models.

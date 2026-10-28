@@ -82,6 +82,14 @@ SDK 不执行以下动作：
 | 多租户授权 | Tenant、Project、Role、Assignment、Entitlement、Policy | `tenant` |
 | 授权语义 | RBAC、ABAC、项目范围、过期授权、Deny 优先、默认拒绝 | `tenant`、`authz` |
 | 应用生命周期 | 应用注册、发布、安装、卸载、Scope/Audience、委托审批 | `appreg` |
+| 身份联邦 | OIDC/SAML Provider、ClaimMapping、Issuer+Subject 身份和供应决策 | `federation` |
+| 强认证 | TOTP 验证、Passkey 元数据与计数器、恢复码和账户恢复 | `mfa`、`recovery` |
+| 客户端断言 | `private_key_jwt` 严格验证、算法白名单和 JTI 重放扩展点 | `clientassertion` |
+| 登出协调 | Local/Tenant/Global Logout 纯效果规划 | `logout` |
+| 跨租户应用授权 | Provider 所有权、Consumer Installation、AppGrant 完整状态机 | `appreg`、`grant` |
+| 关系授权 | 关系元组、主体集合、循环保护和外部引擎契约 | `relationship` |
+| 风险决策 | 设备可信、异常信号和 Allow/StepUp/Deny | `risk` |
+| 轮换协调 | Signing Key、Pepper、Digest Key 的迁移和保留状态机 | `rotation` |
 | 请求适配 | `net/http` 和 Gin 的凭证提取、认证、授权上下文 | `middleware` |
 
 ## 4. 认证与授权的区别
@@ -490,21 +498,30 @@ COMMIT
 | 权限元数据 | 根包 `Registry` + `dep` |
 | 多租户授权 | `tenant.Machine` + `tenant.Evaluator` |
 | 应用安装 | `appreg.Machine` |
+| 外部身份映射和 JIT/审批 | `federation.Machine` |
+| TOTP、Passkey 和恢复码 | `mfa` + 宿主 Secret/WebAuthn Provider |
+| 账户恢复 | `recovery.Machine` |
+| private_key_jwt | `clientassertion.Verifier` |
+| 多层登出 | `logout.Planner` |
+| 跨租户 AppGrant | `appreg.Machine` + `appreg.ActiveAppGrant` |
+| 关系授权 | `relationship.Snapshot` 或外部 `relationship.Checker` |
+| 风险决策 | `risk.Evaluate` |
+| 密钥材料轮换协调 | `rotation.Machine` |
 | 本地通用策略 | `authz/ladon` |
 | HTTP 请求接入 | `middleware/httpauth` 或 `middleware/gin` |
 
 ## 12. 当前限制
 
 - SDK 不提供 OAuth2/OIDC Authorization Code、PKCE、SAML 或社交登录 Endpoint；
-- 不提供 TOTP、WebAuthn/Passkey 和完整 MFA 流程；
-- Step-up 只评估证据并生成 Challenge，不生成或持久化 MFA Challenge；
+- 提供 TOTP 核心验证、Passkey 元数据和认证器计数器状态机，但不生成或持久化 WebAuthn ceremony Challenge，也不提供交互 UI；
+- Step-up 评估证据并生成结构化 Challenge，实际认证交互和 Challenge 持久化由宿主完成；
 - 不发布 JWKS，只提供公私钥 Provider 协议；
 - 不保存 Session、账号、凭证、状态快照或事件；
 - Snapshot 使用切片查找，超大规模数据应由宿主构建索引；
 - JWT 使用严格 Claim 配置，面向宽松第三方 OIDC Token 时可实现独立 `TokenVerifier`；
 - 多状态机之间的跨聚合事务由宿主协调。
 - 旧 API Key 记录若未设置 `ScopeBound`/`AudienceBound`，按兼容语义视为该维度不受限；新记录建议显式绑定最小 Scope 和 Audience；
-- 当前未实现 Account、IdentityBinding、完整 PasswordAuthenticator、OIDC/SAML Endpoint 和完整管理员 RunAs 子 Session。
+- 已实现 Account、IdentityBinding、PasswordAuthenticator、Federation 模型和 RunAs 子 Session；OIDC/SAML 协议 Endpoint、外部断言密码学验证和 IdP 网络调用仍由宿主实现。
 
 ## 13. 接入顺序建议
 
@@ -528,7 +545,7 @@ COMMIT
 - `go test ./...` 通过；
 - `go test -race ./...` 通过；
 - `go vet ./...` 通过；
-- 全仓语句覆盖率 84.3%；
+- 全仓语句覆盖率 84.2%；
 - `credential`、`apikey`、`password`、`refresh`、`jose` 和 `keyring` 覆盖率均超过 80%。
 
 详细设计和审查证据见：

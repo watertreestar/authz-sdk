@@ -12,11 +12,13 @@ import (
 )
 
 var (
-	ErrInvalid      = sdkerr.New(sdkerr.CodeStateInvalid, sdkerr.ClassInvalidArgument, "appreg: invalid state transition")
-	ErrNotFound     = sdkerr.New(sdkerr.CodeStateNotFound, sdkerr.ClassNotFound, "appreg: aggregate not found")
-	ErrConflict     = sdkerr.New(sdkerr.CodeStateConflict, sdkerr.ClassConflict, "appreg: aggregate conflict")
-	ErrNotInstalled = sdkerr.New(sdkerr.CodeStateNotFound, sdkerr.ClassNotFound, "appreg: application is not installed")
-	ErrScopeDenied  = sdkerr.New(sdkerr.CodeAuthorizationDenied, sdkerr.ClassPermissionDenied, "appreg: scope is not approved")
+	ErrInvalid         = sdkerr.New(sdkerr.CodeStateInvalid, sdkerr.ClassInvalidArgument, "appreg: invalid state transition")
+	ErrNotFound        = sdkerr.New(sdkerr.CodeStateNotFound, sdkerr.ClassNotFound, "appreg: aggregate not found")
+	ErrConflict        = sdkerr.New(sdkerr.CodeStateConflict, sdkerr.ClassConflict, "appreg: aggregate conflict")
+	ErrNotInstalled    = sdkerr.New(sdkerr.CodeStateNotFound, sdkerr.ClassNotFound, "appreg: application is not installed")
+	ErrScopeDenied     = sdkerr.New(sdkerr.CodeAuthorizationDenied, sdkerr.ClassPermissionDenied, "appreg: scope is not approved")
+	ErrAppGrantInvalid = sdkerr.New(sdkerr.CodeAppGrantInvalid, sdkerr.ClassInvalidArgument, "appreg: invalid app grant")
+	ErrAppGrantDenied  = sdkerr.New(sdkerr.CodeAppGrantDenied, sdkerr.ClassPermissionDenied, "appreg: app grant exceeds approved boundaries")
 )
 
 type Machine struct {
@@ -47,11 +49,12 @@ func NewMachine(registry *core.Registry, options ...MachineOption) (*Machine, er
 
 func (m *Machine) Register(state State, app App, actorID string) (State, []Event, error) {
 	app.ID = strings.TrimSpace(app.ID)
+	app.ProviderTenantID = strings.TrimSpace(app.ProviderTenantID)
 	app.Name = strings.TrimSpace(app.Name)
 	app.RequestedScopes = unique(app.RequestedScopes)
 	app.AllowedAudiences = unique(app.AllowedAudiences)
-	if app.ID == "" || app.Name == "" || len(app.AllowedAudiences) == 0 {
-		return state, nil, fmt.Errorf("%w: app id, name and audiences are required", ErrInvalid)
+	if app.ID == "" || app.ProviderTenantID == "" || app.Name == "" || len(app.AllowedAudiences) == 0 {
+		return state, nil, fmt.Errorf("%w: app id, provider tenant, name and audiences are required", ErrInvalid)
 	}
 	if state.appIndex(app.ID) >= 0 {
 		return state, nil, fmt.Errorf("%w: app %s", ErrConflict, app.ID)
@@ -202,6 +205,99 @@ func (m *Machine) RevokeDelegation(state State, delegationID, actorID string) (S
 	return next, []Event{m.event("app.delegation_revoked", delegation.TenantID, delegationID, actorID, nil)}, nil
 }
 
+func (m *Machine) RequestAppGrant(state State, value AppGrant) (State, []Event, error) {
+	now := m.now()
+	value.ID = strings.TrimSpace(value.ID)
+	value.ProviderTenantID = strings.TrimSpace(value.ProviderTenantID)
+	value.ProviderAppID = strings.TrimSpace(value.ProviderAppID)
+	value.ConsumerTenantID = strings.TrimSpace(value.ConsumerTenantID)
+	value.ConsumerAppID = strings.TrimSpace(value.ConsumerAppID)
+	value.RequestedPermissions = unique(value.RequestedPermissions)
+	value.RequestedAudiences = unique(value.RequestedAudiences)
+	appIndex := state.appIndex(value.ProviderAppID)
+	if value.ID == "" || value.ProviderTenantID == "" || value.ConsumerTenantID == "" || value.ConsumerAppID == "" || appIndex < 0 || state.appGrantIndex(value.ID) >= 0 || !now.Before(value.RequestedExpiresAt) {
+		return state, nil, ErrAppGrantInvalid
+	}
+	app := state.Apps[appIndex]
+	if !app.Published || app.ProviderTenantID != value.ProviderTenantID || value.ProviderTenantID == value.ConsumerTenantID || len(value.RequestedPermissions) == 0 || len(value.RequestedAudiences) == 0 || !subset(value.RequestedPermissions, app.RequestedScopes) || !subset(value.RequestedAudiences, app.AllowedAudiences) {
+		return state, nil, ErrAppGrantDenied
+	}
+	value.Status, value.Version, value.CreatedAt, value.UpdatedAt = AppGrantRequested, 1, now, now
+	value.Permissions, value.Audiences, value.ExpiresAt, value.DecidedBy = nil, nil, time.Time{}, ""
+	next := state.Clone()
+	next.Version++
+	next.AppGrants = append(next.AppGrants, value)
+	sort.Slice(next.AppGrants, func(i, j int) bool { return next.AppGrants[i].ID < next.AppGrants[j].ID })
+	return next, []Event{m.event("app.grant_requested", value.ConsumerTenantID, value.ID, value.RequestedBy, map[string][]string{"provider_tenant": {value.ProviderTenantID}, "permissions": value.RequestedPermissions, "audiences": value.RequestedAudiences})}, nil
+}
+
+func (m *Machine) ApproveAppGrant(state State, grantID string, permissions, audiences []string, expiresAt time.Time, actorID string) (State, []Event, error) {
+	i := state.appGrantIndex(grantID)
+	if i < 0 {
+		return state, nil, ErrNotFound
+	}
+	value := state.AppGrants[i]
+	permissions, audiences = unique(permissions), unique(audiences)
+	if value.Status != AppGrantRequested || len(permissions) == 0 || len(audiences) == 0 || !m.now().Before(expiresAt) || expiresAt.After(value.RequestedExpiresAt) || !subset(permissions, value.RequestedPermissions) || !subset(audiences, value.RequestedAudiences) {
+		return state, nil, ErrAppGrantDenied
+	}
+	next := state.Clone()
+	next.Version++
+	next.AppGrants[i].Status = AppGrantApproved
+	next.AppGrants[i].Permissions = permissions
+	next.AppGrants[i].Audiences = audiences
+	next.AppGrants[i].ExpiresAt = expiresAt
+	next.AppGrants[i].DecidedBy = actorID
+	next.AppGrants[i].UpdatedAt = m.now()
+	next.AppGrants[i].Version++
+	return next, []Event{m.event("app.grant_approved", value.ProviderTenantID, value.ID, actorID, map[string][]string{"permissions": permissions, "audiences": audiences})}, nil
+}
+
+func (m *Machine) ActivateAppGrant(state State, grantID, actorID string) (State, []Event, error) {
+	return m.transitionAppGrant(state, grantID, AppGrantApproved, AppGrantActive, "app.grant_activated", actorID, false)
+}
+func (m *Machine) RevokeAppGrant(state State, grantID, actorID string) (State, []Event, error) {
+	i := state.appGrantIndex(grantID)
+	if i < 0 {
+		return state, nil, ErrNotFound
+	}
+	from := state.AppGrants[i].Status
+	if from != AppGrantApproved && from != AppGrantActive {
+		return state, nil, ErrAppGrantInvalid
+	}
+	return m.transitionAppGrant(state, grantID, from, AppGrantRevoked, "app.grant_revoked", actorID, false)
+}
+func (m *Machine) ExpireAppGrant(state State, grantID, actorID string) (State, []Event, error) {
+	i := state.appGrantIndex(grantID)
+	if i < 0 {
+		return state, nil, ErrNotFound
+	}
+	value := state.AppGrants[i]
+	if value.Status != AppGrantApproved && value.Status != AppGrantActive {
+		return state, nil, ErrAppGrantInvalid
+	}
+	if m.now().Before(value.ExpiresAt) {
+		return state, nil, ErrAppGrantInvalid
+	}
+	return m.transitionAppGrant(state, grantID, value.Status, AppGrantExpired, "app.grant_expired", actorID, true)
+}
+func (m *Machine) transitionAppGrant(state State, grantID string, from, to AppGrantStatus, action, actorID string, allowExpired bool) (State, []Event, error) {
+	i := state.appGrantIndex(grantID)
+	if i < 0 {
+		return state, nil, ErrNotFound
+	}
+	value := state.AppGrants[i]
+	if value.Status != from || (!allowExpired && !m.now().Before(value.ExpiresAt)) {
+		return state, nil, ErrAppGrantInvalid
+	}
+	next := state.Clone()
+	next.Version++
+	next.AppGrants[i].Status = to
+	next.AppGrants[i].UpdatedAt = m.now()
+	next.AppGrants[i].Version++
+	return next, []Event{m.event(action, value.ConsumerTenantID, value.ID, actorID, nil)}, nil
+}
+
 func (m *Machine) event(eventType, tenantID, aggregateID, actorID string, data map[string][]string) Event {
 	return Event{Type: eventType, TenantID: tenantID, AggregateID: aggregateID, ActorID: actorID, At: m.now(), Data: data}
 }
@@ -227,6 +323,15 @@ func (s State) installationIndex(tenantID, appID string) int {
 func (s State) delegationIndex(id string) int {
 	for i := range s.Delegations {
 		if s.Delegations[i].ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+func (s State) appGrantIndex(id string) int {
+	for i := range s.AppGrants {
+		if s.AppGrants[i].ID == strings.TrimSpace(id) {
 			return i
 		}
 	}

@@ -1,10 +1,10 @@
 # 凭证与 Token 实现审查
 
-> 增量复审（2026-10-27）：七项核心能力已经完成安全语义加固，但不等于 IAM 长期蓝图全部完成。Actor 委托默认失败关闭，Restricted/Impersonation 分流，RunAs 绑定父 Session，Session Rotate 保持安全边界，Modify 强制执行约束，Audience 统一校验，密码/身份/AppPolicy 边界以及审计和错误契约均已补强。OIDC/SAML Federation、完整 MFA、AppGrant 和 ReBAC 等仍是后续路线图。完整差异和勾选状态见 `docs/review/IAM-SDK-设计方案复审与闭环清单.md`。全仓语句覆盖率为 84.0%。
+> 增量复审（2026-10-28）：IAM 中期路线图已经按纯 SDK 边界闭环。新增 Federation 与账户供应、TOTP/Passkey/恢复、三层登出、`private_key_jwt`、完整 AppGrant、ReBAC、风险决策和密钥材料轮换协调；网络 Endpoint、持久化、KMS/Vault 和交互流程仍由宿主负责。完整状态见 `docs/review/IAM-SDK-设计方案复审与闭环清单.md`。全仓语句覆盖率为 84.2%。
 
 新增验证覆盖应用策略防降级与必需证据、密码认证投影、Session 创建/轮换/撤销/效果应用、委托审批与资源/Scope 越界、约束冲突、HTTP 错误映射以及审计事件合法性。最终命令与最新覆盖率以本次提交的验收记录为准。
 
-审查日期：2026-10-24
+审查日期：2026-10-28
 
 ## 结论
 
@@ -29,6 +29,10 @@
 | Session 无写动作 | `EvaluateSession` 只返回 `SessionEffect` | Touch/超额撤销意图及旧写接口不调用测试 |
 | Refresh 默认最小化 | M2M、委托默认拒绝并受生命周期策略约束 | 默认拒绝、显式 Service 开放和策略 TTL 测试 |
 | 宿主拥有全部 I/O | Store、Resolver、Provider 均为接口 | 导入和调用点审查 |
+| 外部身份不直接提权 | Federation 使用 Issuer+Subject，ClaimMapping 只生成属性 | 错误 Issuer、JIT、审批、邀请和停用测试 |
+| MFA 不保存秘密 | TOTP Secret、Passkey 密钥和恢复码明文由宿主持有 | TOTP 重放、SignCount 回退和恢复码单次消费测试 |
+| 跨租户授权显式化 | Provider/Consumer 双边界和 AppGrant 状态机 | 越界申请、权限收窄、撤销和过期测试 |
+| 运营协调无外部写入 | Risk、Logout、Rotation 只返回决策或效果 | 部分登出、风险分级、迁移和保留窗口测试 |
 
 ## 现有接口兼容性
 
@@ -70,17 +74,21 @@ go test '-coverprofile=coverage.out' ./...
 
 | 包 | 覆盖率 |
 |---|---:|
-| 全模块 | 84.3% |
-| `authn` | 83.9% |
-| 根包（含统一安全授权） | 82.4% |
-| `credential` | 86.6% |
+| 全模块 | 84.2% |
+| `authn` | 85.7% |
+| 根包（含统一安全授权） | 82.5% |
+| `credential` | 85.9% |
 | `credential/apikey` | 86.0% |
 | `credential/password` | 81.6% |
-| `credential/refresh` | 85.5% |
+| `credential/refresh` | 83.5% |
 | `jose` | 83.3% |
-| `keyring` | 81.0% |
-| `middleware/gin` | 90.0% |
-| `middleware/httpauth` | 81.1% |
+| `keyring` | 80.3% |
+| `federation` | 84.3% |
+| `mfa` | 86.7% |
+| `relationship` | 92.9% |
+| `rotation` | 84.5% |
+| `middleware/gin` | 62.8% |
+| `middleware/httpauth` | 76.5% |
 
 `coverage.out` 是生成的合并覆盖率文件，不作为源码提交。密码校验值、Opaque Key、JWT 和 Refresh Token 解析器的 Fuzz Seed 会随普通 `go test` 执行。
 
@@ -91,8 +99,8 @@ go test '-coverprofile=coverage.out' ./...
 3. 私钥和公钥 Provider 必须与密钥元数据轮换协调，旧 Token 到期前需保留旧公钥；
 4. Go 无法保证清除不可变字符串在内存中的全部副本，宿主还必须脱敏日志和进程转储；
 5. JWT 解码器使用严格配置并拒绝未知 Claim；需要兼容宽松第三方 OIDC Token 时，应实现独立 `TokenVerifier`；
-6. 在线限流、弱密码检查、MFA、TLS、审计留存、JWKS 发布和撤销状态存储仍由宿主负责。
+6. 在线限流、弱密码检查、MFA/WebAuthn 交互、TLS、审计留存、JWKS 发布和撤销状态存储仍由宿主负责。
 
 ## 验收结论
 
-凭证与 Token 六项任务、安全上下文与增强认证五项任务及其验收标准均已满足。只要宿主提供密钥 Provider、状态读取和原子提交能力，新安全能力即可在保持纯模型/状态机 SDK 边界的前提下投入集成。
+凭证与 Token、安全上下文、IAM 核心闭环及中期路线图任务均已满足纯 SDK 验收标准。只要宿主提供密钥/协议 Provider、状态读取、效果执行和原子提交能力，新安全能力即可在不引入 SDK 内网络服务或持久化的前提下投入集成。

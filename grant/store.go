@@ -1,6 +1,9 @@
 package grant
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // PermissionExpander expands direct permissions through Registry dependencies.
 type PermissionExpander interface {
@@ -42,6 +45,9 @@ type AppGrant struct {
 	ConsumerTenantID string
 	ConsumerAppID    string
 	Permissions      []string
+	Audiences        []string
+	ExpiresAt        time.Time
+	Status           string
 	Enabled          bool
 }
 

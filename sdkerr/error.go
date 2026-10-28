@@ -71,6 +71,24 @@ const (
 	CodeStateInvalid          Code = "state.invalid"
 	CodeStateNotFound         Code = "state.not_found"
 	CodeStateConflict         Code = "state.conflict"
+
+	CodeFederationInvalid       Code = "federation.invalid"
+	CodeFederationNotFound      Code = "federation.not_found"
+	CodeFederationConflict      Code = "federation.conflict"
+	CodeProvisioningDenied      Code = "provisioning.denied"
+	CodeProvisioningExpired     Code = "provisioning.expired"
+	CodeMFAInvalid              Code = "mfa.invalid"
+	CodeMFAReplay               Code = "mfa.replay"
+	CodeRecoveryInvalid         Code = "recovery.invalid"
+	CodeLogoutInvalid           Code = "logout.invalid"
+	CodeClientAssertionInvalid  Code = "client_assertion.invalid"
+	CodeClientAssertionReplay   Code = "client_assertion.replay"
+	CodeAppGrantInvalid         Code = "app_grant.invalid"
+	CodeAppGrantDenied          Code = "app_grant.denied"
+	CodeRelationshipInvalid     Code = "relationship.invalid"
+	CodeRelationshipUnavailable Code = "relationship.unavailable"
+	CodeRiskInvalid             Code = "risk.invalid"
+	CodeRotationInvalid         Code = "rotation.invalid"
 )
 
 var (
