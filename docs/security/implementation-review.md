@@ -1,6 +1,6 @@
 # 凭证与 Token 实现审查
 
-> 增量复审（2026-10-28）：IAM 中期路线图已经按纯 SDK 边界闭环。新增 Federation 与账户供应、TOTP/Passkey/恢复、三层登出、`private_key_jwt`、完整 AppGrant、ReBAC、风险决策和密钥材料轮换协调；网络 Endpoint、持久化、KMS/Vault 和交互流程仍由宿主负责。完整状态见 `docs/review/IAM-SDK-设计方案复审与闭环清单.md`。全仓语句覆盖率为 84.2%。
+> 最终复审（2026-10-28）：IAM 设计剩余差异已经按纯 SDK 边界闭环。在中期路线图基础上补齐 MFA/恢复证明、OAuth Authorization Code/PKCE/Consent 纯核心、Federation 信任与账号合并、统一资源选择器、完整 ReBAC 和合规状态机；网络 Endpoint、持久化、KMS/Vault 和交互流程仍由宿主负责。完整状态见 `docs/review/IAM-SDK-设计方案剩余差异实施清单.md`。全仓语句覆盖率为 84.2%。
 
 新增验证覆盖应用策略防降级与必需证据、密码认证投影、Session 创建/轮换/撤销/效果应用、委托审批与资源/Scope 越界、约束冲突、HTTP 错误映射以及审计事件合法性。最终命令与最新覆盖率以本次提交的验收记录为准。
 

@@ -3,6 +3,7 @@ package federation
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -12,11 +13,12 @@ import (
 )
 
 var (
-	ErrInvalid  = sdkerr.New(sdkerr.CodeFederationInvalid, sdkerr.ClassInvalidArgument, "invalid federation state")
-	ErrNotFound = sdkerr.New(sdkerr.CodeFederationNotFound, sdkerr.ClassNotFound, "federation aggregate not found")
-	ErrConflict = sdkerr.New(sdkerr.CodeFederationConflict, sdkerr.ClassConflict, "federation aggregate conflict")
-	ErrDenied   = sdkerr.New(sdkerr.CodeProvisioningDenied, sdkerr.ClassPermissionDenied, "account provisioning denied")
-	ErrExpired  = sdkerr.New(sdkerr.CodeProvisioningExpired, sdkerr.ClassFailedPrecondition, "account provisioning expired")
+	ErrInvalid     = sdkerr.New(sdkerr.CodeFederationInvalid, sdkerr.ClassInvalidArgument, "invalid federation state")
+	ErrNotFound    = sdkerr.New(sdkerr.CodeFederationNotFound, sdkerr.ClassNotFound, "federation aggregate not found")
+	ErrConflict    = sdkerr.New(sdkerr.CodeFederationConflict, sdkerr.ClassConflict, "federation aggregate conflict")
+	ErrDenied      = sdkerr.New(sdkerr.CodeProvisioningDenied, sdkerr.ClassPermissionDenied, "account provisioning denied")
+	ErrExpired     = sdkerr.New(sdkerr.CodeProvisioningExpired, sdkerr.ClassFailedPrecondition, "account provisioning expired")
+	ErrLinkInvalid = sdkerr.New(sdkerr.CodeFederationLinkInvalid, sdkerr.ClassFailedPrecondition, "federated account link or merge is invalid")
 )
 
 type Machine struct{ now func() time.Time }
@@ -43,7 +45,8 @@ func (m *Machine) RegisterProvider(state State, provider Provider, actor string)
 	now := m.now()
 	provider.ID, provider.TenantID, provider.AppID, provider.Issuer = trim(provider.ID), trim(provider.TenantID), trim(provider.AppID), trim(provider.Issuer)
 	provider.ClaimMapping.Subject = trim(provider.ClaimMapping.Subject)
-	if provider.ID == "" || provider.TenantID == "" || provider.Issuer == "" || provider.ClaimMapping.Subject == "" || !validKind(provider.Kind) || !validMode(provider.ProvisioningMode) {
+	provider = normalizeProvider(provider)
+	if provider.ID == "" || provider.TenantID == "" || provider.Issuer == "" || provider.ClaimMapping.Subject == "" || !validKind(provider.Kind) || !validMode(provider.ProvisioningMode) || !validLinkPolicy(provider.LinkPolicy) || !validProviderTrust(provider) || !validClaimMapping(provider.ClaimMapping) {
 		return state, nil, ErrInvalid
 	}
 	for _, current := range state.Providers {
@@ -77,7 +80,7 @@ func (m *Machine) SetProviderEnabled(state State, providerID string, enabled boo
 }
 
 func MapClaims(provider Provider, assertion ValidatedAssertion) (MappedIdentity, error) {
-	if !provider.Enabled || assertion.ProviderID != provider.ID || trim(assertion.Issuer) != provider.Issuer {
+	if !provider.Enabled || !validAssertionTrust(provider, assertion) {
 		return MappedIdentity{}, ErrDenied
 	}
 	get := func(name string) string {
@@ -87,18 +90,32 @@ func MapClaims(provider Provider, assertion ValidatedAssertion) (MappedIdentity,
 		}
 		return trim(values[0])
 	}
+	getAll := func(name string) []string {
+		values := assertion.Claims[trim(name)]
+		result := make([]string, 0, len(values))
+		for _, value := range values {
+			value = trim(value)
+			if value != "" && !slices.Contains(result, value) {
+				result = append(result, value)
+			}
+		}
+		return result
+	}
 	subject := get(provider.ClaimMapping.Subject)
 	if subject == "" {
 		return MappedIdentity{}, fmt.Errorf("%w: subject claim is missing", ErrInvalid)
 	}
-	mapped := MappedIdentity{Issuer: provider.Issuer, Subject: subject, Email: get(provider.ClaimMapping.Email), Phone: get(provider.ClaimMapping.Phone), DisplayName: get(provider.ClaimMapping.DisplayName), Attributes: map[string]string{}}
+	mapped := MappedIdentity{Issuer: provider.Issuer, Subject: subject, Email: get(provider.ClaimMapping.Email), Phone: get(provider.ClaimMapping.Phone), DisplayName: get(provider.ClaimMapping.DisplayName), Attributes: map[string]string{}, AttributeValues: map[string][]string{}}
 	for local, source := range provider.ClaimMapping.Attributes {
-		if value := get(source); value != "" {
-			mapped.Attributes[trim(local)] = value
+		if values := getAll(source); len(values) != 0 {
+			local = trim(local)
+			mapped.Attributes[local] = values[0]
+			mapped.AttributeValues[local] = values
 		}
 	}
 	if len(mapped.Attributes) == 0 {
 		mapped.Attributes = nil
+		mapped.AttributeValues = nil
 	}
 	return mapped, nil
 }
@@ -166,6 +183,9 @@ func (m *Machine) BeginProvisioning(state State, input BeginInput, actor string)
 	mapped, err := MapClaims(provider, input.Assertion)
 	if err != nil {
 		return state, ProvisioningRequest{}, nil, nil, err
+	}
+	if input.Assertion.AuthenticatedAt.After(m.now()) {
+		return state, ProvisioningRequest{}, nil, nil, ErrDenied
 	}
 	if existing, found := identityByKey(state, provider.TenantID, provider.AppID, mapped.Issuer, mapped.Subject); found {
 		if existing.Status != IdentityActive {
@@ -289,6 +309,234 @@ func (m *Machine) SetIdentityStatus(state State, identityID string, status Ident
 		effects = []Effect{{Type: EffectRevokeSessions, TenantID: identity.TenantID, AppID: identity.AppID, AccountID: identity.AccountID, IdentityID: identity.ID}}
 	}
 	return next, effects, []audit.Event{event("federation.identity_status_changed", identity.TenantID, identity.AppID, actor, identity.ID, m.now(), next.Version)}, nil
+}
+
+// BeginAccountLink evaluates the provider's link policy. Verified-email policy
+// may approve a request automatically only when both sides contain the same
+// verified address; strict and manual policies always require approval.
+func (m *Machine) BeginAccountLink(state State, input BeginLinkInput, actor string) (State, AccountMutationRequest, []audit.Event, error) {
+	provider, ok := providerByID(state, input.ProviderID)
+	if !ok {
+		return state, AccountMutationRequest{}, nil, ErrNotFound
+	}
+	mapped, err := MapClaims(provider, input.Assertion)
+	if err != nil || input.Assertion.AuthenticatedAt.After(m.now()) {
+		return state, AccountMutationRequest{}, nil, ErrLinkInvalid
+	}
+	input.RequestID, input.IdentityID, input.TargetAccountID = trim(input.RequestID), trim(input.IdentityID), trim(input.TargetAccountID)
+	if input.RequestID == "" || input.IdentityID == "" || input.TargetAccountID == "" || !m.now().Before(input.ExpiresAt) || accountMutationIndex(state, input.RequestID) >= 0 {
+		return state, AccountMutationRequest{}, nil, ErrLinkInvalid
+	}
+	if _, found := identityByKey(state, provider.TenantID, provider.AppID, mapped.Issuer, mapped.Subject); found {
+		return state, AccountMutationRequest{}, nil, ErrConflict
+	}
+	status := RequestPending
+	if provider.LinkPolicy == LinkVerifiedEmail {
+		if !input.Assertion.EmailVerified || mapped.Email == "" || !strings.EqualFold(mapped.Email, trim(input.TargetVerifiedEmail)) {
+			return state, AccountMutationRequest{}, nil, ErrLinkInvalid
+		}
+		status = RequestApproved
+	}
+	request := AccountMutationRequest{ID: input.RequestID, TenantID: provider.TenantID, ProviderID: provider.ID, IdentityID: input.IdentityID, Issuer: mapped.Issuer, Subject: mapped.Subject, TargetAccountID: input.TargetAccountID, Kind: MutationLink, Status: status, ExpiresAt: input.ExpiresAt, CreatedAt: m.now(), UpdatedAt: m.now(), Version: 1}
+	next := state.Clone()
+	next.Version++
+	next.AccountMutations = append(next.AccountMutations, request)
+	return next, request, []audit.Event{event("federation.account_link_requested", request.TenantID, provider.AppID, actor, request.ID, m.now(), next.Version)}, nil
+}
+
+// BeginAccountMerge always creates a manual approval request. The actual merge
+// is delegated to the host through PrepareAccountMutation.
+func (m *Machine) BeginAccountMerge(state State, request AccountMutationRequest, actor string) (State, []audit.Event, error) {
+	request.ID, request.TenantID, request.SourceAccountID, request.TargetAccountID = trim(request.ID), trim(request.TenantID), trim(request.SourceAccountID), trim(request.TargetAccountID)
+	if request.ID == "" || request.TenantID == "" || request.SourceAccountID == "" || request.TargetAccountID == "" || request.SourceAccountID == request.TargetAccountID || !m.now().Before(request.ExpiresAt) || accountMutationIndex(state, request.ID) >= 0 {
+		return state, nil, ErrLinkInvalid
+	}
+	for _, identity := range state.Identities {
+		if (identity.AccountID == request.SourceAccountID || identity.AccountID == request.TargetAccountID) && identity.TenantID != request.TenantID {
+			return state, nil, ErrLinkInvalid
+		}
+	}
+	request.Kind = MutationMerge
+	request.Status = RequestPending
+	request.CreatedAt, request.UpdatedAt, request.Version = m.now(), m.now(), 1
+	next := state.Clone()
+	next.Version++
+	next.AccountMutations = append(next.AccountMutations, request)
+	return next, []audit.Event{event("federation.account_merge_requested", request.TenantID, "", actor, request.ID, m.now(), next.Version)}, nil
+}
+
+func (m *Machine) DecideAccountMutation(state State, id string, approve bool, actor string) (State, []audit.Event, error) {
+	i := accountMutationIndex(state, id)
+	if i < 0 {
+		return state, nil, ErrNotFound
+	}
+	request := state.AccountMutations[i]
+	if request.Status != RequestPending || !m.now().Before(request.ExpiresAt) {
+		return state, nil, ErrLinkInvalid
+	}
+	next := state.Clone()
+	next.Version++
+	next.AccountMutations[i].Version++
+	next.AccountMutations[i].UpdatedAt = m.now()
+	action := "federation.account_mutation_denied"
+	next.AccountMutations[i].Status = RequestDenied
+	if approve {
+		action = "federation.account_mutation_approved"
+		next.AccountMutations[i].Status = RequestApproved
+	}
+	return next, []audit.Event{event(action, request.TenantID, "", actor, request.ID, m.now(), next.Version)}, nil
+}
+
+func (m *Machine) PrepareAccountMutation(state State, id, actor string) (State, []Effect, []audit.Event, error) {
+	i := accountMutationIndex(state, id)
+	if i < 0 {
+		return state, nil, nil, ErrNotFound
+	}
+	request := state.AccountMutations[i]
+	if request.Status != RequestApproved || !m.now().Before(request.ExpiresAt) {
+		return state, nil, nil, ErrLinkInvalid
+	}
+	effectType := EffectLinkIdentity
+	if request.Kind == MutationMerge {
+		effectType = EffectMergeAccounts
+	}
+	next := state.Clone()
+	next.Version++
+	next.AccountMutations[i].Status = RequestApplying
+	next.AccountMutations[i].UpdatedAt = m.now()
+	next.AccountMutations[i].Version++
+	effect := Effect{Type: effectType, TenantID: request.TenantID, RequestID: request.ID, IdentityID: request.IdentityID, SourceAccountID: request.SourceAccountID, TargetAccountID: request.TargetAccountID}
+	return next, []Effect{effect}, []audit.Event{event("federation.account_mutation_prepared", request.TenantID, "", actor, request.ID, m.now(), next.Version)}, nil
+}
+
+func (m *Machine) ConfirmAccountMutation(state State, id string, proof AccountMutationProof, actor string) (State, []Effect, []audit.Event, error) {
+	i := accountMutationIndex(state, id)
+	if i < 0 {
+		return state, nil, nil, ErrNotFound
+	}
+	request := state.AccountMutations[i]
+	if request.Status != RequestApplying || !m.now().Before(request.ExpiresAt) || trim(proof.RequestID) != request.ID || trim(proof.TenantID) != request.TenantID || proof.Kind != request.Kind || trim(proof.SourceAccountID) != request.SourceAccountID || trim(proof.TargetAccountID) != request.TargetAccountID || trim(proof.IdentityID) != request.IdentityID || proof.NewVersion <= proof.PreviousVersion || proof.CompletedAt.Before(request.UpdatedAt) || proof.CompletedAt.After(m.now()) {
+		denied := event("federation.account_mutation_confirm", request.TenantID, "", actor, request.ID, m.now(), state.Version)
+		denied.Outcome, denied.Code = audit.OutcomeDenied, sdkerr.CodeOf(ErrLinkInvalid)
+		return state, nil, []audit.Event{denied}, ErrLinkInvalid
+	}
+	next := state.Clone()
+	next.Version++
+	next.AccountMutations[i].Status = RequestCompleted
+	next.AccountMutations[i].UpdatedAt = m.now()
+	next.AccountMutations[i].Version++
+	var effects []Effect
+	if request.Kind == MutationLink {
+		provider, _ := providerByID(state, request.ProviderID)
+		next.Identities = append(next.Identities, FederatedIdentity{ID: request.IdentityID, TenantID: request.TenantID, AppID: provider.AppID, AccountID: request.TargetAccountID, ProviderID: request.ProviderID, Issuer: request.Issuer, Subject: request.Subject, Status: IdentityActive, LinkedAt: m.now(), LastLoginAt: m.now(), Version: 1})
+	} else {
+		for identityIndex := range next.Identities {
+			if next.Identities[identityIndex].TenantID == request.TenantID && next.Identities[identityIndex].AccountID == request.SourceAccountID {
+				next.Identities[identityIndex].AccountID = request.TargetAccountID
+				next.Identities[identityIndex].Version++
+			}
+		}
+		effects = []Effect{
+			{Type: EffectRevokeSessions, TenantID: request.TenantID, RequestID: request.ID, AccountID: request.SourceAccountID},
+			{Type: EffectRevokeTokens, TenantID: request.TenantID, RequestID: request.ID, AccountID: request.SourceAccountID},
+			{Type: EffectRevokeBindings, TenantID: request.TenantID, RequestID: request.ID, AccountID: request.SourceAccountID},
+		}
+	}
+	return next, effects, []audit.Event{event("federation.account_mutation_completed", request.TenantID, "", actor, request.ID, m.now(), next.Version)}, nil
+}
+
+func (m *Machine) ExpireAccountMutation(state State, id, actor string) (State, []audit.Event, error) {
+	i := accountMutationIndex(state, id)
+	if i < 0 {
+		return state, nil, ErrNotFound
+	}
+	request := state.AccountMutations[i]
+	if (request.Status != RequestPending && request.Status != RequestApproved && request.Status != RequestApplying) || m.now().Before(request.ExpiresAt) {
+		return state, nil, ErrLinkInvalid
+	}
+	next := state.Clone()
+	next.Version++
+	next.AccountMutations[i].Status = RequestExpired
+	next.AccountMutations[i].UpdatedAt = m.now()
+	next.AccountMutations[i].Version++
+	return next, []audit.Event{event("federation.account_mutation_expired", request.TenantID, "", actor, request.ID, m.now(), next.Version)}, nil
+}
+
+func normalizeProvider(provider Provider) Provider {
+	if provider.LinkPolicy == "" {
+		provider.LinkPolicy = LinkStrict
+	}
+	if provider.OIDC != nil {
+		provider.OIDC.ClientID, provider.OIDC.RedirectURI = trim(provider.OIDC.ClientID), trim(provider.OIDC.RedirectURI)
+		provider.OIDC.ExpectedAudiences = uniqueStrings(provider.OIDC.ExpectedAudiences)
+		provider.OIDC.AllowedAlgorithms = uniqueStrings(provider.OIDC.AllowedAlgorithms)
+	}
+	if provider.SAML != nil {
+		provider.SAML.EntityID, provider.SAML.CallbackID = trim(provider.SAML.EntityID), trim(provider.SAML.CallbackID)
+		provider.SAML.Audiences = uniqueStrings(provider.SAML.Audiences)
+		provider.SAML.AllowedAlgorithms = uniqueStrings(provider.SAML.AllowedAlgorithms)
+	}
+	return provider
+}
+
+func validProviderTrust(provider Provider) bool {
+	if provider.Kind == ProviderOIDC {
+		return provider.OIDC != nil && provider.SAML == nil && provider.OIDC.ClientID != "" && len(provider.OIDC.ExpectedAudiences) != 0 && provider.OIDC.RedirectURI != "" && len(provider.OIDC.AllowedAlgorithms) != 0
+	}
+	return provider.SAML != nil && provider.OIDC == nil && provider.SAML.EntityID != "" && len(provider.SAML.Audiences) != 0 && provider.SAML.CallbackID != "" && len(provider.SAML.AllowedAlgorithms) != 0
+}
+
+func validAssertionTrust(provider Provider, assertion ValidatedAssertion) bool {
+	if assertion.ProviderID != provider.ID || trim(assertion.Issuer) != provider.Issuer || !assertion.SignatureVerified || !assertion.ReplayVerified || trim(assertion.ReplayID) == "" || trim(assertion.VerificationID) == "" || assertion.AuthenticatedAt.IsZero() {
+		return false
+	}
+	if provider.Kind == ProviderOIDC {
+		return provider.OIDC != nil && slices.Contains(provider.OIDC.AllowedAlgorithms, trim(assertion.Algorithm)) && intersects(assertion.Audiences, provider.OIDC.ExpectedAudiences) && trim(assertion.Nonce) != ""
+	}
+	return provider.SAML != nil && slices.Contains(provider.SAML.AllowedAlgorithms, trim(assertion.Algorithm)) && intersects(assertion.Audiences, provider.SAML.Audiences) && trim(assertion.InResponseTo) != ""
+}
+
+func validClaimMapping(mapping ClaimMapping) bool {
+	reserved := []string{"role", "roles", "permission", "permissions", "scope", "scopes"}
+	for local, source := range mapping.Attributes {
+		if trim(local) == "" || trim(source) == "" || slices.Contains(reserved, strings.ToLower(trim(local))) {
+			return false
+		}
+	}
+	return true
+}
+
+func validLinkPolicy(policy LinkPolicy) bool {
+	return policy == LinkStrict || policy == LinkVerifiedEmail || policy == LinkManualApproval
+}
+
+func intersects(left, right []string) bool {
+	for _, value := range left {
+		if slices.Contains(right, trim(value)) {
+			return true
+		}
+	}
+	return false
+}
+
+func uniqueStrings(values []string) []string {
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		value = trim(value)
+		if value != "" && !slices.Contains(result, value) {
+			result = append(result, value)
+		}
+	}
+	return result
+}
+
+func accountMutationIndex(state State, id string) int {
+	for i := range state.AccountMutations {
+		if state.AccountMutations[i].ID == trim(id) {
+			return i
+		}
+	}
+	return -1
 }
 
 func approvalEffects(request ProvisioningRequest) []Effect {

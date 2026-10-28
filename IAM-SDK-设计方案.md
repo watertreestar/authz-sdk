@@ -1189,7 +1189,7 @@ Ladon 不提供完整的角色和关系管理，因此 RBAC 由 SDK 的 `GrantSt
 
 1. Ladon 官方主要提供内存 `Manager`；生产环境需要实现本项目自己的 PostgreSQL 或其他持久化适配器。
 2. 多租户不是 Ladon 的独立实体模型，所有 Policy、查询和缓存键必须显式包含 `TenantID`，禁止仅依赖调用方约定。
-3. Ladon 不提供 Zanzibar 风格 ReBAC。资源关系、跨租户共享和委派关系由 `GrantStore` 管理，必要时在未来增加独立关系引擎。
+3. Ladon 不提供 Zanzibar 风格 ReBAC。SDK 已由 `relationship` 包提供关系 Schema、Tuple 状态机、Userset 重写、Caveat 求值和外部引擎契约；Ladon 只负责本地策略，不替代关系图求值。
 4. Ladon 的核心结果是 Allow/Deny，设计中的 `EffectModify` 和结构化 `Constraints` 仍由 SDK 的约束评估器产生。
 5. Ladon Policy 支持正则表达式，但资源匹配应优先使用稳定 URI 和精确前缀，避免不可控的复杂正则和低效数据库查询。
 6. `AuditLogger` 只作为观测扩展，强制安全审计必须由 SDK 在最终决策后同步产生，不得依赖可忽略失败的日志回调。
@@ -1206,7 +1206,7 @@ Ladon 不提供完整的角色和关系管理，因此 RBAC 由 SDK 的 `GrantSt
 - PostgreSQL、SQLite、MongoDB Store 的接口拆分。
 - 授权检查及角色、权限、关系、策略生命周期 Hook。
 
-参考其设计时应重新实现为本 SDK 的稳定接口，不复制其 Forge/Grove 依赖，也不暴露 Warden 的 ID、Store、Policy 或 CheckResult 类型。若未来需要正式引入 ReBAC，应先独立评估 Warden、Cedar、SpiceDB Embedded 等方案，不改变现有 `Authorizer` 公共协议。
+参考实现已经落在独立的 `relationship` 稳定接口中，不复制 Forge/Grove 依赖，也不暴露 Warden 的 ID、Store、Policy 或 CheckResult 类型。宿主可以继续使用内置 Snapshot，或通过 `Checker/BatchChecker` 接入 SpiceDB 等外部引擎，而不改变现有 `Authorizer` 公共协议。
 
 ### 16.1.4 建议依赖分层
 
@@ -1261,19 +1261,22 @@ go-oidc / Goth + Fosite + pquerna/otp + go-webauthn
 - Local/Tenant/Global Logout 效果规划以及不支持 IdP Back-Channel 时的部分完成语义；
 - `private_key_jwt` 严格验证、EdDSA/RS256 公钥适配和 JTI 重放扩展点；
 - Provider-owned ApplicationDefinition、Consumer Installation 和 AppGrant 申请、审批、激活、撤销、过期状态机；
-- ReBAC 关系元组 Snapshot 求值、深度/循环保护和外部关系引擎契约；
+- ReBAC 关系 Schema、Tuple 状态机、Union/Intersection/Exclusion/Computed Userset、Caveat、深度/循环保护和外部关系引擎契约；
+- OAuth Client、Consent、Authorization Code 单次消费和 PKCE S256 纯协议核心；
+- 统一资源选择器的校验、匹配、包含、交集和 Delegation 适配；
+- 数据保留、隐私删除、合规导出和审计聚合纯状态机；
 - 设备可信、异常登录和泄漏信号的纯风险决策；
 - Signing Key、Pepper 和 Digest Key 的轮换计划、迁移进度及旧材料保留协调；
 - `net/http` 与 Gin 的请求提取、认证、授权和上下文适配器。
 
 仍由宿主或后续版本实现：
 
-- 完整 OAuth2/OIDC Authorization Code、PKCE、Discovery 和 Token HTTP Endpoint；
+- OAuth2/OIDC Authorization、Token、Discovery 和 JWKS HTTP Endpoint；Authorization Code、PKCE、Client 和 Consent 的传输无关核心已由 `oauthflow` 实现；
 - OIDC/SAML、社交登录和 Back-Channel Logout 的协议 Endpoint、外部签名验证与网络调用；
 - WebAuthn ceremony Challenge 的生成/持久化、设备 UI 和通知流程；
 - 数据库、Redis、KMS/HSM/Vault 和 JWKS 发布实现；
 - 持久化 Token 撤销、Session Store、审计存储和可观测性；
-- 更完整的统一资源选择器以及宿主侧审批、风控和轮换运营后台。
+- 宿主侧审批、风控、隐私工单、导出任务和轮换运营后台。
 
 ## 18. 后续演进路线
 
@@ -1286,8 +1289,8 @@ go-oidc / Goth + Fosite + pquerna/otp + go-webauthn
 
 ### 阶段二：标准认证协议
 
-1. 实现 Authorization Code + PKCE；
-2. 实现 OIDC Discovery、JWKS 和标准 Token Endpoint；
+1. 将现有 `oauthflow` Authorization Code + PKCE 核心接入宿主 Authorization/Token Endpoint；
+2. 实现 OIDC Discovery、JWKS 和标准 HTTP Endpoint；
 3. 使用现有 Federation 模型接入外部 OIDC/SAML Provider 的协议适配器；
 4. 为现有登出效果实现宿主登录、刷新、撤销和 Back-Channel 协议。
 

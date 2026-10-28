@@ -90,6 +90,9 @@ SDK 不执行以下动作：
 | 关系授权 | 关系元组、主体集合、循环保护和外部引擎契约 | `relationship` |
 | 风险决策 | 设备可信、异常信号和 Allow/StepUp/Deny | `risk` |
 | 轮换协调 | Signing Key、Pepper、Digest Key 的迁移和保留状态机 | `rotation` |
+| OAuth 协议核心 | Public/Confidential Client、Consent、Authorization Code、PKCE S256 | `oauthflow` |
+| 统一资源范围 | Selector 校验、匹配、包含、交集和 Delegation 适配 | `resource`、`delegation` |
+| 合规工作流 | 数据保留、隐私删除、合规导出和审计聚合 | `compliance` |
 | 请求适配 | `net/http` 和 Gin 的凭证提取、认证、授权上下文 | `middleware` |
 
 ## 4. 认证与授权的区别
@@ -132,7 +135,7 @@ SDK 不执行以下动作：
 - 遇到 401 时执行一次受控刷新，避免并发刷新风暴；
 - 不在客户端内嵌 Client Secret、Pepper 或 JWT 私钥。
 
-宿主职责：提供登录与刷新 Endpoint、设备风控、MFA、限流、原子保存 Refresh Family。Go SDK 通常运行在服务端，不直接嵌入 iOS/Android 应用。
+宿主职责：提供登录、Authorization、Token 与刷新 Endpoint，调用 `oauthflow` 校验 Public Client、PKCE、Consent 和授权码单次消费；同时负责设备风控、MFA、限流及原子保存状态。Go SDK 通常运行在服务端，不直接嵌入 iOS/Android 应用。
 
 支付、修改安全设置等敏感操作应额外调用 Step-up 判断。服务端返回 401 和不含秘密的 Challenge 信息，移动端完成密码、TOTP、WebAuthn 等宿主流程后换取带新认证证据的 Token。SDK 不实现验证码或设备 UI。
 
@@ -140,7 +143,7 @@ SDK 不执行以下动作：
 
 PC 客户端与移动端类似，优先使用短期 Access Token 和轮换 Refresh Token。凭证应放入操作系统凭证库，例如 Windows Credential Manager、macOS Keychain 或 Linux Secret Service。
 
-如果 PC 客户端不能安全保存 Secret，应把它视为 Public Client，不应使用固定 Client Secret 证明客户端身份。授权码和 PKCE Endpoint 属于宿主认证系统，本 SDK 不提供 OAuth HTTP 流程。
+如果 PC 客户端不能安全保存 Secret，应把它视为 Public Client，不应使用固定 Client Secret 证明客户端身份。SDK 的 `oauthflow` 可验证 loopback 回调、授权码和 PKCE S256；Authorization/Token HTTP Endpoint、浏览器跳转和实际 Token 签发仍由宿主实现。
 
 ### 5.3 浏览器 Web 与管理后台
 
@@ -507,12 +510,15 @@ COMMIT
 | 关系授权 | `relationship.Snapshot` 或外部 `relationship.Checker` |
 | 风险决策 | `risk.Evaluate` |
 | 密钥材料轮换协调 | `rotation.Machine` |
+| OAuth Client、Consent、授权码和 PKCE | `oauthflow.Machine` |
+| 统一资源选择器 | `resource.Selector` |
+| 数据保留、隐私删除与合规导出 | `compliance.Machine` |
 | 本地通用策略 | `authz/ladon` |
 | HTTP 请求接入 | `middleware/httpauth` 或 `middleware/gin` |
 
 ## 12. 当前限制
 
-- SDK 不提供 OAuth2/OIDC Authorization Code、PKCE、SAML 或社交登录 Endpoint；
+- SDK 提供 Authorization Code、PKCE、Client 和 Consent 的纯协议核心，但不提供 OAuth2/OIDC、SAML 或社交登录 HTTP Endpoint；
 - 提供 TOTP 核心验证、Passkey 元数据和认证器计数器状态机，但不生成或持久化 WebAuthn ceremony Challenge，也不提供交互 UI；
 - Step-up 评估证据并生成结构化 Challenge，实际认证交互和 Challenge 持久化由宿主完成；
 - 不发布 JWKS，只提供公私钥 Provider 协议；

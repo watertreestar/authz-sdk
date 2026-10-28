@@ -14,6 +14,7 @@ type Resource struct {
 	AppID      string
 	Kind       string
 	Namespace  string
+	ProjectID  string
 	Name       string
 	ID         string
 	Attributes map[string]any
@@ -21,9 +22,18 @@ type Resource struct {
 
 // Selector describes a structured subset of resources.
 type Selector struct {
+	// Kind, Namespace and Attributes are retained for source compatibility and
+	// are folded into their structured counterparts by Normalize.
 	Kind       string
 	Namespace  string
 	Attributes map[string]any
+	TenantIDs  []string
+	AppIDs     []string
+	Kinds      []string
+	Namespaces []string
+	ProjectIDs []string
+	IDs        []string
+	Predicates []Predicate
 }
 
 func (r Resource) Validate() error {

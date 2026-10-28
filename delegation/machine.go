@@ -3,6 +3,7 @@ package delegation
 
 import (
 	"context"
+	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 	core "authz-sdk"
 	"authz-sdk/audit"
 	"authz-sdk/authn"
+	resourcecore "authz-sdk/resource"
 	"authz-sdk/sdkerr"
 )
 
@@ -39,10 +41,11 @@ const (
 )
 
 type ResourceSelector struct {
-	Types      []string `json:"types,omitempty"`
-	IDs        []string `json:"ids,omitempty"`
-	ProjectIDs []string `json:"project_ids,omitempty"`
-	AppIDs     []string `json:"app_ids,omitempty"`
+	Types      []string               `json:"types,omitempty"`
+	IDs        []string               `json:"ids,omitempty"`
+	ProjectIDs []string               `json:"project_ids,omitempty"`
+	AppIDs     []string               `json:"app_ids,omitempty"`
+	Unified    *resourcecore.Selector `json:"unified,omitempty"`
 }
 type Approval struct {
 	Required   bool      `json:"required"`
@@ -116,6 +119,21 @@ func cloneSelector(s ResourceSelector) ResourceSelector {
 	s.IDs = append([]string(nil), s.IDs...)
 	s.ProjectIDs = append([]string(nil), s.ProjectIDs...)
 	s.AppIDs = append([]string(nil), s.AppIDs...)
+	if s.Unified != nil {
+		copy := *s.Unified
+		copy.TenantIDs = append([]string(nil), copy.TenantIDs...)
+		copy.AppIDs = append([]string(nil), copy.AppIDs...)
+		copy.Kinds = append([]string(nil), copy.Kinds...)
+		copy.Namespaces = append([]string(nil), copy.Namespaces...)
+		copy.ProjectIDs = append([]string(nil), copy.ProjectIDs...)
+		copy.IDs = append([]string(nil), copy.IDs...)
+		copy.Attributes = maps.Clone(copy.Attributes)
+		copy.Predicates = append([]resourcecore.Predicate(nil), copy.Predicates...)
+		for i := range copy.Predicates {
+			copy.Predicates[i].StringValues = append([]string(nil), copy.Predicates[i].StringValues...)
+		}
+		s.Unified = &copy
+	}
 	return s
 }
 func cloneGrant(g Grant) Grant {
@@ -171,7 +189,11 @@ func (m *Machine) RequestGrant(state State, g Grant, requester string) (State, [
 	g.TenantID = strings.TrimSpace(g.TenantID)
 	g.Scopes = normalize(g.Scopes)
 	g.Audiences = normalize(g.Audiences)
-	g.Resources = normalizeSelector(g.Resources)
+	var selectorErr error
+	g.Resources, selectorErr = normalizeSelector(g.Resources, g.TenantID)
+	if selectorErr != nil {
+		return state, nil, ErrInvalid
+	}
 	if g.ID == "" || g.TenantID == "" || g.Actor.ID == "" || g.Subject.ID == "" || g.Actor.TenantID != g.TenantID || g.Subject.TenantID != g.TenantID || g.Actor.ID == g.Subject.ID || len(g.Scopes) == 0 || g.ExpiresAt.IsZero() || !now.Before(g.ExpiresAt) || g.Mode != ModeImpersonation && g.Mode != ModeRestricted || g.MinimumAssurance < 0 || g.MaximumAuthenticationAge < 0 {
 		return state, nil, ErrInvalid
 	}
@@ -387,7 +409,16 @@ func resourceAllowed(s ResourceSelector, r core.Resource) bool {
 	if r.Type == "" && r.ID == "" && r.ProjectID == "" && r.AppID == "" {
 		return true
 	}
-	return allows(s.Types, r.Type) && allows(s.IDs, r.ID) && allows(s.ProjectIDs, r.ProjectID) && allows(s.AppIDs, r.AppID)
+	selector, err := s.ToUnifiedSelector(r.TenantID)
+	if err != nil {
+		return false
+	}
+	attributes := make(map[string]any, len(r.Attributes))
+	for key, value := range r.Attributes {
+		attributes[key] = value
+	}
+	matched, err := selector.Match(resourcecore.Resource{Scheme: r.Scheme, TenantID: r.TenantID, AppID: r.AppID, Kind: r.Type, Namespace: r.Namespace, ProjectID: r.ProjectID, Name: r.Name, ID: r.ID, Attributes: attributes})
+	return err == nil && matched
 }
 func allows(values []string, value string) bool {
 	if len(values) == 0 {
@@ -434,12 +465,35 @@ func normalize(values []string) []string {
 	sort.Strings(out)
 	return out
 }
-func normalizeSelector(s ResourceSelector) ResourceSelector {
+func normalizeSelector(s ResourceSelector, tenantID string) (ResourceSelector, error) {
 	s.Types = normalize(s.Types)
 	s.IDs = normalize(s.IDs)
 	s.ProjectIDs = normalize(s.ProjectIDs)
 	s.AppIDs = normalize(s.AppIDs)
-	return s
+	selector, err := s.ToUnifiedSelector(tenantID)
+	if err != nil {
+		return ResourceSelector{}, err
+	}
+	s.Unified = &selector
+	return s, nil
+}
+
+// ToUnifiedSelector adapts legacy delegation fields to resource.Selector.
+// Query execution and persistence remain host responsibilities.
+func (s ResourceSelector) ToUnifiedSelector(tenantID string) (resourcecore.Selector, error) {
+	legacy := resourcecore.Selector{TenantIDs: legacyValues([]string{tenantID}), AppIDs: legacyValues(s.AppIDs), Kinds: legacyValues(s.Types), ProjectIDs: legacyValues(s.ProjectIDs), IDs: legacyValues(s.IDs)}
+	if s.Unified == nil {
+		return legacy.Normalize()
+	}
+	return legacy.Intersect(*s.Unified)
+}
+
+func legacyValues(values []string) []string {
+	values = normalize(values)
+	if contains(values, "*") {
+		return nil
+	}
+	return values
 }
 
 func earliest(values ...time.Time) time.Time {

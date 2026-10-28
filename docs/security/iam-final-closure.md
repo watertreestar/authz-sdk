@@ -1,0 +1,28 @@
+# IAM SDK 最终闭环说明
+
+## 1. 边界
+
+本 SDK 只提供模型、验证器、纯状态机、授权决策、宿主效果和统一审计事件。它不启动 HTTP Server，不连接数据库、Redis、IdP、KMS/HSM/Vault，不写文件，也不保存验证码、授权码、PKCE Verifier、密码、私钥或恢复材料。宿主加载快照和外部事实，SDK 返回新快照，宿主使用事务或 CAS 原子提交。
+
+## 2. 本轮完成能力
+
+- MFA：TOTP 首次证明激活、WebAuthn 注册证明、SignCount 防回退，旧无证明入口失败关闭。
+- 恢复：审批与凭证替换拆分，宿主提交版本化完成证明后才撤销 Session、恢复凭证并提升认证版本。
+- OAuth：Client 生命周期、Authorization Request、Consent、Authorization Code 摘要状态、PKCE S256、单次兑换和 `TokenIssueIntent`。
+- Federation：OIDC/SAML 信任元数据、验证证据绑定、多值 Claim、Strict/VerifiedEmail/ManualApproval 链接策略、账号合并效果与完成证明。
+- 资源范围：Tenant/App/Kind/Namespace/Project/ID 集合、类型化 Predicate、Match/Contains/Intersect 和 Delegation 兼容适配。
+- ReBAC：Schema、Subject Set、Union/Intersection/Exclusion/Computed Userset、Tuple 状态机、Caveat Context、证明路径及外部 Checker 契约。
+- 合规：RetentionPolicy、PrivacyDeletionRequest、ComplianceExportRequest、法律保留例外、宿主执行证明和脱敏审计聚合。
+
+## 3. 场景
+
+- 移动端和 PC Public Client：宿主提供 Authorization/Token Endpoint，SDK 强制 PKCE S256、精确回调、Consent 收窄和授权码单次消费。
+- Web 与管理后台：宿主使用 Cookie/Session，SDK 负责 Session 状态、Step-up、MFA 证据和授权；导出、角色变更等操作可组合合规与强认证状态机。
+- 服务间调用：Client Credentials、`private_key_jwt` 或 mTLS 证明客户端，SDK限制 Audience/Scope并签发短期 JWT。
+- 认证：Account、IdentityBinding、密码/API Key、JWT、Session、MFA、恢复和 Federation 分层组合。
+- 授权：RBAC/ABAC、统一资源选择器、Delegation/RunAs、ReBAC 和 EffectModify/Constraints 共同参与，默认拒绝并保留 Subject/Actor。
+- 隐私与审计：SDK 规划删除、匿名化或导出效果，宿主执行后回传证明；报告只聚合事件信封，不复制敏感正文。
+
+## 4. 宿主仍须实现
+
+HTTP Endpoint、Cookie/CSRF、数据库与事务、Redis、KMS/HSM/Vault、WebAuthn Ceremony、外部 OIDC/SAML 密码学和网络适配、邮件短信通知、限流风控、任务调度、对象存储、JWKS/Discovery、运营后台及审计落库均属于宿主职责。

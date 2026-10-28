@@ -24,13 +24,15 @@ type Tuple struct {
 	Relation        string  `json:"relation"`
 	Subject         Subject `json:"subject"`
 	SubjectRelation string  `json:"subject_relation,omitempty"`
+	Caveat          string  `json:"caveat,omitempty"`
 }
 type CheckRequest struct {
-	TenantID string  `json:"tenant_id"`
-	Subject  Subject `json:"subject"`
-	Resource Object  `json:"resource"`
-	Relation string  `json:"relation"`
-	MaxDepth int     `json:"max_depth,omitempty"`
+	TenantID string         `json:"tenant_id"`
+	Subject  Subject        `json:"subject"`
+	Resource Object         `json:"resource"`
+	Relation string         `json:"relation"`
+	MaxDepth int            `json:"max_depth,omitempty"`
+	Context  map[string]any `json:"context,omitempty"`
 }
 type Decision struct {
 	Allowed bool    `json:"allowed"`
@@ -41,6 +43,7 @@ type Decision struct {
 var (
 	ErrInvalid     = sdkerr.New(sdkerr.CodeRelationshipInvalid, sdkerr.ClassInvalidArgument, "invalid relationship check")
 	ErrUnavailable = sdkerr.New(sdkerr.CodeRelationshipUnavailable, sdkerr.ClassUnavailable, "relationship engine unavailable")
+	ErrConflict    = sdkerr.New(sdkerr.CodeRelationshipInvalid, sdkerr.ClassConflict, "relationship tuple conflict")
 )
 
 type Checker interface {
@@ -52,6 +55,7 @@ type BatchChecker interface {
 type Snapshot struct {
 	Tuples          []Tuple `json:"tuples"`
 	DefaultMaxDepth int     `json:"default_max_depth"`
+	Schema          *Schema `json:"schema,omitempty"`
 }
 
 func (s Snapshot) Check(_ context.Context, r CheckRequest) (Decision, error) {
@@ -68,6 +72,16 @@ func (s Snapshot) Check(_ context.Context, r CheckRequest) (Decision, error) {
 	}
 	if limit < 1 || limit > 64 {
 		return Decision{}, ErrInvalid
+	}
+	if s.Schema != nil {
+		if err := s.Schema.Validate(); err != nil || s.Schema.TenantID != r.TenantID || !s.Schema.hasName(r.Resource.Type, r.Relation) {
+			return Decision{}, ErrInvalid
+		}
+		proof, depth, ok, err := s.evaluate(r, r.Resource, r.Relation, 0, limit, map[string]bool{})
+		if err != nil {
+			return Decision{}, err
+		}
+		return Decision{Allowed: ok, Proof: proof, Depth: depth}, nil
 	}
 	proof, depth, ok := s.walk(r.TenantID, r.Subject, r.Resource, r.Relation, 0, limit, map[string]bool{})
 	return Decision{Allowed: ok, Proof: proof, Depth: depth}, nil
@@ -96,6 +110,9 @@ func (s Snapshot) walk(tenant string, subject Subject, resource Object, relation
 	max := depth
 	for _, tuple := range s.Tuples {
 		if trim(tuple.TenantID) != tenant || trim(tuple.Resource.Type) != resource.Type || trim(tuple.Resource.ID) != resource.ID || trim(tuple.Relation) != relation {
+			continue
+		}
+		if ok, err := evaluateTupleCaveat(nil, tuple, nil); err != nil || !ok {
 			continue
 		}
 		if tuple.SubjectRelation == "" {

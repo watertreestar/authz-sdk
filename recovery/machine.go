@@ -14,23 +14,25 @@ const (
 	StatusPending   Status = "pending"
 	StatusVerified  Status = "verified"
 	StatusApproved  Status = "approved"
+	StatusReplacing Status = "replacing_credential"
 	StatusCompleted Status = "completed"
 	StatusCancelled Status = "cancelled"
 	StatusExpired   Status = "expired"
 )
 
 type Request struct {
-	ID              string    `json:"id"`
-	TenantID        string    `json:"tenant_id"`
-	AccountID       string    `json:"account_id"`
-	RequiredFactors []string  `json:"required_factors"`
-	VerifiedFactors []string  `json:"verified_factors"`
-	RequireApproval bool      `json:"require_approval"`
-	Status          Status    `json:"status"`
-	ExpiresAt       time.Time `json:"expires_at"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
-	Version         uint64    `json:"version"`
+	ID                        string    `json:"id"`
+	TenantID                  string    `json:"tenant_id"`
+	AccountID                 string    `json:"account_id"`
+	RequiredFactors           []string  `json:"required_factors"`
+	VerifiedFactors           []string  `json:"verified_factors"`
+	RequireApproval           bool      `json:"require_approval"`
+	Status                    Status    `json:"status"`
+	ReplacementCredentialKind string    `json:"replacement_credential_kind,omitempty"`
+	ExpiresAt                 time.Time `json:"expires_at"`
+	CreatedAt                 time.Time `json:"created_at"`
+	UpdatedAt                 time.Time `json:"updated_at"`
+	Version                   uint64    `json:"version"`
 }
 type State struct {
 	Version  uint64    `json:"version"`
@@ -53,18 +55,31 @@ const (
 	EffectBumpAuthVersion   EffectType = "bump_auth_version"
 	EffectRevokeSessions    EffectType = "revoke_sessions"
 	EffectRevokeCredentials EffectType = "revoke_recovery_credentials"
+	EffectReplaceCredential EffectType = "replace_credential"
 )
 
 type Effect struct {
-	Type      EffectType `json:"type"`
-	TenantID  string     `json:"tenant_id"`
-	AccountID string     `json:"account_id"`
-	RequestID string     `json:"request_id"`
+	Type           EffectType `json:"type"`
+	TenantID       string     `json:"tenant_id"`
+	AccountID      string     `json:"account_id"`
+	RequestID      string     `json:"request_id"`
+	CredentialKind string     `json:"credential_kind,omitempty"`
+}
+
+type CredentialReplacementProof struct {
+	TenantID        string
+	AccountID       string
+	CredentialID    string
+	CredentialKind  string
+	PreviousVersion uint64
+	NewVersion      uint64
+	CompletedAt     time.Time
 }
 
 var (
-	ErrInvalid  = sdkerr.New(sdkerr.CodeRecoveryInvalid, sdkerr.ClassInvalidArgument, "invalid account recovery operation")
-	ErrNotFound = sdkerr.New(sdkerr.CodeRecoveryInvalid, sdkerr.ClassNotFound, "account recovery request not found")
+	ErrInvalid       = sdkerr.New(sdkerr.CodeRecoveryInvalid, sdkerr.ClassInvalidArgument, "invalid account recovery operation")
+	ErrNotFound      = sdkerr.New(sdkerr.CodeRecoveryInvalid, sdkerr.ClassNotFound, "account recovery request not found")
+	ErrProofRequired = sdkerr.New(sdkerr.CodeRecoveryProofRequired, sdkerr.ClassFailedPrecondition, "credential replacement proof is required")
 )
 
 type Machine struct{ now func() time.Time }
@@ -139,15 +154,35 @@ func (m *Machine) Complete(s State, id, actor string) (State, []Effect, []audit.
 	if i < 0 {
 		return s, nil, nil, ErrNotFound
 	}
-	if s.Requests[i].Status != StatusApproved || !m.now().Before(s.Requests[i].ExpiresAt) {
+	return s, nil, []audit.Event{m.denied("recovery.complete", s.Requests[i], actor, ErrProofRequired)}, ErrProofRequired
+}
+
+func (m *Machine) PrepareCredentialReplacement(s State, id, credentialKind, actor string) (State, []Effect, []audit.Event, error) {
+	i := idx(s, id)
+	if i < 0 {
+		return s, nil, nil, ErrNotFound
+	}
+	r := s.Requests[i]
+	credentialKind = strings.TrimSpace(credentialKind)
+	if r.Status != StatusApproved || !m.now().Before(r.ExpiresAt) || (credentialKind != "password" && credentialKind != "passkey") {
 		return s, nil, nil, ErrInvalid
 	}
-	n, events, err := m.set(s, i, StatusCompleted, "recovery.completed", actor)
-	if err != nil {
-		return s, nil, nil, err
+	n, events, _ := m.set(s, i, StatusReplacing, "recovery.credential_replacement_requested", actor)
+	n.Requests[i].ReplacementCredentialKind = credentialKind
+	return n, []Effect{{Type: EffectReplaceCredential, TenantID: r.TenantID, AccountID: r.AccountID, RequestID: r.ID, CredentialKind: credentialKind}}, events, nil
+}
+
+func (m *Machine) ConfirmCredentialReplacement(s State, id string, proof CredentialReplacementProof, actor string) (State, []Effect, []audit.Event, error) {
+	i := idx(s, id)
+	if i < 0 {
+		return s, nil, nil, ErrNotFound
 	}
-	r := n.Requests[i]
-	effects := []Effect{{EffectBumpAuthVersion, r.TenantID, r.AccountID, r.ID}, {EffectRevokeSessions, r.TenantID, r.AccountID, r.ID}, {EffectRevokeCredentials, r.TenantID, r.AccountID, r.ID}}
+	r := s.Requests[i]
+	if r.Status != StatusReplacing || !m.now().Before(r.ExpiresAt) || proof.TenantID != r.TenantID || proof.AccountID != r.AccountID || strings.TrimSpace(proof.CredentialID) == "" || proof.CredentialKind != r.ReplacementCredentialKind || proof.NewVersion <= proof.PreviousVersion || proof.CompletedAt.IsZero() || proof.CompletedAt.Before(r.UpdatedAt) || proof.CompletedAt.After(m.now()) {
+		return s, nil, []audit.Event{m.denied("recovery.credential_replacement_confirm", r, actor, ErrProofRequired)}, ErrProofRequired
+	}
+	n, events, _ := m.set(s, i, StatusCompleted, "recovery.completed", actor)
+	effects := []Effect{{Type: EffectBumpAuthVersion, TenantID: r.TenantID, AccountID: r.AccountID, RequestID: r.ID}, {Type: EffectRevokeSessions, TenantID: r.TenantID, AccountID: r.AccountID, RequestID: r.ID}, {Type: EffectRevokeCredentials, TenantID: r.TenantID, AccountID: r.AccountID, RequestID: r.ID}}
 	return n, effects, events, nil
 }
 func (m *Machine) Cancel(s State, id, actor string) (State, []audit.Event, error) {
@@ -167,7 +202,7 @@ func (m *Machine) Expire(s State, id, actor string) (State, []audit.Event, error
 		return s, nil, ErrNotFound
 	}
 	status := s.Requests[i].Status
-	if (status != StatusPending && status != StatusVerified && status != StatusApproved) || m.now().Before(s.Requests[i].ExpiresAt) {
+	if (status != StatusPending && status != StatusVerified && status != StatusApproved && status != StatusReplacing) || m.now().Before(s.Requests[i].ExpiresAt) {
 		return s, nil, ErrInvalid
 	}
 	return m.set(s, i, StatusExpired, "recovery.expired", actor)
@@ -182,6 +217,12 @@ func (m *Machine) set(s State, i int, status Status, action, actor string) (Stat
 }
 func (m *Machine) event(action string, r Request, actor string, v uint64) audit.Event {
 	return audit.Event{Category: audit.CategoryRecovery, Action: action, Outcome: audit.OutcomeSuccess, TenantID: r.TenantID, Actor: audit.Identity{ID: actor, TenantID: r.TenantID}, Subject: audit.Identity{Type: "user", ID: r.AccountID, TenantID: r.TenantID}, Resource: audit.Resource{Type: "account_recovery", ID: r.ID, TenantID: r.TenantID}, StateVersion: v, At: m.now()}
+}
+func (m *Machine) denied(action string, r Request, actor string, err error) audit.Event {
+	value := m.event(action, r, actor, 0)
+	value.Outcome = audit.OutcomeDenied
+	value.Code = sdkerr.CodeOf(err)
+	return value
 }
 func idx(s State, id string) int {
 	for i := range s.Requests {

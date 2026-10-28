@@ -34,6 +34,7 @@ type Enrollment struct {
 	CredentialID   string         `json:"credential_id,omitempty"`
 	PublicKeyRef   string         `json:"public_key_ref,omitempty"`
 	RelyingParty   string         `json:"relying_party,omitempty"`
+	ChallengeID    string         `json:"challenge_id,omitempty"`
 	SignCount      uint32         `json:"sign_count,omitempty"`
 	TOTP           TOTPParameters `json:"totp,omitempty"`
 	LastTimestep   int64          `json:"last_timestep,omitempty"`
@@ -61,8 +62,33 @@ type WebAuthnResult struct {
 	UserVerified bool
 }
 
+type RegistrationResult struct {
+	CredentialID string
+	PublicKeyRef string
+	RelyingParty string
+	ChallengeID  string
+	SignCount    uint32
+	UserVerified bool
+	Attestation  AttestationEvidence
+}
+
+// AttestationEvidence records only the host adapter's verification result and
+// stable references. It must never contain the attestation object or private
+// key material.
+type AttestationEvidence struct {
+	Verified       bool      `json:"verified"`
+	Format         string    `json:"format,omitempty"`
+	TrustAnchorID  string    `json:"trust_anchor_id,omitempty"`
+	VerificationID string    `json:"verification_id"`
+	VerifiedAt     time.Time `json:"verified_at"`
+}
+
 // WebAuthnVerifier is implemented by the host's WebAuthn ceremony adapter.
 // Its result is consumed by Machine.ApplyWebAuthnResult.
 type WebAuthnVerifier interface {
 	VerifyWebAuthn(enrollment Enrollment, ceremonyResponse any) (WebAuthnResult, error)
+}
+
+type WebAuthnRegistrationVerifier interface {
+	VerifyRegistration(enrollment Enrollment, ceremonyResponse any) (RegistrationResult, error)
 }

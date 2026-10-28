@@ -26,6 +26,7 @@ const (
 	CategoryMFA            Category = "mfa"
 	CategoryRecovery       Category = "recovery"
 	CategoryRisk           Category = "risk"
+	CategoryCompliance     Category = "compliance"
 
 	OutcomeSuccess Outcome = "success"
 	OutcomeDenied  Outcome = "denied"
