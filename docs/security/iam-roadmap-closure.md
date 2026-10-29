@@ -9,14 +9,17 @@ SDK 不提供登录、Token、SAML、Back-Channel Logout 等 HTTP Endpoint，不
 ## 安全不变量
 
 1. 外部身份键是 `issuer + subject`，邮箱、手机号和组声明不能替代稳定 Subject。
-2. Federation 只接受宿主已完成协议签名、Audience、Nonce 和重放校验的断言。
+2. Federation 只接受宿主已完成密码学验证的断言；SDK 还会复核 Provider、Issuer、算法、Audience、Nonce/InResponseTo、验证编号和重放证据的绑定。
 3. TOTP Secret、Passkey 私钥、恢复码明文、客户端私钥和轮换材料不进入 SDK 状态或事件。
 4. `private_key_jwt` 必须校验算法、公钥类型、Audience、时间窗和 JTI 重放。
 5. 跨租户授权必须同时保留 Provider 和 Consumer 身份，审批只能缩小申请权限。
-6. ReBAC 不跨租户遍历，并限制深度和循环。
+6. ReBAC 通过 Schema 限制 Subject/Subject Set，支持 Union、Intersection、Exclusion、Computed Userset 和 Caveat；求值不跨租户，并限制深度和循环。
 7. 风险模型只对传入事实决策，不把缺少数据误报为已完成在线风控。
 8. Global Logout 对不支持 Back-Channel 的 IdP 返回部分完成。
 9. 轮换协调只产生操作意图，旧材料在验证窗口结束前由宿主保留。
+10. MFA 注册与账户恢复必须提交验证证明；旧 `Activate`/`Complete` 入口保留符号但失败关闭。
+
+> 本文记录中期路线图范围。OAuth 纯协议核心、账号合并、统一资源选择器和合规工作流等后续闭环见 [IAM SDK 最终闭环说明](iam-final-closure.md)。
 
 ## 宿主接入顺序
 

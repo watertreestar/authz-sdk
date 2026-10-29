@@ -1,6 +1,6 @@
-# 租户授权集成功能审查
+# IAM 授权集成功能审查
 
-> 复审结论（2026-10-25）：IAM 核心七项闭环已实现并纳入全仓验收。新增 `EffectModify` 与约束合并、Delegation/RunAs 逐请求校验、授权审计事件和稳定错误码。详细证据见 [IAM 核心闭环设计与接入](docs/security/iam-core-closure.md) 与 [任务清单](docs/tasks/iam-core-closure/README.md)。
+> 最终复审（2026-10-29）：IAM 授权核心已完成闭环。在租户 RBAC/ABAC、`EffectModify`、Delegation/RunAs 基础上，当前还包括统一资源选择器、完整 ReBAC、Federation 账号链接/合并、OAuth Consent 范围约束和稳定审计。最终证据见 [IAM SDK 最终闭环说明](docs/security/iam-final-closure.md) 与 [实施清单](docs/review/IAM-SDK-设计方案剩余差异实施清单.md)。
 
 复审确认：Modify 策略必须携带合法约束；Tenant/Project 冲突、Field Allow 空交集均关闭失败；Actor 与 Subject 的约束按 AND 合并；可选 `DelegationAccessValidator` 会在授权阶段再次检查 Grant 的 Scope 与资源边界。SDK 只返回 Decision 和 AuditEvents，不执行数据库查询或审计写入。
 
@@ -14,6 +14,10 @@
 - 纯授权状态机和应用状态机；
 - 有效权限投影和授权决策；
 - 现有 `Authorizer` 和 `DelegationValidator` 协议适配器。
+- `resource.Selector` 的结构化范围匹配、包含与交集；
+- `relationship` 的 Schema、Tuple、Userset Rewrite、Caveat 和外部 Checker 契约；
+- Federation 账号链接/合并与 OAuth Consent 的最小权限约束；
+- 合规效果和权限变更、高风险操作的审计聚合。
 
 认证、凭证和 Token 能力的独立审查见[凭证与 Token 实现审查](docs/security/implementation-review.md)。
 
@@ -26,7 +30,7 @@
 1. 宿主提供可序列化快照；
 2. 状态机克隆快照并验证命令；
 3. 命令被拒绝时返回原状态和错误；
-4. 命令成功时返回新版本快照和领域事件；
+4. 命令成功时返回新版本快照和领域事件，关键拒绝路径返回不含敏感材料的审计事件；
 5. 宿主决定是否以及如何保存快照和事件；
 6. 授权计算显式接收快照，不执行 I/O。
 
@@ -72,6 +76,11 @@
 - `AuthorizationPipeline` 在基础 Authorizer 外统一执行凭证过期、空 Audience、Scope 和租户边界；
 - 存在 Actor 时必须有 `DelegationID`，Subject 与 Actor 都允许后才合并结构化约束；
 - `order:read` 等凭证 Scope 不会因主体拥有更高权限而扩大为 `order:cancel`。
+- 统一资源 Selector 同时限制 Tenant、App、Kind、Namespace、Project、ID 和类型化属性；不兼容交集失败关闭；
+- ReBAC Schema 约束允许的 Subject/Subject Set，Union、Intersection、Exclusion 和 Computed Userset 均保留证明路径；
+- Caveat 只对宿主传入的 Context 求值，未知 Caveat、缺失上下文、循环和超深路径拒绝；
+- OAuth Consent 批准的 Scope/Audience 只能缩小，不能扩大原授权请求；
+- Federation ClaimMapping 不直接授予本地角色、权限或 Scope。
 
 ### 应用生命周期
 
@@ -111,7 +120,7 @@
 
 ## 验证
 
-测试覆盖依赖闭包和撤销、不可变性、失败原子性、租户隔离、项目范围、过期、Entitlement、Role 继承、显式 Deny、ABAC、Actor 权限交集、应用生命周期、Client 投影和委托审批。
+测试覆盖依赖闭包和撤销、不可变性、失败原子性、租户隔离、项目范围、过期、Entitlement、Role 继承、显式 Deny、ABAC、Actor 权限交集、应用生命周期、Client 投影、委托审批、资源 Selector、ReBAC Rewrite/Caveat 和 Consent 收窄。
 
 ```powershell
 gofmt -w .
@@ -124,9 +133,11 @@ go vet ./...
 
 | 包 | 覆盖率 |
 |---|---:|
-| 全模块 | 84.3% |
-| `tenant` | 84.4% |
-| `appreg` | 85.5% |
+| 全模块 | 84.2% |
+| `tenant` | 81.6% |
+| `appreg` | 85.4% |
 | `dep` | 96.2% |
-| `authz` 决策模型 | 100.0% |
-| `resource` 模型 | 100.0% |
+| `authz` | 91.2% |
+| `delegation` | 81.4% |
+| `resource` | 80.6% |
+| `relationship` | 82.3% |

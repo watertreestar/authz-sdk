@@ -33,6 +33,11 @@
 | MFA 不保存秘密 | TOTP Secret、Passkey 密钥和恢复码明文由宿主持有 | TOTP 重放、SignCount 回退和恢复码单次消费测试 |
 | 跨租户授权显式化 | Provider/Consumer 双边界和 AppGrant 状态机 | 越界申请、权限收窄、撤销和过期测试 |
 | 运营协调无外部写入 | Risk、Logout、Rotation 只返回决策或效果 | 部分登出、风险分级、迁移和保留窗口测试 |
+| OAuth 授权码不落明文 | `oauthflow` 状态仅保存摘要，Public Client 强制 PKCE S256 | 错 Client/回调/Verifier、过期、撤销、重放和版本冲突测试 |
+| MFA/恢复必须有证明 | 注册和凭证替换分阶段，旧无证明入口失败关闭 | 错 RP、无效 Attestation、错租户/账号/版本和重复完成测试 |
+| Federation 证据绑定 | SDK 复核 Provider、Issuer、算法、Audience、Nonce/InResponseTo 和重放证据 | 未验证邮箱、错误算法/Audience、账号链接和合并证明测试 |
+| ReBAC 失败关闭 | Schema、Rewrite、Caveat、租户、深度和循环保护 | 并/交/差、Subject Set、缺失 Context、循环与越租户测试 |
+| 合规动作只返回效果 | Retention、Deletion、Export 均要求宿主执行，完成需证明 | 法律保留、失败重试、错误证明、过期和脱敏聚合测试 |
 
 ## 现有接口兼容性
 
@@ -53,7 +58,7 @@
 - 没有 `ListenAndServe` 或 `http.Server` 创建；
 - 没有 `database/sql`、数据库驱动、Redis、MongoDB、GORM 或 SQLX 依赖；
 - 没有 `sql.Open`、持久化写入或文件写入调用；
-- 状态和事件中没有私钥、Pepper 值、摘要密钥、密码、API Key、Client Secret 或 Refresh Token 明文。
+- 状态和事件中没有私钥、Pepper 值、摘要密钥、密码、API Key、Client Secret、Refresh Token、Authorization Code、PKCE Verifier 或恢复材料明文。
 
 已有 `middleware` 包属于请求适配器，不会启动服务。本次新增的单向校验值、API/Refresh HMAC 摘要和密码编码值可以序列化，用于宿主保存快照。
 
@@ -76,16 +81,19 @@ go test '-coverprofile=coverage.out' ./...
 |---|---:|
 | 全模块 | 84.2% |
 | `authn` | 85.7% |
-| 根包（含统一安全授权） | 82.5% |
+| 根包（含统一安全授权） | 82.6% |
 | `credential` | 85.9% |
 | `credential/apikey` | 86.0% |
 | `credential/password` | 81.6% |
 | `credential/refresh` | 83.5% |
 | `jose` | 83.3% |
 | `keyring` | 80.3% |
-| `federation` | 84.3% |
-| `mfa` | 86.7% |
-| `relationship` | 92.9% |
+| `federation` | 84.8% |
+| `mfa` | 85.7% |
+| `oauthflow` | 87.5% |
+| `compliance` | 89.5% |
+| `relationship` | 82.3% |
+| `resource` | 80.6% |
 | `rotation` | 84.5% |
 | `middleware/gin` | 62.8% |
 | `middleware/httpauth` | 76.5% |
@@ -103,4 +111,4 @@ go test '-coverprofile=coverage.out' ./...
 
 ## 验收结论
 
-凭证与 Token、安全上下文、IAM 核心闭环及中期路线图任务均已满足纯 SDK 验收标准。只要宿主提供密钥/协议 Provider、状态读取、效果执行和原子提交能力，新安全能力即可在不引入 SDK 内网络服务或持久化的前提下投入集成。
+凭证与 Token、安全上下文、IAM 核心、中期路线图和最终剩余差异均已满足纯 SDK 验收标准。只要宿主提供密钥/协议 Provider、状态读取、效果执行、完成证明和原子提交能力，全部安全能力即可在不引入 SDK 内网络服务或持久化的前提下投入集成。

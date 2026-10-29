@@ -14,15 +14,42 @@
 - ReBAC：Schema、Subject Set、Union/Intersection/Exclusion/Computed Userset、Tuple 状态机、Caveat Context、证明路径及外部 Checker 契约。
 - 合规：RetentionPolicy、PrivacyDeletionRequest、ComplianceExportRequest、法律保留例外、宿主执行证明和脱敏审计聚合。
 
-## 3. 场景
+## 3. 统一调用模式
+
+所有可变领域遵循同一模式：
+
+```text
+宿主加载 State + 外部事实/验证证据
+  -> SDK 校验并克隆快照
+  -> 返回 New State + Effects + Audit Events
+  -> 宿主执行事务/CAS
+  -> 对外部效果回传版本化 Proof
+  -> SDK 确认 Completed
+```
+
+Authorization Code、PKCE Verifier、密码、TOTP Secret、私钥、恢复材料和合规导出正文只作为短期调用参数或由 Provider 提供，不进入状态和事件。`SecretRef`、`PublicKeyRef`、`ArtifactRef` 只是不含材料本身的宿主引用。
+
+## 4. 场景
 
 - 移动端和 PC Public Client：宿主提供 Authorization/Token Endpoint，SDK 强制 PKCE S256、精确回调、Consent 收窄和授权码单次消费。
 - Web 与管理后台：宿主使用 Cookie/Session，SDK 负责 Session 状态、Step-up、MFA 证据和授权；导出、角色变更等操作可组合合规与强认证状态机。
-- 服务间调用：Client Credentials、`private_key_jwt` 或 mTLS 证明客户端，SDK限制 Audience/Scope并签发短期 JWT。
+- 服务间调用：Client Credentials、`private_key_jwt` 或 mTLS 证明客户端，SDK 限制 Audience/Scope 并签发短期 JWT。
 - 认证：Account、IdentityBinding、密码/API Key、JWT、Session、MFA、恢复和 Federation 分层组合。
 - 授权：RBAC/ABAC、统一资源选择器、Delegation/RunAs、ReBAC 和 EffectModify/Constraints 共同参与，默认拒绝并保留 Subject/Actor。
 - 隐私与审计：SDK 规划删除、匿名化或导出效果，宿主执行后回传证明；报告只聚合事件信封，不复制敏感正文。
 
-## 4. 宿主仍须实现
+## 5. 能力入口
+
+| 能力 | 主要入口 |
+|---|---|
+| OAuth Public/Confidential Client、Consent、授权码和 PKCE | `oauthflow.Machine` |
+| Federation 供应、链接和账号合并 | `federation.Machine` |
+| TOTP/Passkey 与恢复码 | `mfa.Machine`、`ConsumeRecoveryCode` |
+| 账户恢复与凭证替换 | `recovery.Machine` |
+| 统一资源范围 | `resource.Selector` |
+| ReBAC | `relationship.Snapshot`、`relationship.Machine`、`Checker/BatchChecker` |
+| 隐私删除、保留与导出 | `compliance.Machine`、`BuildAuditReport` |
+
+## 6. 宿主仍须实现
 
 HTTP Endpoint、Cookie/CSRF、数据库与事务、Redis、KMS/HSM/Vault、WebAuthn Ceremony、外部 OIDC/SAML 密码学和网络适配、邮件短信通知、限流风控、任务调度、对象存储、JWKS/Discovery、运营后台及审计落库均属于宿主职责。

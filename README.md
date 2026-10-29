@@ -1,8 +1,8 @@
 # authz-sdk
 
-> 2026-10-25：IAM 核心闭环已完成。新增身份、应用认证策略、Session 状态机、Delegation/RunAs、Modify 约束、统一审计和稳定错误码。全仓语句覆盖率为 84.4%。详细设计见 [IAM 核心闭环设计与接入](docs/security/iam-core-closure.md)，任务证据见 [IAM 核心闭环任务清单](docs/tasks/iam-core-closure/README.md)。
+> 2026-10-29：IAM SDK 设计能力已按纯 SDK 边界完成闭环。当前包括身份与凭证、Session、Delegation/RunAs、OAuth Authorization Code/PKCE/Consent 纯核心、Federation、MFA 与恢复、统一资源选择器、完整 ReBAC、合规工作流、统一审计和稳定错误码。全仓语句覆盖率为 84.2%。最终状态见 [IAM SDK 最终闭环说明](docs/security/iam-final-closure.md) 和 [剩余差异实施清单](docs/review/IAM-SDK-设计方案剩余差异实施清单.md)。
 
-新增核心包：
+主要领域包：
 
 - `identity`：Account、IdentityBinding 和密码身份快照投影；
 - `authn/session`：不执行持久化的 Session 生命周期状态机；
@@ -10,6 +10,12 @@
 - `audit`：统一、无 Sink 的审计事件信封；
 - `sdkerr`：稳定错误码和错误分类；
 - `authz`：类型化 Constraints、规范化与 AND 合并。
+- `oauthflow`：OAuth Client、Consent、Authorization Code 和 PKCE S256 纯协议核心；
+- `federation`：OIDC/SAML 信任证据、身份供应、账号链接与合并；
+- `mfa`、`recovery`：TOTP/Passkey 注册证明、恢复码和账户恢复证明闭环；
+- `resource`：统一资源选择器、类型化 Predicate、匹配、包含和交集；
+- `relationship`：ReBAC Schema、Tuple、Userset Rewrite、Caveat 和证明路径；
+- `compliance`：数据保留、隐私删除、合规导出和审计聚合。
 
 `authz-sdk` 是一个面向 Go 宿主系统的认证与授权领域 SDK。它提供凭证密码学、认证编排、Token、权限注册、多租户授权、应用安装与委托等模型和状态机，但不启动 HTTP 服务，也不直接访问数据库、Redis、文件系统或远程服务。
 
@@ -26,12 +32,16 @@ SDK 负责：
 - Capability、Permission、Module、Feature 和依赖关系注册；
 - 租户、项目、角色、授权、ABAC、显式拒绝和委托权限判断；
 - Client Credentials、Token Exchange、应用注册和安装状态机；
+- OAuth Client、Consent、Authorization Code 单次消费和 PKCE S256 校验；
+- OIDC/SAML 信任元数据与验证证据复核、账号供应、链接和合并效果；
+- TOTP/Passkey 注册证明、恢复码和账户恢复凭证替换证明；
+- 统一资源选择器、ReBAC 关系求值和合规工作流；
 - Subject/Actor、委托、凭证边界和约束合并的统一安全授权管线；
 - `net/http` 与 Gin 的请求适配器。
 
 宿主系统负责：
 
-- HTTP 登录、Token、Refresh、JWKS 等 Endpoint；
+- HTTP 登录、Authorization、Token、Refresh、Discovery、SAML 和 JWKS 等 Endpoint；
 - 用户、凭证、状态快照、撤销记录和审计事件的持久化；
 - KMS/HSM/Vault、私钥、Pepper 和 HMAC 摘要密钥；
 - 事务、乐观锁、限流、防爆破、TLS、CSRF 和 Cookie 策略；
@@ -52,6 +62,16 @@ SDK 负责：
 | `jose` | Ed25519/EdDSA、RSA/RS256 JWT 签发与验签 |
 | `tenant` | 多租户、项目、角色、策略、授权计算和状态机 |
 | `appreg` | 应用注册、安装、范围和委托状态机 |
+| `identity` | Account、IdentityBinding、密码身份投影和生命周期状态机 |
+| `authn/session` | Session 创建、轮换、撤销和效果应用纯状态机 |
+| `delegation` | Delegation、RunAs、资源范围和逐请求校验 |
+| `oauthflow` | Client、Consent、Authorization Code、PKCE 和 TokenIssueIntent |
+| `federation` | OIDC/SAML 信任、ClaimMapping、供应、账号链接与合并 |
+| `mfa`、`recovery` | TOTP/Passkey、恢复码和账户恢复证明状态机 |
+| `resource` | 统一 Selector、类型化 Predicate、Match/Contains/Intersect |
+| `relationship` | ReBAC Schema、Tuple 状态机、Rewrite、Caveat 和外部 Checker 契约 |
+| `compliance` | Retention、隐私删除、合规导出和审计聚合 |
+| `audit`、`sdkerr` | 统一审计事件、稳定错误码和错误分类 |
 | `dep` | DAG、闭包、拓扑排序和安全撤销计划 |
 | `authz/ladon` | 可选的 Ladon 本地授权适配器 |
 | `middleware/httpauth` | `net/http` 请求提取、认证和授权适配器 |
@@ -142,6 +162,8 @@ JWT 默认只支持非对称 EdDSA 和 RS256，不实现或接受 `none`、HS256
 - [凭证与 Token 任务清单](docs/tasks/credential-token/README.md)
 - [安全上下文与增强认证设计](docs/security/step-up-and-security-context.md)
 - [安全上下文与增强认证任务清单](docs/tasks/security-context-step-up/README.md)
+- [IAM SDK 最终闭环说明](docs/security/iam-final-closure.md)
+- [IAM SDK 剩余差异实施清单](docs/review/IAM-SDK-设计方案剩余差异实施清单.md)
 
 ## 验证
 
@@ -153,4 +175,4 @@ go vet ./...
 go test '-coverprofile=coverage.out' ./...
 ```
 
-最近一次全仓语句覆盖率为 84.3%。
+最近一次全仓语句覆盖率为 84.2%。新增核心包覆盖率：`oauthflow` 87.5%、`compliance` 89.5%、`relationship` 82.3%、`resource` 80.6%。

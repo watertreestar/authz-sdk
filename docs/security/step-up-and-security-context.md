@@ -66,4 +66,6 @@ Refresh Token 创建优先使用 `IssueWithPolicy`。用户客户端必须同时
 
 ## 8. 非目标
 
-本阶段不实现 Account、IdentityBinding、完整 PasswordAuthenticator、OIDC/SAML Endpoint、TOTP/WebAuthn 算法和 UI、完整管理员 RunAs 子 Session、KMS/JWKS HTTP 发布或审计持久化。
+Account、IdentityBinding、PasswordAuthenticator、TOTP 核心验证、WebAuthn 注册/断言结果状态、管理员 RunAs 子 Session 均已在后续闭环中实现。本设计仍不负责 OIDC/SAML HTTP Endpoint、WebAuthn Ceremony Challenge 的生成和持久化、设备 UI、KMS/JWKS HTTP 发布或审计持久化；这些属于宿主交互和基础设施边界。
+
+本文件聚焦 SecurityContext 与 Step-up。上述后续能力的最终状态以 [IAM SDK 最终闭环说明](iam-final-closure.md) 为准。

@@ -2,6 +2,8 @@
 
 本任务组对应 `docs/review/IAM-SDK-设计方案复审与闭环清单.md` 第 5 节。所有能力只提供纯模型、状态机、验证器、效果和审计事件；HTTP、数据库、KMS、通知和持久化由宿主负责。
 
+> 历史说明：本清单记录中期路线图。MFA/恢复证明、Federation 信任与账号合并、完整 ReBAC、OAuth、统一资源选择器和合规能力已在后续最终闭环中加固或补齐，当前状态见 `docs/review/IAM-SDK-设计方案剩余差异实施清单.md`。
+
 - [x] T01：OIDC/SAML Federation 与 ClaimMapping。
 - [x] T02：JIT、Invite、Approval 账户供应。
 - [x] T03：TOTP、Passkey、恢复码和账户恢复。

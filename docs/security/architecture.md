@@ -1,6 +1,6 @@
 # 凭证与 Token 总体架构
 
-> 2026-10-27：认证凭证、Session、Delegation、RunAs 和授权约束已经按失败关闭原则完成第二轮加固。完整验收项、未完成路线图和设计取舍见 `docs/review/IAM-SDK-设计方案复审与闭环清单.md`。
+> 2026-10-29：认证凭证、Session、Delegation/RunAs、OAuth 纯协议核心、Federation、MFA/恢复证明、ReBAC 和合规工作流均已按失败关闭原则完成加固。最终验收项和设计取舍见 `docs/review/IAM-SDK-设计方案剩余差异实施清单.md`。
 
 ## 目的
 
@@ -26,6 +26,11 @@
 | JWT 私钥 | Provider 返回的 `crypto.Signer` | KMS/HSM/Vault/宿主 |
 | Pepper/HMAC 密钥 | Provider 返回的字节 | KMS/HSM/Vault/宿主 |
 | 签名密钥元数据 | Key ID、算法和生命周期窗口 | 宿主快照存储 |
+| TOTP Secret | 仅通过 `SecretProvider` 临时返回；状态只保存引用 | Vault/KMS/宿主 |
+| Passkey 私钥 | 不进入 SDK；状态只保存 CredentialID、公钥引用和计数器 | 设备与宿主 Provider |
+| Authorization Code | 仅作为调用参数；状态保存 SHA-256 摘要 | 明文只在客户端与宿主 Endpoint 间短暂存在 |
+| PKCE Verifier | 仅作为兑换调用参数 | Public Client 临时持有 |
+| 合规导出正文 | 不进入 SDK；状态只保存 ArtifactRef | 宿主受控对象存储 |
 
 私钥、Pepper、HMAC 密钥、密码、API Key、Client Secret 和 Refresh Token 明文禁止进入领域事件和持久化状态。单向校验值可以序列化，以便宿主保存快照；SDK 本身不执行保存。
 
@@ -37,6 +42,11 @@
 - `credential/refresh`：支持重用检测的不透明 Refresh Token Family；
 - `keyring`：不含私钥的签名密钥元数据与轮换状态机；
 - `jose`：实现根包 `TokenIssuer` 和 `TokenVerifier` 的非对称 JWT 签发与验证。
+- `oauthflow`：Client、Consent、Authorization Code 摘要、PKCE S256 和 `TokenIssueIntent`；
+- `mfa`、`recovery`：TOTP/Passkey 注册证明、恢复码与凭证替换证明；
+- `federation`：外部断言验证证据复核、身份供应和账号链接/合并；
+- `relationship`、`resource`：ReBAC 与统一资源范围纯求值；
+- `compliance`：保留、删除和导出效果规划，不接触业务数据正文。
 
 ## 威胁模型和不变量
 
@@ -46,7 +56,7 @@ SDK 自身无法阻止在线密码爆破、撞库、宿主进程被攻陷后的�
 
 ## 明确不提供的能力
 
-- OAuth/OIDC HTTP Endpoint 和发现文档；
+- OAuth/OIDC HTTP Endpoint 和发现文档；Client、Consent、Authorization Code 和 PKCE 的传输无关核心已经实现；
 - JWKS HTTP 发布；
 - 数据库、Redis、文件系统或远程仓储实现；
 - 私钥自动生成和私钥持久化；

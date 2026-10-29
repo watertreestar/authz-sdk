@@ -1,12 +1,12 @@
 # SDK 功能总览与场景指南
 
-> 2026-10-25 更新：已纳入完整 IAM 核心闭环，设计与边界见 [IAM 核心闭环设计与接入](docs/security/iam-core-closure.md)。
+> 2026-10-29 更新：已纳入 IAM SDK 最终闭环，包括 OAuth 纯协议核心、Federation 信任与账号合并、MFA/恢复证明、统一资源选择器、完整 ReBAC 和合规工作流。设计与边界见 [IAM SDK 最终闭环说明](docs/security/iam-final-closure.md)。
 
 ## IAM 核心能力与使用场景
 
 | 场景 | 推荐组合 | 宿主职责 |
 |---|---|---|
-| 移动端 | Password/OIDC 适配器 + 短期 Access Token + Refresh Family | 登录 Endpoint、安全存储 Refresh Token、设备风控 |
+| 移动端 | Public Client + Authorization Code/PKCE + 短期 Access Token + Refresh Family | Authorization/Token Endpoint、安全存储 Refresh Token、设备风控 |
 | PC Web | Password/OIDC 适配器 + `authn/session` + SessionAuthenticator | 生成随机 Session ID、HttpOnly/Secure Cookie、CSRF 和 Session 快照提交 |
 | 桌面端 | 系统浏览器登录结果 + Bearer/JWT，必要时设备 API Key | 回调协议、系统凭证库和 Token 安全保存 |
 | 服务间认证 | Client Secret/API Key 或 mTLS + Client Credentials + JWT | KMS/HMAC Key Provider、客户端登记和限流 |
@@ -14,6 +14,9 @@
 | 多租户授权 | `tenant.Machine` + `tenant.Evaluator` + `AuthorizationPipeline` | 原子保存授权快照，把业务资源映射为 Resource |
 | 客服代办/管理员 RunAs | `delegation.Machine` + Validator + RunAs Session | 审批流程、理由采集、父 Session、可靠审计落库 |
 | 数据级授权 | `EffectModify` + Constraints | 在 Repository/查询构造层强制应用约束 |
+| 外部身份登录 | `federation` 信任证据 + 供应/链接状态机 | OIDC/SAML 网络协议、密码学验证、回调和事务提交 |
+| 关系授权 | `relationship.Snapshot` 或外部 Checker | 加载关系快照或接入关系引擎，提供 Caveat Context |
+| 隐私与合规 | `compliance.Machine` + 宿主效果执行 | 法律保留数据、删除/导出任务、对象存储和完成证明 |
 
 认证回答“是谁、如何证明以及凭证边界”，授权回答“能否对资源执行操作”。业务处理器应只接收已经验证的 `SecurityContext` 和 `Decision`，并在 `EffectModify` 时先应用约束。移动端、PC 端只是传输与凭证保存方式不同，共用相同的身份、策略、授权和审计模型。
 
@@ -56,7 +59,7 @@ SDK 不执行以下动作：
 - 不访问数据库、Redis、文件系统或远程 KMS；
 - 不保存用户、密钥、Session、Token 黑名单或审计日志；
 - 不决定移动端安全存储、浏览器 Cookie、CSRF 和 CORS 策略；
-- 不替代宿主的限流、防爆破、风控、MFA 和账号恢复流程。
+- 不替代宿主的限流、防爆破、在线风控、MFA/WebAuthn 交互、账号恢复通知和运营流程；SDK 只提供这些领域的验证与状态机核心。
 
 ## 3. 能力总表
 
@@ -87,7 +90,7 @@ SDK 不执行以下动作：
 | 客户端断言 | `private_key_jwt` 严格验证、算法白名单和 JTI 重放扩展点 | `clientassertion` |
 | 登出协调 | Local/Tenant/Global Logout 纯效果规划 | `logout` |
 | 跨租户应用授权 | Provider 所有权、Consumer Installation、AppGrant 完整状态机 | `appreg`、`grant` |
-| 关系授权 | 关系元组、主体集合、循环保护和外部引擎契约 | `relationship` |
+| 关系授权 | Schema、Tuple、主体集合、并/交/差/计算 Userset、Caveat、证明路径和外部引擎契约 | `relationship` |
 | 风险决策 | 设备可信、异常信号和 Allow/StepUp/Deny | `risk` |
 | 轮换协调 | Signing Key、Pepper、Digest Key 的迁移和保留状态机 | `rotation` |
 | OAuth 协议核心 | Public/Confidential Client、Consent、Authorization Code、PKCE S256 | `oauthflow` |
@@ -539,10 +542,12 @@ COMMIT
 6. 新接入使用 `SecurityContext`，为 API Key、Session 和 Token 显式绑定 Scope/Audience；
 7. 使用 `AuthorizationPipeline` 统一凭证、主体和代理者边界；
 8. 为敏感操作配置 `StepUpRequirement`，由宿主实现实际重新认证；
-9. 建立 `tenant.State` 持久化和乐观锁；
-10. 将业务请求映射为 Subject、Permission、Resource；
-11. 加入审计、限流、密钥轮换和撤销运营流程；
-12. 最后接入 HTTP/Gin 适配器，保持领域逻辑与传输层分离。
+9. 建立 `tenant.State` 及其他聚合快照的持久化和乐观锁；
+10. Public Client 接入 `oauthflow`，外部身份接入 `federation` 验证证据；
+11. 将业务请求映射为 Subject、Permission、Resource，并按需组合统一 Selector 与 ReBAC；
+12. 隐私/导出场景执行 `compliance` 返回的宿主效果，并回传完成证明；
+13. 加入审计、限流、密钥轮换和撤销运营流程；
+14. 最后接入 HTTP/Gin 适配器，保持领域逻辑与传输层分离。
 
 ## 14. 验收状态
 
@@ -552,7 +557,7 @@ COMMIT
 - `go test -race ./...` 通过；
 - `go vet ./...` 通过；
 - 全仓语句覆盖率 84.2%；
-- `credential`、`apikey`、`password`、`refresh`、`jose` 和 `keyring` 覆盖率均超过 80%。
+- 新增核心包覆盖率均超过 80%：`oauthflow` 87.5%、`compliance` 89.5%、`relationship` 82.3%、`resource` 80.6%。
 
 详细设计和审查证据见：
 
@@ -560,3 +565,5 @@ COMMIT
 - [凭证与 Token 总体架构](docs/security/architecture.md)
 - [凭证与 Token 实现审查](docs/security/implementation-review.md)
 - [安全上下文与增强认证设计](docs/security/step-up-and-security-context.md)
+- [IAM SDK 最终闭环说明](docs/security/iam-final-closure.md)
+- [IAM SDK 剩余差异实施清单](docs/review/IAM-SDK-设计方案剩余差异实施清单.md)

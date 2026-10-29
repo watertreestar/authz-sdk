@@ -1,10 +1,10 @@
 # IAM 与 Authz SDK 设计方案
 
-> 完成状态（2026-10-25）：本文要求的 Account、IdentityBinding、PasswordAuthenticator、ApplicationAuthPolicy、Session 纯状态机、Delegation/RunAs、EffectModify、Constraints、统一审计事件和稳定错误码均已实现。具体类型、状态流转、宿主职责与安全取舍见 [IAM 核心闭环设计与接入](docs/security/iam-core-closure.md)。
+> 完成状态（2026-10-29）：本文要求的 IAM 领域核心已经按纯 SDK 边界闭环。除 Account、IdentityBinding、认证策略、Session、Delegation/RunAs、约束和审计外，当前也已实现 OAuth Authorization Code/PKCE/Consent 纯核心、Federation 信任与账号合并、MFA/恢复证明、统一资源选择器、完整 ReBAC 和合规状态机。最终状态见 [IAM SDK 最终闭环说明](docs/security/iam-final-closure.md)。
 
 ## 实现闭环说明
 
-原设计中的“当前未实现 Account、IdentityBinding、完整 PasswordAuthenticator 和完整管理员 RunAs”等限制已失效，以本节和实现审查文档为准。SDK 仍有意不实现 OAuth/OIDC/SAML 登录 Endpoint、数据库存储、Cookie 下发、MFA Challenge 持久化、KMS 和审计落库；这些不是缺口，而是纯 SDK 边界。
+原设计中的“当前未实现 Account、IdentityBinding、完整 PasswordAuthenticator、管理员 RunAs、ReBAC、资源选择器和合规模型”等阶段性限制均已失效，以本节和最终闭环文档为准。SDK 仍有意不实现 OAuth/OIDC/SAML HTTP Endpoint、数据库存储、Cookie 下发、MFA/WebAuthn Challenge 持久化、KMS 和审计落库；这些不是缺口，而是纯 SDK 边界。
 
 闭环采用兼容扩展：保留原有 `Principal`、`AuthResult`、`Authorizer`、`SessionStore`、`appreg.Delegation` 和 sentinel error；新能力通过状态机、投影器、可选验证接口、审计返回值和稳定错误码叠加。
 
@@ -23,6 +23,8 @@
 - RunAs、受限委派和服务代表用户调用
 - 无统一用户中心场景下的单点登录
 - SDK 边界、接口、包结构和实施路线
+- OAuth Client、Consent、Authorization Code 与 PKCE 纯协议核心
+- Federation、MFA/恢复证明、ReBAC、统一资源范围和合规工作流
 
 设计参考了“平台化服务的基石”系列文章中的 Tenant、App、Account、认证项、凭证类型、应用身份、统一资源及权限策略模型，同时吸收了 Gist 中关于浏览器登录态应优先使用服务端 Session、Token 应短期化以及安全系统无法真正无状态的观点。
 
@@ -1269,7 +1271,7 @@ go-oidc / Goth + Fosite + pquerna/otp + go-webauthn
 - Signing Key、Pepper 和 Digest Key 的轮换计划、迁移进度及旧材料保留协调；
 - `net/http` 与 Gin 的请求提取、认证、授权和上下文适配器。
 
-仍由宿主或后续版本实现：
+仍由宿主在生产接入层实现（不进入本纯 SDK）：
 
 - OAuth2/OIDC Authorization、Token、Discovery 和 JWKS HTTP Endpoint；Authorization Code、PKCE、Client 和 Consent 的传输无关核心已由 `oauthflow` 实现；
 - OIDC/SAML、社交登录和 Back-Channel Logout 的协议 Endpoint、外部签名验证与网络调用；
@@ -1301,18 +1303,18 @@ go-oidc / Goth + Fosite + pquerna/otp + go-webauthn
 3. 为现有设备可信、异常登录和凭证泄漏决策接入事实采集；
 4. 建立管理员解锁和高风险操作运营流程。
 
-### 阶段四：高级授权
+### 阶段四：高级授权生产接入
 
-1. 扩展统一资源选择器和结构化约束；
+1. 将现有统一资源选择器和结构化约束接入宿主查询、字段脱敏和分页执行层；
 2. 为现有跨租户 AppGrant 状态机建设审批运营入口；
-3. 实现持久化 RunAs Session 和完整委托审计；
+3. 持久化现有 RunAs Session，并原子提交完整委托审计事件；
 4. 根据规模通过现有 Checker 契约接入独立关系授权引擎。
 
-### 阶段五：运营和合规
+### 阶段五：运营和合规生产接入
 
 1. 为现有轮换协调状态机接入 KMS/Vault、调度器和运营后台；
-2. 建立权限变更和高风险操作审计报表；
-3. 完善数据保留、隐私删除和合规导出；
+2. 将统一审计事件送入宿主存储，并使用现有纯聚合模型生成权限变更和高风险操作报表；
+3. 执行现有数据保留、隐私删除和合规导出效果，回传版本化完成证明；
 4. 通过压测、故障注入和安全评审验证生产配置。
 
 ## 19. 最终安全公式

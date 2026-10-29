@@ -4,6 +4,8 @@
 > 复审日期：2026-10-27  
 > 对照文档：`IAM-SDK-设计方案.md`
 
+> 历史说明：本文件记录 2026-10-27 的阶段性复审。其“中长期能力”已在 2026-10-28 的最终闭环中继续实现；当前状态以 [剩余差异实施清单](IAM-SDK-设计方案剩余差异实施清单.md) 和 [最终闭环说明](../security/iam-final-closure.md) 为准。
+
 ## 1. 复审结论
 
 当前实现已经具备 IAM 核心模型、纯状态机、认证凭证、授权决策和宿主适配能力，可以作为应用集成和安全加固的基线；但“七项核心能力已有实现”不等于《IAM-SDK-设计方案》的长期蓝图全部完成。
@@ -105,6 +107,12 @@
   - [x] Pepper Provider、Pepper ID 与 NeedsRehash 判断。
   - [x] HMAC 摘要密钥 Provider 与历史 KeyID 校验能力。
   - [x] 自动轮换计划、旧密钥保留窗口、迁移进度和运营审计协调模型。
+- [x] OAuth Client、Consent、Authorization Code 摘要状态、PKCE S256 和单次兑换纯协议核心。
+- [x] Federation 信任证据复核、VerifiedEmail/Strict/ManualApproval 链接策略和账号合并证明。
+- [x] MFA 注册证明与账户恢复凭证替换证明，旧无证明入口失败关闭。
+- [x] 统一资源选择器的 Validate/Normalize/Match/Contains/Intersect 和 Delegation 适配。
+- [x] ReBAC Schema、Tuple 状态机、Userset Rewrite、Caveat 和证明路径。
+- [x] Retention、隐私删除、合规导出和脱敏审计聚合。
 
 ## 6. 明确不进入 SDK 的长期能力
 
@@ -133,7 +141,7 @@
 - [x] `go vet ./...` 通过。
 - [x] 覆盖率测试通过并记录结果：全仓语句覆盖率 84.2%。
 - [x] 静态扫描确认没有 HTTP Server、数据库/Redis 驱动、持久化写入和敏感明文事件。
-- [x] 已实现差异全部由未勾选改为已勾选；未实现路线图继续保持未勾选并说明原因。
+- [x] 阶段性差异已全部闭环；后续新增能力的最终状态已转入 2026-10-28 实施清单。
 
 ## 9. 宿主接入变更
 
@@ -149,3 +157,7 @@
 8. 绑定状态变化优先调用 `SetBindingStatusWithEffects`/`UnbindWithEffects`，在宿主事务中处理返回的 Session/凭证撤销意图。
 9. 密码认证成功后检查 `SecurityContext.CredentialEffects`；遇到 `rehash_required` 时由宿主重新哈希并原子更新凭证。
 10. 使用 `NewManagerWithOptions(..., WithManagerClock(...))` 可统一测试和策略评估时钟；生产环境不传时继续使用系统时钟。
+11. TOTP 注册改用 `ActivateTOTP`，Passkey 注册改用包含 `AttestationEvidence` 的 `ActivateWebAuthn`；旧 `Activate` 失败关闭。
+12. 账户恢复改用 `PrepareCredentialReplacement` 与 `ConfirmCredentialReplacement`，旧 `Complete` 失败关闭。
+13. Authorization/Token Endpoint 应围绕 `oauthflow.Machine` 实现，并以 `State.Version` 做 CAS；SDK 不返回 HTTP 响应。
+14. Federation 账号链接/合并与 Compliance 删除/导出效果执行后必须提交版本化证明，不能提前标记完成。
