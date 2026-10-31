@@ -127,8 +127,8 @@ func (a *PasswordAuthenticator) Authenticate(ctx context.Context, request AuthRe
 		Principal: principal,
 		Credential: CredentialContext{
 			Kind: CredentialPassword, AppID: appID, CredentialID: identity.Credential.ID,
-			ScopeBound: identity.Credential.ScopeBound, Scopes: append([]string(nil), identity.Credential.Scopes...),
-			AudienceBound: identity.Credential.AudienceBound, Audience: append([]string(nil), identity.Credential.Audience...),
+			ScopeUnrestricted: identity.Credential.ScopeUnrestricted, Scopes: append([]string(nil), identity.Credential.Scopes...),
+			AudienceUnrestricted: identity.Credential.AudienceUnrestricted, Audience: append([]string(nil), identity.Credential.Audience...),
 			ExpiresAt: identity.Credential.ExpiresAt,
 			Evidence:  []AuthenticationEvidence{{Method: MethodPassword, Provider: provider, Assurance: a.assurance, AuthenticatedAt: now}},
 		},
@@ -136,5 +136,5 @@ func (a *PasswordAuthenticator) Authenticate(ctx context.Context, request AuthRe
 	if verified.NeedsRehash {
 		security.CredentialEffects = []CredentialEffect{{Type: CredentialEffectRehashRequired, CredentialID: identity.Credential.ID}}
 	}
-	return AuthenticatedContext(security, MethodPassword, a.assurance)
+	return AuthenticatedContext(security)
 }

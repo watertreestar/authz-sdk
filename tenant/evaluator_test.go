@@ -1,11 +1,11 @@
 package tenant
 
 import (
+	authn "authz-sdk/authn"
+	resourcecore "authz-sdk/resource"
 	"context"
 	"testing"
 	"time"
-
-	core "authz-sdk"
 )
 
 func TestEvaluatorTenantProjectDenyAndABAC(t *testing.T) {
@@ -18,40 +18,40 @@ func TestEvaluatorTenantProjectDenyAndABAC(t *testing.T) {
 	state := buildEvaluationState(t, machine, now)
 
 	allowed, err := evaluator.Authorize(state,
-		core.Subject{Type: core.SubjectUser, ID: "alice", TenantID: "acme", Attributes: map[string]string{"department": "finance"}},
-		"report:export", core.Resource{Type: "report", ID: "r1", TenantID: "acme", ProjectID: "p1", Attributes: map[string]string{"region": "east"}})
+		authn.Principal{Type: authn.PrincipalUser, ID: "alice", TenantID: "acme", Attributes: map[string]any{"department": "finance"}},
+		"report:export", resourcecore.Resource{Kind: "report", ID: "r1", TenantID: "acme", ProjectID: "p1", Attributes: map[string]any{"region": "east"}})
 	must(t, err)
-	if !allowed.IsAllowed() {
+	if !allowed.Allowed() {
 		t.Fatalf("decision=%#v", allowed)
 	}
 
 	denied, err := evaluator.Authorize(state,
-		core.Subject{Type: core.SubjectUser, ID: "alice", TenantID: "acme"},
-		"report:export", core.Resource{Type: "report", ID: "r1", TenantID: "acme", ProjectID: "p1", Attributes: map[string]string{"region": "blocked-1"}})
+		authn.Principal{Type: authn.PrincipalUser, ID: "alice", TenantID: "acme"},
+		"report:export", resourcecore.Resource{Kind: "report", ID: "r1", TenantID: "acme", ProjectID: "p1", Attributes: map[string]any{"region": "blocked-1"}})
 	must(t, err)
-	if denied.IsAllowed() || denied.Source != "tenant.policy" {
+	if denied.Allowed() || denied.Source != "tenant.policy" {
 		t.Fatalf("deny decision=%#v", denied)
 	}
 
 	abac, err := evaluator.Authorize(state,
-		core.Subject{Type: core.SubjectUser, ID: "bob", TenantID: "acme", Attributes: map[string]string{"department": "finance"}},
-		"report:admin", core.Resource{Type: "report", ID: "r1", TenantID: "acme", ProjectID: "p1"})
+		authn.Principal{Type: authn.PrincipalUser, ID: "bob", TenantID: "acme", Attributes: map[string]any{"department": "finance"}},
+		"report:admin", resourcecore.Resource{Kind: "report", ID: "r1", TenantID: "acme", ProjectID: "p1"})
 	must(t, err)
-	if !abac.IsAllowed() {
+	if !abac.Allowed() {
 		t.Fatalf("ABAC decision=%#v", abac)
 	}
 
 	wrongProject, err := evaluator.Authorize(state,
-		core.Subject{Type: core.SubjectUser, ID: "bob", TenantID: "acme", Attributes: map[string]string{"department": "finance"}},
-		"report:admin", core.Resource{Type: "report", ID: "r1", TenantID: "acme", ProjectID: "p2"})
+		authn.Principal{Type: authn.PrincipalUser, ID: "bob", TenantID: "acme", Attributes: map[string]any{"department": "finance"}},
+		"report:admin", resourcecore.Resource{Kind: "report", ID: "r1", TenantID: "acme", ProjectID: "p2"})
 	must(t, err)
-	if wrongProject.IsAllowed() {
+	if wrongProject.Allowed() {
 		t.Fatalf("project-scoped assignment leaked: %#v", wrongProject)
 	}
 
-	crossTenant, err := evaluator.Authorize(state, core.Subject{Type: core.SubjectUser, ID: "alice", TenantID: "acme"}, "report:read", core.Resource{Type: "report", ID: "r1", TenantID: "other"})
+	crossTenant, err := evaluator.Authorize(state, authn.Principal{Type: authn.PrincipalUser, ID: "alice", TenantID: "acme"}, "report:read", resourcecore.Resource{Kind: "report", ID: "r1", TenantID: "other"})
 	must(t, err)
-	if crossTenant.IsAllowed() {
+	if crossTenant.Allowed() {
 		t.Fatalf("cross-tenant decision=%#v", crossTenant)
 	}
 }
@@ -67,24 +67,24 @@ func TestEvaluatorExpiredAssignmentsAndActorIntersection(t *testing.T) {
 	state, _, err = machine.AssignRole(state, RoleAssignment{TenantID: "acme", SubjectType: "user", SubjectID: "expired", RoleID: "analyst", ExpiresAt: now}, "admin")
 	must(t, err)
 
-	decision, err := evaluator.Authorize(state, core.Subject{Type: core.SubjectUser, ID: "expired", TenantID: "acme"}, "report:read", core.Resource{Type: "report", ID: "r1", TenantID: "acme", ProjectID: "p1"})
+	decision, err := evaluator.Authorize(state, authn.Principal{Type: authn.PrincipalUser, ID: "expired", TenantID: "acme"}, "report:read", resourcecore.Resource{Kind: "report", ID: "r1", TenantID: "acme", ProjectID: "p1"})
 	must(t, err)
-	if decision.IsAllowed() {
+	if decision.Allowed() {
 		t.Fatalf("expired assignment allowed: %#v", decision)
 	}
 
-	actor := &core.Subject{Type: core.SubjectService, ID: "worker", TenantID: "acme"}
-	delegated := core.Subject{Type: core.SubjectUser, ID: "alice", TenantID: "acme", Actor: actor}
-	decision, err = evaluator.Authorize(state, delegated, "report:read", core.Resource{Type: "report", ID: "r1", TenantID: "acme", ProjectID: "p1"})
+	actor := &authn.Principal{Type: authn.PrincipalService, ID: "worker", TenantID: "acme"}
+	delegated := authn.Principal{Type: authn.PrincipalUser, ID: "alice", TenantID: "acme", Actor: actor}
+	decision, err = evaluator.Authorize(state, delegated, "report:read", resourcecore.Resource{Kind: "report", ID: "r1", TenantID: "acme", ProjectID: "p1"})
 	must(t, err)
-	if decision.IsAllowed() || decision.Source != "tenant.actor" {
+	if decision.Allowed() || decision.Source != "tenant.actor" {
 		t.Fatalf("ungranted actor decision=%#v", decision)
 	}
 	state, _, err = machine.AssignRole(state, RoleAssignment{TenantID: "acme", SubjectType: "service", SubjectID: "worker", RoleID: "analyst"}, "admin")
 	must(t, err)
-	decision, err = evaluator.Authorize(state, delegated, "report:read", core.Resource{Type: "report", ID: "r1", TenantID: "acme", ProjectID: "p1"})
+	decision, err = evaluator.Authorize(state, delegated, "report:read", resourcecore.Resource{Kind: "report", ID: "r1", TenantID: "acme", ProjectID: "p1"})
 	must(t, err)
-	if !decision.IsAllowed() || decision.Source != "tenant.intersection" {
+	if !decision.Allowed() || decision.Source != "tenant.intersection" {
 		t.Fatalf("delegated decision=%#v", decision)
 	}
 }
@@ -97,9 +97,9 @@ func TestAuthorizerAdapterUsesProvidedSnapshot(t *testing.T) {
 	state := buildEvaluationState(t, machine, now)
 	authorizer, err := NewAuthorizer(evaluator, StateProviderFunc(func(context.Context, string) (State, error) { return state, nil }))
 	must(t, err)
-	decision, err := authorizer.Authorize(context.Background(), core.Subject{Type: core.SubjectUser, ID: "alice", TenantID: "acme"}, "report:read", core.Resource{Type: "report", ID: "r1", ProjectID: "p1"})
+	decision, err := authorizer.Authorize(context.Background(), authn.Principal{Type: authn.PrincipalUser, ID: "alice", TenantID: "acme"}, "report:read", resourcecore.Resource{Kind: "report", ID: "r1", ProjectID: "p1"})
 	must(t, err)
-	if !decision.IsAllowed() {
+	if !decision.Allowed() {
 		t.Fatalf("decision=%#v", decision)
 	}
 }
@@ -114,9 +114,9 @@ func TestEvaluatorStatusAndConditionBranches(t *testing.T) {
 		t.Fatal("nil evaluator should fail")
 	}
 	state := State{Tenants: []Tenant{{ID: "acme", Name: "ACME", Status: StatusSuspended}}}
-	decision, err := evaluator.Authorize(state, core.Subject{Type: core.SubjectUser, ID: "u1", TenantID: "acme"}, "report:read", core.Resource{Type: "report", ID: "r1"})
+	decision, err := evaluator.Authorize(state, authn.Principal{Type: authn.PrincipalUser, ID: "u1", TenantID: "acme"}, "report:read", resourcecore.Resource{Kind: "report", ID: "r1"})
 	must(t, err)
-	if decision.IsAllowed() || decision.Reason != "tenant is not active" {
+	if decision.Allowed() || decision.Reason != "tenant is not active" {
 		t.Fatalf("suspended tenant decision=%#v", decision)
 	}
 

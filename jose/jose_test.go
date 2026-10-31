@@ -58,10 +58,10 @@ func edProvider(t *testing.T, now time.Time) *keyProvider {
 }
 
 func identity(now time.Time) root.TokenIdentity {
-	actor := root.Subject{Type: root.SubjectService, ID: "gateway", TenantID: "t1"}
+	actor := authn.Principal{Type: authn.PrincipalService, ID: "gateway", TenantID: "t1"}
 	return root.TokenIdentity{
-		Subject: root.Subject{Type: root.SubjectUser, ID: "u1", TenantID: "t1", Attributes: map[string]string{"department": "finance"}, Actor: &actor},
-		Scopes:  []string{"orders:read"}, Audience: []string{"orders"}, ExpiresAt: now.Add(10 * time.Minute), AuthenticationVersion: 7,
+		Subject:         authn.Principal{Type: authn.PrincipalUser, ID: "u1", TenantID: "t1", Attributes: map[string]any{"department": "finance"}, Actor: &actor},
+		AuthenticatedAt: now, AuthenticationMethods: []string{"password"}, AuthenticationAssurance: 1, Scopes: []string{"orders:read"}, Audience: []string{"orders"}, ExpiresAt: now.Add(10 * time.Minute), AuthenticationVersion: 7,
 	}
 }
 
@@ -116,30 +116,19 @@ func TestEdDSARoundTripAndClaims(t *testing.T) {
 	}
 }
 
-func TestLegacyTokenCanVerifyButCannotSatisfyStepUp(t *testing.T) {
+func TestTokenWithoutAuthenticationEvidenceIsRejected(t *testing.T) {
 	now := time.Date(2026, 3, 1, 2, 3, 4, 0, time.UTC)
 	provider := edProvider(t, now)
 	issuer, verifier := newPair(t, provider, &now, time.Hour, time.Hour, nil)
-	legacy := identity(now)
-	legacy.AuthenticatedAt = time.Time{}
-	legacy.AuthenticationMethods = nil
-	legacy.AuthenticationAssurance = 0
-	issued, err := issuer.IssueToken(context.Background(), root.TokenIssueRequest{Identity: legacy, TTL: 10 * time.Minute})
-	if err != nil {
-		t.Fatal(err)
+	input := identity(now)
+	input.AuthenticatedAt = time.Time{}
+	input.AuthenticationMethods = nil
+	input.AuthenticationAssurance = 0
+	if _, err := issuer.IssueToken(context.Background(), root.TokenIssueRequest{Identity: input, TTL: time.Minute}); !errors.Is(err, ErrInvalidClaims) {
+		t.Fatalf("missing evidence: %v", err)
 	}
-	verified, err := verifier.VerifyToken(context.Background(), issued.Value, "orders")
-	if err != nil {
-		t.Fatalf("legacy token verification failed: %v", err)
-	}
-	security := authn.SecurityContext{
-		Principal: verified.Principal(),
-		Credential: authn.CredentialContext{Evidence: []authn.AuthenticationEvidence{
-			{Method: authn.MethodBearer, AuthenticatedAt: verified.AuthenticatedAt, Assurance: verified.AuthenticationAssurance},
-		}},
-	}
-	if err := authn.EvaluateStepUp(security, authn.StepUpRequirement{MinimumAssurance: 2, MaximumAge: 5 * time.Minute, RequiredMethods: []authn.AuthMethod{authn.MethodTOTP}}, now); !errors.Is(err, authn.ErrStepUpRequired) {
-		t.Fatalf("step-up error = %v", err)
+	if err := verifier.validateClaims(input, "orders", provider.metadata, now); !errors.Is(err, ErrInvalidClaims) {
+		t.Fatalf("missing claims: %v", err)
 	}
 }
 

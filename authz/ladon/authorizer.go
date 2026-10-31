@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 
-	legacyauthz "authz-sdk"
 	"authz-sdk/authn"
 	authorization "authz-sdk/authz"
 	"authz-sdk/grant"
@@ -84,41 +83,6 @@ func (a *Authorizer) Authorize(ctx context.Context, principal authn.Principal, p
 	return authorization.Allow("grant and resource policy allowed the request", "ladon"), nil
 }
 
-// LegacyAdapter implements the original root Authorizer interface.
-type LegacyAdapter struct {
-	Authorizer *Authorizer
-}
-
-func (a LegacyAdapter) Authorize(ctx context.Context, subject legacyauthz.Subject, permission string, target legacyauthz.Resource) (legacyauthz.Decision, error) {
-	if a.Authorizer == nil {
-		return legacyauthz.Decision{}, sdkerr.ErrInvalidConfiguration
-	}
-	tenantID := target.TenantID
-	if tenantID == "" {
-		tenantID = subject.TenantID
-	}
-	decision, err := a.Authorizer.Authorize(ctx, legacyauthz.SubjectToPrincipal(subject), permission, resource.Resource{
-		Scheme:     target.Scheme,
-		TenantID:   tenantID,
-		AppID:      target.AppID,
-		Kind:       target.Type,
-		Namespace:  target.Namespace,
-		Name:       target.Name,
-		ID:         target.ID,
-		Attributes: stringMapToAny(target.Attributes),
-	})
-	if err != nil {
-		return legacyauthz.Decision{}, err
-	}
-	return legacyauthz.Decision{
-		Allowed:     decision.Allowed(),
-		Effect:      decision.Effect,
-		Reason:      decision.Reason,
-		Constraints: decision.Constraints,
-		Source:      decision.Source,
-	}, nil
-}
-
 func SubjectKey(principal authn.Principal) string {
 	return string(principal.Type) + ":" + principal.TenantID + ":" + principal.ID
 }
@@ -143,15 +107,4 @@ func contains(values []string, target string) bool {
 		}
 	}
 	return false
-}
-
-func stringMapToAny(values map[string]string) map[string]any {
-	if values == nil {
-		return nil
-	}
-	out := make(map[string]any, len(values))
-	for key, value := range values {
-		out[key] = value
-	}
-	return out
 }

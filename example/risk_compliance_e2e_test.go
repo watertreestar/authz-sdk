@@ -1,6 +1,7 @@
 package example_test
 
 import (
+	resourcecore "authz-sdk/resource"
 	"context"
 	"encoding/json"
 	"errors"
@@ -81,9 +82,9 @@ func TestRiskDecisionDrivesSensitiveHTTPHandlerStepUp(t *testing.T) {
 			}
 			return nil, nil
 		},
-	})(httpauth.Require(pipeline, "payment:approve", func(*http.Request) (core.Resource, error) {
-		return core.Resource{Type: "payment", ID: "payment-1", TenantID: "acme", AppID: "payments-api"}, nil
-	})(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+	})(httpauth.RequireSecurity(pipeline, "payment:approve", func(*http.Request) (resourcecore.Resource, error) {
+		return resourcecore.Resource{Kind: "payment", ID: "payment-1", TenantID: "acme", AppID: "payments-api"}, nil
+	}, authn.StepUpRequirement{})(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		writer.WriteHeader(http.StatusNoContent)
 	})))
 	call := func(token, deviceRisk string) int {

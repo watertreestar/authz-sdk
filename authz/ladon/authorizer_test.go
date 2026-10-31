@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	legacyauthz "authz-sdk"
+	core "authz-sdk"
 	"authz-sdk/authn"
 	authorization "authz-sdk/authz"
 	"authz-sdk/grant"
@@ -72,29 +72,12 @@ func TestAuthorizerDeniesTenantBoundaryAndMissingGrant(t *testing.T) {
 	}
 }
 
-func TestLegacyAdapter(t *testing.T) {
-	ctx := context.Background()
-	_, grants, manager, authorizer := setup(t)
-	subject := legacyauthz.Subject{Type: legacyauthz.SubjectUser, ID: "alice", TenantID: "t1"}
-	target := legacyauthz.Resource{Type: "order", ID: "42"}
-	principal := legacyauthz.SubjectToPrincipal(subject)
-	resourceTarget := resource.Resource{TenantID: "t1", Kind: "order", ID: "42"}
-	must(t, grants.GrantSubject(ctx, grant.SubjectGrant{TenantID: "t1", SubjectType: "user", SubjectID: "alice", Permission: "order:read"}))
-	must(t, manager.Create(ctx, NewTenantPolicy("allow", "t1", SubjectKey(principal), "order:read", resourceTarget.URI(), ladon.AllowAccess)))
-
-	decision, err := (LegacyAdapter{Authorizer: authorizer}).Authorize(ctx, subject, "order:read", target)
-	must(t, err)
-	if !decision.Allowed {
-		t.Fatalf("decision = %#v", decision)
-	}
-}
-
-func setup(t *testing.T) (*legacyauthz.Registry, *grant.MemoryStore, *ladonmemory.MemoryManager, *Authorizer) {
+func setup(t *testing.T) (*core.Registry, *grant.MemoryStore, *ladonmemory.MemoryManager, *Authorizer) {
 	t.Helper()
-	registry := legacyauthz.NewRegistry()
-	must(t, registry.RegisterCapability(legacyauthz.Capability{Code: "order.manage", Name: "Order"}))
-	must(t, registry.RegisterPermission(legacyauthz.Permission{Code: "order:read", Name: "Read", Capability: "order.manage"}))
-	must(t, registry.RegisterPermission(legacyauthz.Permission{Code: "order:cancel", Name: "Cancel", Capability: "order.manage", DependsOn: []string{"order:read"}}))
+	registry := core.NewRegistry()
+	must(t, registry.RegisterCapability(core.Capability{Code: "order.manage", Name: "Order"}))
+	must(t, registry.RegisterPermission(core.Permission{Code: "order:read", Name: "Read", Capability: "order.manage"}))
+	must(t, registry.RegisterPermission(core.Permission{Code: "order:cancel", Name: "Cancel", Capability: "order.manage", DependsOn: []string{"order:read"}}))
 	grants := grant.NewMemoryStore()
 	manager := ladonmemory.NewMemoryManager()
 	engine := &ladon.Ladon{Manager: manager}

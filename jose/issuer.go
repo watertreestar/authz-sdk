@@ -1,6 +1,8 @@
 package jose
 
 import (
+	authn "authz-sdk/authn"
+	"authz-sdk/sdkerr"
 	"context"
 	"crypto"
 	"crypto/ed25519"
@@ -12,8 +14,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-
-	"authz-sdk/sdkerr"
 
 	root "authz-sdk"
 	"authz-sdk/keyring"
@@ -122,7 +122,7 @@ func (i *Issuer) IssueToken(ctx context.Context, request root.TokenIssueRequest)
 }
 
 func validateIdentity(identity root.TokenIdentity, now time.Time, maxTTL time.Duration) error {
-	if identity.Subject.Type != root.SubjectUser && identity.Subject.Type != root.SubjectService ||
+	if identity.Subject.Type != authn.PrincipalUser && identity.Subject.Type != authn.PrincipalService ||
 		strings.TrimSpace(identity.Subject.ID) == "" || strings.TrimSpace(identity.Subject.TenantID) == "" ||
 		len(identity.Audience) == 0 || !identity.ExpiresAt.After(identity.NotBefore) ||
 		identity.ExpiresAt.Sub(identity.IssuedAt) > maxTTL || identity.NotBefore.Before(identity.IssuedAt) {
@@ -131,7 +131,7 @@ func validateIdentity(identity root.TokenIdentity, now time.Time, maxTTL time.Du
 	if !uniqueNonEmpty(identity.Audience) || !uniqueNonEmpty(identity.Scopes) {
 		return ErrInvalidClaims
 	}
-	if identity.AuthenticationAssurance < 0 || !uniqueNonEmpty(identity.AuthenticationMethods) {
+	if identity.AuthenticationAssurance <= 0 || identity.AuthenticatedAt.IsZero() || len(identity.AuthenticationMethods) == 0 || !uniqueNonEmpty(identity.AuthenticationMethods) {
 		return ErrInvalidClaims
 	}
 	if !identity.AuthenticatedAt.IsZero() && identity.AuthenticatedAt.After(now) {
@@ -139,7 +139,7 @@ func validateIdentity(identity root.TokenIdentity, now time.Time, maxTTL time.Du
 	}
 	if identity.Subject.Actor != nil {
 		actor := identity.Subject.Actor
-		if actor.Type != root.SubjectService || actor.ID == "" || actor.TenantID != identity.Subject.TenantID {
+		if actor.Type != authn.PrincipalService || actor.ID == "" || actor.TenantID != identity.Subject.TenantID {
 			return ErrInvalidClaims
 		}
 	}

@@ -91,25 +91,13 @@ func EvaluateSession(input SessionEvaluationInput) (SecurityContext, error) {
 }
 
 func sessionSecurityContext(session Session) SecurityContext {
-	methods := append([]AuthMethod(nil), session.Principal.Methods...)
-	if len(methods) == 0 {
-		methods = []AuthMethod{MethodSession}
-	}
-	evidence := make([]AuthenticationEvidence, 0, len(methods)+1)
-	for _, method := range methods {
-		evidence = append(evidence, AuthenticationEvidence{
-			Method: method, Assurance: session.Principal.Assurance, AuthenticatedAt: session.AuthenticatedAt,
-		})
-	}
-	evidence = append(evidence, AuthenticationEvidence{
-		Method: MethodSession, Assurance: session.Principal.Assurance, AuthenticatedAt: session.AuthenticatedAt,
-	})
+	evidence := append([]AuthenticationEvidence(nil), session.Evidence...)
 	return SecurityContext{
 		Principal: session.Principal.Clone(),
 		Credential: CredentialContext{
 			Kind: CredentialSession, AppID: session.AppID, SessionID: session.ID, DelegationID: session.DelegationID,
-			ScopeBound: session.ScopeBound, Scopes: append([]string(nil), session.Scopes...),
-			AudienceBound: session.AudienceBound, Audience: append([]string(nil), session.Audience...),
+			ScopeUnrestricted: session.ScopeUnrestricted, Scopes: append([]string(nil), session.Scopes...),
+			AudienceUnrestricted: session.AudienceUnrestricted, Audience: append([]string(nil), session.Audience...),
 			ExpiresAt: session.ExpiresAt, Evidence: evidence,
 		},
 	}

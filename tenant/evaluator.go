@@ -1,6 +1,8 @@
 package tenant
 
 import (
+	authn "authz-sdk/authn"
+	resourcecore "authz-sdk/resource"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +11,7 @@ import (
 	"time"
 
 	core "authz-sdk"
+
 	authorization "authz-sdk/authz"
 	"authz-sdk/sdkerr"
 )
@@ -150,8 +153,13 @@ func (e *Evaluator) EffectiveSubject(state State, tenantID, projectID, subjectTy
 	features := make(map[string]bool)
 	permissions := make(map[string]bool)
 	policies := make([]Policy, 0)
+	// One role contributes the same grants regardless of how many applicable
+	// assignments reference it. Deduplicate per evaluation, never across snapshots
+	// or requests, so expiry and state changes cannot leave stale permissions.
+	projectedRoles := make(map[string]bool)
+	now := e.now()
 	for _, assignment := range state.Assignments {
-		if assignment.TenantID != tenantID || assignment.SubjectType != subjectType || assignment.SubjectID != subjectID || assignment.Expired(e.now()) {
+		if assignment.TenantID != tenantID || assignment.SubjectType != subjectType || assignment.SubjectID != subjectID || assignment.Expired(now) {
 			continue
 		}
 		if projectID == "" {
@@ -161,10 +169,14 @@ func (e *Evaluator) EffectiveSubject(state State, tenantID, projectID, subjectTy
 		} else if assignment.ProjectID != "" && assignment.ProjectID != projectID {
 			continue
 		}
+		if projectedRoles[assignment.RoleID] {
+			continue
+		}
 		effective, err := e.EffectiveRole(state, tenantID, assignment.RoleID)
 		if err != nil {
 			return EffectiveSubject{}, err
 		}
+		projectedRoles[assignment.RoleID] = true
 		roles[assignment.RoleID] = true
 		for _, role := range effective.Roles {
 			roles[role] = true
@@ -189,71 +201,70 @@ func (e *Evaluator) EffectiveSubject(state State, tenantID, projectID, subjectTy
 	return result, nil
 }
 
-func (e *Evaluator) Authorize(state State, subject core.Subject, permission string, resource core.Resource) (core.Decision, error) {
+func (e *Evaluator) Authorize(state State, subject authn.Principal, permission string, resource resourcecore.Resource) (authorization.Decision, error) {
 	permission = strings.TrimSpace(permission)
 	if subject.ID == "" || subject.TenantID == "" || permission == "" {
-		return core.Decision{Effect: core.EffectDeny, Reason: "subject, tenant and permission are required", Source: "tenant"}, nil
+		return authorization.Decision{Effect: authorization.EffectDeny, Reason: "subject, tenant and permission are required", Source: "tenant"}, nil
 	}
 	tenantID := resource.TenantID
 	if tenantID == "" {
 		tenantID = subject.TenantID
 	}
 	if tenantID != subject.TenantID {
-		return core.Decision{Effect: core.EffectDeny, Reason: "tenant boundary violation", Source: "tenant"}, nil
+		return authorization.Decision{Effect: authorization.EffectDeny, Reason: "tenant boundary violation", Source: "tenant"}, nil
 	}
 	tenantIndex := state.tenantIndex(tenantID)
 	if tenantIndex < 0 {
-		return core.Decision{Effect: core.EffectDeny, Reason: "tenant not found", Source: "tenant"}, nil
+		return authorization.Decision{Effect: authorization.EffectDeny, Reason: "tenant not found", Source: "tenant"}, nil
 	}
 	if state.Tenants[tenantIndex].Status != StatusActive {
-		return core.Decision{Effect: core.EffectDeny, Reason: "tenant is not active", Source: "tenant"}, nil
+		return authorization.Decision{Effect: authorization.EffectDeny, Reason: "tenant is not active", Source: "tenant"}, nil
 	}
 	if resource.ProjectID != "" {
 		projectIndex := state.projectIndex(tenantID, resource.ProjectID)
 		if projectIndex < 0 {
-			return core.Decision{Effect: core.EffectDeny, Reason: "project not found", Source: "tenant"}, nil
+			return authorization.Decision{Effect: authorization.EffectDeny, Reason: "project not found", Source: "tenant"}, nil
 		}
 		if state.Projects[projectIndex].Status != StatusActive {
-			return core.Decision{Effect: core.EffectDeny, Reason: "project is not active", Source: "tenant"}, nil
+			return authorization.Decision{Effect: authorization.EffectDeny, Reason: "project is not active", Source: "tenant"}, nil
 		}
 	}
 	decision, err := e.evaluateIdentity(state, subject, permission, resource)
-	if err != nil || !decision.IsAllowed() || subject.Actor == nil {
+	if err != nil || !decision.Allowed() || subject.Actor == nil {
 		return decision, err
 	}
 	if subject.Actor.TenantID != tenantID {
-		return core.Decision{Effect: core.EffectDeny, Reason: "actor tenant boundary violation", Source: "tenant.actor"}, nil
+		return authorization.Decision{Effect: authorization.EffectDeny, Reason: "actor tenant boundary violation", Source: "tenant.actor"}, nil
 	}
 	actorDecision, err := e.evaluateIdentity(state, *subject.Actor, permission, resource)
 	if err != nil {
-		return core.Decision{}, err
+		return authorization.Decision{}, err
 	}
-	if !actorDecision.IsAllowed() {
+	if !actorDecision.Allowed() {
 		actorDecision.Source = "tenant.actor"
 		actorDecision.Reason = "delegated actor denied: " + actorDecision.Reason
 		return actorDecision, nil
 	}
 	constraints, mergeErr := authorization.MergeConstraints(decision.Constraints, actorDecision.Constraints)
 	if mergeErr != nil {
-		return core.Decision{Effect: core.EffectDeny, Reason: mergeErr.Error(), Source: "tenant.intersection"}, nil
+		return authorization.Decision{Effect: authorization.EffectDeny, Reason: mergeErr.Error(), Source: "tenant.intersection"}, nil
 	}
 	decision.Constraints = constraints
-	if decision.Effect == core.EffectModify || actorDecision.Effect == core.EffectModify {
-		decision.Effect = core.EffectModify
-		decision.Allowed = true
+	if decision.Effect == authorization.EffectModify || actorDecision.Effect == authorization.EffectModify {
+		decision.Effect = authorization.EffectModify
 	}
 	decision.Reason = "subject and delegated actor allowed"
 	decision.Source = "tenant.intersection"
 	return decision, nil
 }
 
-func (e *Evaluator) evaluateIdentity(state State, subject core.Subject, permission string, resource core.Resource) (core.Decision, error) {
+func (e *Evaluator) evaluateIdentity(state State, subject authn.Principal, permission string, resource resourcecore.Resource) (authorization.Decision, error) {
 	effective, err := e.EffectiveSubject(state, subject.TenantID, resource.ProjectID, string(subject.Type), subject.ID)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
-			return core.Decision{Effect: core.EffectDeny, Reason: err.Error(), Source: "tenant"}, nil
+			return authorization.Decision{Effect: authorization.EffectDeny, Reason: err.Error(), Source: "tenant"}, nil
 		}
-		return core.Decision{}, err
+		return authorization.Decision{}, err
 	}
 	attributes := decisionAttributes(subject, resource)
 	for _, policy := range effective.Policies {
@@ -262,7 +273,7 @@ func (e *Evaluator) evaluateIdentity(state State, subject core.Subject, permissi
 			if reason == "" {
 				reason = "explicit deny policy matched"
 			}
-			return core.Decision{Effect: core.EffectDeny, Reason: reason, Source: "tenant.policy"}, nil
+			return authorization.Decision{Effect: authorization.EffectDeny, Reason: reason, Source: "tenant.policy"}, nil
 		}
 	}
 	modifyConstraints := []authorization.Constraint{}
@@ -278,16 +289,16 @@ func (e *Evaluator) evaluateIdentity(state State, subject core.Subject, permissi
 	if len(modifyConstraints) > 0 {
 		merged, mergeErr := authorization.MergeConstraints(modifyConstraints)
 		if mergeErr != nil {
-			return core.Decision{Effect: core.EffectDeny, Reason: mergeErr.Error(), Source: "tenant.policy"}, nil
+			return authorization.Decision{Effect: authorization.EffectDeny, Reason: mergeErr.Error(), Source: "tenant.policy"}, nil
 		}
 		if modifyReason == "" {
 			modifyReason = "modify policy matched"
 		}
-		return core.Decision{Allowed: true, Effect: core.EffectModify, Reason: modifyReason, Constraints: merged, Source: "tenant.policy"}, nil
+		return authorization.Decision{Effect: authorization.EffectModify, Reason: modifyReason, Constraints: merged, Source: "tenant.policy"}, nil
 	}
 	for _, granted := range effective.Permissions {
 		if permissionMatches(granted, permission) {
-			return core.Decision{Effect: core.EffectAllow, Reason: "feature permission granted", Source: "tenant.feature"}, nil
+			return authorization.Decision{Effect: authorization.EffectAllow, Reason: "feature permission granted", Source: "tenant.feature"}, nil
 		}
 	}
 	for _, policy := range effective.Policies {
@@ -296,10 +307,10 @@ func (e *Evaluator) evaluateIdentity(state State, subject core.Subject, permissi
 			if reason == "" {
 				reason = "allow policy matched"
 			}
-			return core.Decision{Effect: core.EffectAllow, Reason: reason, Source: "tenant.policy"}, nil
+			return authorization.Decision{Effect: authorization.EffectAllow, Reason: reason, Source: "tenant.policy"}, nil
 		}
 	}
-	return core.Decision{Effect: core.EffectDeny, Reason: "no effective permission", Source: "tenant"}, nil
+	return authorization.Decision{Effect: authorization.EffectDeny, Reason: "no effective permission", Source: "tenant"}, nil
 }
 
 // StateProvider supplies an already-loaded snapshot. The SDK does not prescribe where it comes from.
@@ -326,20 +337,20 @@ func NewAuthorizer(evaluator *Evaluator, provider StateProvider) (*Authorizer, e
 	return &Authorizer{evaluator: evaluator, provider: provider}, nil
 }
 
-func (a *Authorizer) Authorize(ctx context.Context, subject core.Subject, permission string, resource core.Resource) (core.Decision, error) {
+func (a *Authorizer) Authorize(ctx context.Context, subject authn.Principal, permission string, resource resourcecore.Resource) (authorization.Decision, error) {
 	state, err := a.provider.AuthorizationState(ctx, subject.TenantID)
 	if err != nil {
-		return core.Decision{}, err
+		return authorization.Decision{}, err
 	}
 	return a.evaluator.Authorize(state, subject, permission, resource)
 }
 
-func decisionAttributes(subject core.Subject, resource core.Resource) map[string]string {
+func decisionAttributes(subject authn.Principal, resource resourcecore.Resource) map[string]string {
 	attributes := map[string]string{
 		"tenant_id":           subject.TenantID,
 		"subject.id":          subject.ID,
 		"subject.type":        string(subject.Type),
-		"resource.type":       resource.Type,
+		"resource.type":       resource.Kind,
 		"resource.id":         resource.ID,
 		"resource.tenant_id":  resource.TenantID,
 		"resource.project_id": resource.ProjectID,
@@ -348,10 +359,22 @@ func decisionAttributes(subject core.Subject, resource core.Resource) map[string
 		"resource.name":       resource.Name,
 	}
 	for key, value := range subject.Attributes {
-		attributes["subject."+key] = value
+		if _, reserved := attributes["subject."+key]; !reserved {
+			value, ok := value.(string)
+			if !ok {
+				continue
+			}
+			attributes["subject."+key] = value
+		}
 	}
 	for key, value := range resource.Attributes {
-		attributes["resource."+key] = value
+		if _, reserved := attributes["resource."+key]; !reserved {
+			value, ok := value.(string)
+			if !ok {
+				continue
+			}
+			attributes["resource."+key] = value
+		}
 	}
 	return attributes
 }

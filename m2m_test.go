@@ -1,6 +1,7 @@
 package authz
 
 import (
+	authn "authz-sdk/authn"
 	"errors"
 	"reflect"
 	"testing"
@@ -47,8 +48,8 @@ func TestResolveClientScopesRejectsEscalation(t *testing.T) {
 
 func TestTokenIdentityValidate(t *testing.T) {
 	now := time.Now()
-	identity := TokenIdentity{
-		Subject:   Subject{Type: SubjectService, ID: "settlement-worker"},
+	identity := TokenIdentity{AuthenticatedAt: time.Unix(1700000000, 0), AuthenticationMethods: []string{"password"}, AuthenticationAssurance: 1,
+		Subject:   authn.Principal{Type: authn.PrincipalService, ID: "settlement-worker"},
 		Audience:  []string{"order-service"},
 		ExpiresAt: now.Add(time.Minute),
 	}

@@ -1,6 +1,10 @@
 package gin
 
 import (
+	"authz-sdk/authn"
+	authorization "authz-sdk/authz"
+	"authz-sdk/middleware/httpauth"
+	resourcecore "authz-sdk/resource"
 	"context"
 	"errors"
 	"net/http"
@@ -8,9 +12,6 @@ import (
 	"testing"
 	"time"
 
-	authz "authz-sdk"
-	"authz-sdk/authn"
-	"authz-sdk/middleware/httpauth"
 	ginframework "github.com/gin-gonic/gin"
 )
 
@@ -20,40 +21,29 @@ func (m fakeManager) Authenticate(context.Context, authn.AuthRequest) authn.Auth
 	return m.result
 }
 
-type fakeAuthorizer struct {
-	decision authz.Decision
-	err      error
-	calls    int
-}
-
 type fakeSecurityAuthorizer struct {
-	decision authz.Decision
+	decision authorization.Decision
 	calls    int
 }
 
-func (a *fakeSecurityAuthorizer) AuthorizeSecurity(context.Context, authn.SecurityContext, string, authz.Resource) (authz.Decision, error) {
+func (a *fakeSecurityAuthorizer) AuthorizeSecurity(context.Context, authn.SecurityContext, string, resourcecore.Resource) (authorization.Decision, error) {
 	a.calls++
 	return a.decision, nil
-}
-
-func (a *fakeAuthorizer) Authorize(context.Context, authz.Subject, string, authz.Resource) (authz.Decision, error) {
-	a.calls++
-	return a.decision, a.err
 }
 
 func TestGinAuthenticationAndAuthorizationSuccess(t *testing.T) {
 	ginframework.SetMode(ginframework.TestMode)
 	engine := ginframework.New()
-	authorizer := &fakeAuthorizer{decision: authz.Decision{Effect: authz.EffectAllow}}
+	authorizer := &fakeSecurityAuthorizer{decision: authorization.Decision{Effect: authorization.EffectAllow}}
 	handled := 0
-	engine.Use(Authentication(fakeManager{result: authn.Authenticated(authn.Principal{Type: authn.PrincipalUser, ID: "u1"}, authn.MethodBearer, 1)}, httpauth.RequestConfig{}))
-	engine.GET("/orders/:id", Require(authorizer, "order:read", func(request *http.Request) (authz.Resource, error) {
-		return authz.Resource{Type: "order", ID: "o1"}, nil
-	}), func(ctx *ginframework.Context) {
+	engine.Use(Authentication(fakeManager{result: authenticatedProof(authn.Principal{Type: authn.PrincipalUser, ID: "u1"}, authn.MethodBearer, 1)}, httpauth.RequestConfig{}))
+	engine.GET("/orders/:id", RequireSecurity(authorizer, "order:read", func(request *http.Request) (resourcecore.Resource, error) {
+		return resourcecore.Resource{Kind: "order", ID: "o1"}, nil
+	}, authn.StepUpRequirement{}), func(ctx *ginframework.Context) {
 		handled++
-		principal, principalOK := httpauth.PrincipalFromContext(ctx.Request.Context())
+		principal, principalOK := httpauth.SecurityContextFromContext(ctx.Request.Context())
 		decision, decisionOK := httpauth.DecisionFromContext(ctx.Request.Context())
-		if !principalOK || principal.ID != "u1" || !decisionOK || !decision.IsAllowed() {
+		if !principalOK || principal.Principal.ID != "u1" || !decisionOK || !decision.Allowed() {
 			t.Fatalf("principal=%#v decision=%#v", principal, decision)
 		}
 		ctx.String(http.StatusOK, "ok")
@@ -74,8 +64,8 @@ func TestGinMiddlewareAbortsFailures(t *testing.T) {
 		status     int
 	}{
 		{name: "authentication", middleware: Authentication(fakeManager{result: authn.Rejected(authn.ErrInvalidCredentials)}, httpauth.RequestConfig{}), status: http.StatusUnauthorized},
-		{name: "authorization missing identity", middleware: Require(&fakeAuthorizer{decision: authz.Decision{Effect: authz.EffectDeny}}, "order:read", func(*http.Request) (authz.Resource, error) { return authz.Resource{}, nil }), status: http.StatusUnauthorized},
-		{name: "authorization denied", principal: true, middleware: Require(&fakeAuthorizer{decision: authz.Decision{Effect: authz.EffectDeny}}, "order:read", func(*http.Request) (authz.Resource, error) { return authz.Resource{}, nil }), status: http.StatusForbidden},
+		{name: "authorization missing identity", middleware: RequireSecurity(&fakeSecurityAuthorizer{decision: authorization.Decision{Effect: authorization.EffectDeny}}, "order:read", func(*http.Request) (resourcecore.Resource, error) { return resourcecore.Resource{}, nil }, authn.StepUpRequirement{}), status: http.StatusUnauthorized},
+		{name: "authorization denied", principal: true, middleware: RequireSecurity(&fakeSecurityAuthorizer{decision: authorization.Decision{Effect: authorization.EffectDeny}}, "order:read", func(*http.Request) (resourcecore.Resource, error) { return resourcecore.Resource{}, nil }, authn.StepUpRequirement{}), status: http.StatusForbidden},
 		{name: "internal", middleware: Authentication(fakeManager{}, httpauth.RequestConfig{ResolveTenantID: func(*http.Request) (string, error) { return "", errors.New("down") }}), status: http.StatusInternalServerError},
 	}
 	for _, tt := range tests {
@@ -85,7 +75,7 @@ func TestGinMiddlewareAbortsFailures(t *testing.T) {
 			if tt.principal {
 				engine.Use(func(ctx *ginframework.Context) {
 					principal := authn.Principal{Type: authn.PrincipalUser, ID: "u1"}
-					ctx.Request = ctx.Request.WithContext(httpauth.WithPrincipal(ctx.Request.Context(), principal))
+					ctx.Request = ctx.Request.WithContext(httpauth.WithSecurityContext(ctx.Request.Context(), authn.SecurityContext{Principal: principal}))
 					ctx.Next()
 				})
 			}
@@ -108,16 +98,16 @@ func TestGinRequireSecurity(t *testing.T) {
 			{Method: authn.MethodPassword, Assurance: 1, AuthenticatedAt: time.Now()},
 		}},
 	}
-	resolve := func(*http.Request) (authz.Resource, error) { return authz.Resource{TenantID: "t1"}, nil }
+	resolve := func(*http.Request) (resourcecore.Resource, error) { return resourcecore.Resource{TenantID: "t1"}, nil }
 	tests := []struct {
 		name        string
 		requirement authn.StepUpRequirement
-		decision    authz.Decision
+		decision    authorization.Decision
 		status      int
 		wantCalls   int
 	}{
-		{name: "step-up", requirement: authn.StepUpRequirement{MinimumAssurance: 2}, decision: authz.Decision{Effect: authz.EffectAllow}, status: http.StatusUnauthorized},
-		{name: "scope denied", decision: authz.Decision{Effect: authz.EffectDeny}, status: http.StatusForbidden, wantCalls: 1},
+		{name: "step-up", requirement: authn.StepUpRequirement{MinimumAssurance: 2}, decision: authorization.Decision{Effect: authorization.EffectAllow}, status: http.StatusUnauthorized},
+		{name: "scope denied", decision: authorization.Decision{Effect: authorization.EffectDeny}, status: http.StatusForbidden, wantCalls: 1},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

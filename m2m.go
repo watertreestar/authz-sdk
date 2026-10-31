@@ -1,13 +1,13 @@
 package authz
 
 import (
+	authn "authz-sdk/authn"
+	"authz-sdk/sdkerr"
 	"fmt"
 	"slices"
 	"sort"
 	"strings"
 	"time"
-
-	"authz-sdk/sdkerr"
 )
 
 var (
@@ -36,7 +36,7 @@ type Client struct {
 
 // TokenIdentity is the normalized result of successful token verification.
 type TokenIdentity struct {
-	Subject                 Subject
+	Subject                 authn.Principal
 	Scopes                  []string
 	Audience                []string
 	Issuer                  string
@@ -56,7 +56,7 @@ type TokenIdentity struct {
 }
 
 func (i TokenIdentity) Validate(expectedAudience string, now time.Time) error {
-	if i.Subject.Type != SubjectUser && i.Subject.Type != SubjectService {
+	if i.Subject.Type != authn.PrincipalUser && i.Subject.Type != authn.PrincipalService {
 		return fmt.Errorf("%w: unsupported subject type %q", ErrInvalidTokenIdentity, i.Subject.Type)
 	}
 	if strings.TrimSpace(i.Subject.ID) == "" {
@@ -68,7 +68,7 @@ func (i TokenIdentity) Validate(expectedAudience string, now time.Time) error {
 	if !i.NotBefore.IsZero() && now.Before(i.NotBefore) {
 		return fmt.Errorf("%w: token is not active", ErrInvalidTokenIdentity)
 	}
-	if i.AuthenticationAssurance < 0 || (!i.AuthenticatedAt.IsZero() && i.AuthenticatedAt.After(now)) {
+	if i.AuthenticationAssurance <= 0 || i.AuthenticatedAt.IsZero() || len(i.AuthenticationMethods) == 0 || i.AuthenticatedAt.After(now) {
 		return fmt.Errorf("%w: invalid authentication evidence", ErrInvalidTokenIdentity)
 	}
 	if expectedAudience != "" && !contains(i.Audience, expectedAudience) {

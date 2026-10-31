@@ -1,5 +1,10 @@
 package authorization
 
+import (
+	"authz-sdk/audit"
+	"authz-sdk/relationship"
+)
+
 // Effect is the outcome of an authorization decision.
 type Effect string
 
@@ -17,10 +22,12 @@ type Constraint struct {
 
 // Decision is transport- and engine-neutral.
 type Decision struct {
-	Effect      Effect
-	Reason      string
-	Constraints []Constraint
-	Source      string
+	Effect            Effect
+	Reason            string
+	Constraints       []Constraint
+	RelationshipProof []relationship.Tuple
+	AuditEvents       []audit.Event
+	Source            string
 }
 
 func (d Decision) Allowed() bool {

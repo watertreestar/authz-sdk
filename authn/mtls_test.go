@@ -43,7 +43,7 @@ func TestMTLSAuthenticator(t *testing.T) {
 			if result.Status != tt.status || (tt.want != nil && !errors.Is(result.Err, tt.want)) {
 				t.Fatalf("result=%#v", result)
 			}
-			if tt.status == AuthAuthenticated && (verifier.fingerprint != "fp" || verifier.attributes["subject"] != "client" || result.Assurance != 3) {
+			if tt.status == AuthAuthenticated && (verifier.fingerprint != "fp" || verifier.attributes["subject"] != "client" || result.SecurityContext.EffectiveAssurance() != 3) {
 				t.Fatalf("result=%#v", result)
 			}
 		})

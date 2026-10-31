@@ -1,6 +1,7 @@
 package example_test
 
 import (
+	resourcecore "authz-sdk/resource"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -63,7 +64,7 @@ func TestOAuthAuthorizationCodeToProtectedHandler(t *testing.T) {
 		t.Fatal(err)
 	}
 	security := authn.SecurityContext{
-		Principal: authn.Principal{Type: authn.PrincipalUser, ID: "user-1", TenantID: "tenant-1", Assurance: 2},
+		Principal: authn.Principal{Type: authn.PrincipalUser, ID: "user-1", TenantID: "tenant-1"},
 		Credential: authn.CredentialContext{Evidence: []authn.AuthenticationEvidence{
 			{Method: authn.MethodPassword, Assurance: 1, AuthenticatedAt: now.Add(-10 * time.Minute)},
 			{Method: authn.MethodTOTP, Assurance: 2, AuthenticatedAt: now.Add(-5 * time.Minute)},
@@ -139,9 +140,9 @@ func TestOAuthAuthorizationCodeToProtectedHandler(t *testing.T) {
 
 	reached := false
 	handler := httpauth.Authentication(manager, httpauth.RequestConfig{ExpectedAudience: "orders-api", TenantID: "tenant-1"})(
-		httpauth.Require(pipeline, "orders:read", func(*http.Request) (core.Resource, error) {
-			return core.Resource{Type: "order", ID: "order-1", TenantID: "tenant-1", AppID: "orders-api"}, nil
-		})(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		httpauth.RequireSecurity(pipeline, "orders:read", func(*http.Request) (resourcecore.Resource, error) {
+			return resourcecore.Resource{Kind: "order", ID: "order-1", TenantID: "tenant-1", AppID: "orders-api"}, nil
+		}, authn.StepUpRequirement{})(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			reached = true
 			ctx, ok := httpauth.SecurityContextFromContext(request.Context())
 			if !ok || ctx.Principal.ID != "user-1" || ctx.EffectiveAssurance() != 2 || len(ctx.Credential.Evidence) != 3 {

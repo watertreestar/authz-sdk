@@ -1,6 +1,7 @@
 package appreg
 
 import (
+	authn "authz-sdk/authn"
 	"context"
 	"fmt"
 	"strings"
@@ -160,7 +161,7 @@ func (s *AppGrantTokenService) Exchange(ctx context.Context, state State, reques
 		return core.IssuedToken{}, core.ErrInvalidClientCredentials
 	}
 	identity := core.TokenIdentity{
-		Subject: core.Subject{Type: core.SubjectService, ID: evidence.ClientID, TenantID: approved.ProviderTenantID, Attributes: map[string]string{
+		Subject: authn.Principal{Type: authn.PrincipalService, ID: evidence.ClientID, TenantID: approved.ProviderTenantID, Attributes: map[string]any{
 			"app_grant_id": approved.ID, "provider_app_id": approved.ProviderAppID, "consumer_tenant_id": approved.ConsumerTenantID, "consumer_app_id": approved.ConsumerAppID,
 		}},
 		ClientID: evidence.ClientID, AppID: approved.ConsumerAppID, AppGrantID: approved.ID,
@@ -196,7 +197,7 @@ func ValidateAppGrantToken(state State, identity core.TokenIdentity, now time.Ti
 		return ErrAppGrantDenied
 	}
 	attributes := identity.Subject.Attributes
-	if identity.Subject.Type != core.SubjectService || identity.Subject.TenantID != approved.ProviderTenantID || identity.Subject.ID == "" || identity.Subject.ID != identity.ClientID ||
+	if identity.Subject.Type != authn.PrincipalService || identity.Subject.TenantID != approved.ProviderTenantID || identity.Subject.ID == "" || identity.Subject.ID != identity.ClientID ||
 		identity.AppID != approved.ConsumerAppID || attributes["app_grant_id"] != approved.ID || attributes["provider_app_id"] != approved.ProviderAppID ||
 		attributes["consumer_tenant_id"] != approved.ConsumerTenantID || attributes["consumer_app_id"] != approved.ConsumerAppID ||
 		!subset(identity.Scopes, approved.Permissions) || !subset(identity.Audience, approved.Audiences) || identity.ExpiresAt.IsZero() || !now.UTC().Before(identity.ExpiresAt) || identity.ExpiresAt.After(approved.ExpiresAt) {

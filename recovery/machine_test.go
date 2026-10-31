@@ -22,9 +22,6 @@ func TestRecoveryApprovalAndEffects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err = m.Complete(s, "r", "a"); !errors.Is(err, ErrProofRequired) {
-		t.Fatalf("expected proof required, got %v", err)
-	}
 	s, replaceEffects, _, err := m.PrepareCredentialReplacement(s, "r", "password", "a")
 	if err != nil || s.Requests[0].Status != StatusReplacing || len(replaceEffects) != 1 || replaceEffects[0].Type != EffectReplaceCredential {
 		t.Fatalf("state=%+v effects=%+v err=%v", s, replaceEffects, err)

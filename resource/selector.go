@@ -1,7 +1,6 @@
 package resource
 
 import (
-	"fmt"
 	"reflect"
 	"slices"
 	"sort"
@@ -57,30 +56,17 @@ func (selector Selector) Normalize() (Selector, error) {
 	normalized := selector
 	normalized.TenantIDs = normalizeSet(selector.TenantIDs)
 	normalized.AppIDs = normalizeSet(selector.AppIDs)
-	normalized.Kinds = normalizeSet(append(append([]string(nil), selector.Kinds...), selector.Kind))
-	normalized.Namespaces = normalizeSet(append(append([]string(nil), selector.Namespaces...), selector.Namespace))
+	normalized.Kinds = normalizeSet(selector.Kinds)
+	normalized.Namespaces = normalizeSet(selector.Namespaces)
 	normalized.ProjectIDs = normalizeSet(selector.ProjectIDs)
 	normalized.IDs = normalizeSet(selector.IDs)
-	normalized.Kind, normalized.Namespace, normalized.Attributes = "", "", nil
-	normalized.Predicates = make([]Predicate, 0, len(selector.Predicates)+len(selector.Attributes))
+	normalized.Predicates = make([]Predicate, 0, len(selector.Predicates))
 	for _, predicate := range selector.Predicates {
 		value, err := normalizePredicate(predicate)
 		if err != nil {
 			return Selector{}, err
 		}
 		normalized.Predicates = append(normalized.Predicates, value)
-	}
-	keys := make([]string, 0, len(selector.Attributes))
-	for key := range selector.Attributes {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		predicate, err := legacyPredicate(key, selector.Attributes[key])
-		if err != nil {
-			return Selector{}, err
-		}
-		normalized.Predicates = append(normalized.Predicates, predicate)
 	}
 	sort.Slice(normalized.Predicates, func(i, j int) bool {
 		left, right := normalized.Predicates[i], normalized.Predicates[j]
@@ -249,22 +235,6 @@ func predicateMatch(predicate Predicate, actual any) bool {
 		}
 	}
 	return false
-}
-
-func legacyPredicate(key string, value any) (Predicate, error) {
-	switch typed := value.(type) {
-	case string:
-		return normalizePredicate(Predicate{Attribute: key, Type: ValueString, Operator: OpEqual, StringValue: typed})
-	case bool:
-		return normalizePredicate(Predicate{Attribute: key, Type: ValueBool, Operator: OpEqual, BoolValue: typed})
-	case []string:
-		return normalizePredicate(Predicate{Attribute: key, Type: ValueStringSet, Operator: OpContainsAll, StringValues: typed})
-	default:
-		if number, ok := asNumber(value); ok {
-			return normalizePredicate(Predicate{Attribute: key, Type: ValueNumber, Operator: OpEqual, NumberValue: number})
-		}
-		return Predicate{}, fmt.Errorf("%w: unsupported attribute type", ErrSelectorInvalid)
-	}
 }
 
 func predicatesConflict(left, right Predicate) bool {

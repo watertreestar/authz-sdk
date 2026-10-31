@@ -26,7 +26,7 @@ func TestBearerAuthenticatorRejectsNilVerifier(t *testing.T) {
 }
 
 func TestBearerAuthenticator(t *testing.T) {
-	principal := Principal{Type: PrincipalService, ID: "svc", TenantID: "t1", Assurance: 1}
+	principal := Principal{Type: PrincipalService, ID: "svc", TenantID: "t1"}
 	tests := []struct {
 		name        string
 		credentials []Credential
@@ -59,7 +59,7 @@ func TestBearerAuthenticator(t *testing.T) {
 				if verifier.token != "token" || verifier.expectedAudience != "orders" {
 					t.Fatalf("verification input = %q, %q", verifier.token, verifier.expectedAudience)
 				}
-				if result.Method != MethodBearer || result.Principal.ID != "svc" {
+				if result.SecurityContext.Credential.Evidence[0].Method != MethodBearer || result.SecurityContext.Principal.ID != "svc" {
 					t.Fatalf("result = %#v", result)
 				}
 			}

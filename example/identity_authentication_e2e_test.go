@@ -1,6 +1,7 @@
 package example_test
 
 import (
+	resourcecore "authz-sdk/resource"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"authz-sdk/authn/lifetime"
 	"authz-sdk/credential"
 	"authz-sdk/credential/apikey"
+
 	passwordcrypto "authz-sdk/credential/password"
 	"authz-sdk/identity"
 	"authz-sdk/jose"
@@ -52,7 +54,7 @@ func TestLocalAccountPasswordCredentialLifecycle(t *testing.T) {
 	credentialState, credentialEvents, err := credentialMachine.Register(credential.State{}, credential.Record{
 		ID: "password-1", Kind: credential.KindPassword,
 		Subject:  credential.SubjectRef{Type: credential.SubjectUser, ID: "alice", TenantID: "tenant-1"},
-		Verifier: verifier, ScopeBound: true, Scopes: []string{"profile:read"}, AudienceBound: true, Audience: []string{"account-api"},
+		Verifier: verifier, ScopeUnrestricted: false, Scopes: []string{"profile:read"}, AudienceUnrestricted: false, Audience: []string{"account-api"},
 	}, "admin")
 	if err != nil {
 		t.Fatal(err)
@@ -83,7 +85,7 @@ func TestLocalAccountPasswordCredentialLifecycle(t *testing.T) {
 		Credentials: []authn.Credential{{Kind: authn.CredentialPassword, Value: "correct horse battery staple", Attributes: map[string]string{"provider": "local", "identifier": "alice@example.com", "app_id": "web-app"}}},
 	}
 	result := manager.Authenticate(context.Background(), request)
-	if result.Status != authn.AuthAuthenticated || result.Principal.ID != "alice" || len(result.SecurityContext.CredentialEffects) != 1 || result.SecurityContext.CredentialEffects[0].Type != authn.CredentialEffectRehashRequired {
+	if result.Status != authn.AuthAuthenticated || result.SecurityContext.Principal.ID != "alice" || len(result.SecurityContext.CredentialEffects) != 1 || result.SecurityContext.CredentialEffects[0].Type != authn.CredentialEffectRehashRequired {
 		t.Fatalf("password authentication result=%#v err=%v", result, result.Err)
 	}
 	if result.SecurityContext.Credential.Scopes[0] != "profile:read" || result.SecurityContext.Credential.Audience[0] != "account-api" {
@@ -127,9 +129,9 @@ func TestAPIKeyAndClientCredentialsReachProtectedHandlers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	apiIssued.Record.ScopeBound = true
+	apiIssued.Record.ScopeUnrestricted = true
 	apiIssued.Record.Scopes = []string{"jobs:run"}
-	apiIssued.Record.AudienceBound = true
+	apiIssued.Record.AudienceUnrestricted = true
 	apiIssued.Record.Audience = []string{"jobs-api"}
 	resolver.state, _, err = credentialMachine.Register(resolver.state, apiIssued.Record, "admin")
 	if err != nil {
@@ -140,9 +142,9 @@ func TestAPIKeyAndClientCredentialsReachProtectedHandlers(t *testing.T) {
 	apiManager, _ := authn.NewManagerWithOptions(authn.ModeFirst, []authn.Authenticator{apiAuthenticator}, authn.WithManagerClock(func() time.Time { return now }))
 	pipeline, _ := core.NewAuthorizationPipeline(allowAuthorizer{}, nil, core.WithAuthorizationClock(func() time.Time { return now }))
 	apiHandler := httpauth.Authentication(apiManager, httpauth.RequestConfig{APIKeyHeaderName: "X-API-Key", TenantID: "tenant-1", ExpectedAudience: "jobs-api"})(
-		httpauth.Require(pipeline, "jobs:run", func(*http.Request) (core.Resource, error) {
-			return core.Resource{Type: "job", ID: "job-1", TenantID: "tenant-1", AppID: "jobs-api"}, nil
-		})(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusNoContent) })))
+		httpauth.RequireSecurity(pipeline, "jobs:run", func(*http.Request) (resourcecore.Resource, error) {
+			return resourcecore.Resource{Kind: "job", ID: "job-1", TenantID: "tenant-1", AppID: "jobs-api"}, nil
+		}, authn.StepUpRequirement{})(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusNoContent) })))
 	callAPI := func(value string) int {
 		request := httptest.NewRequest(http.MethodPost, "/jobs/1/run", nil)
 		request.Header.Set("X-API-Key", value)
@@ -191,7 +193,7 @@ func TestAPIKeyAndClientCredentialsReachProtectedHandlers(t *testing.T) {
 	}
 	jwtVerifier, _ := jose.NewVerifier(jose.VerifierConfig{Issuer: signingKeys.metadata.Issuer, AllowedAlgorithms: []keyring.Algorithm{keyring.AlgorithmEdDSA}, Keys: signingKeys, MaxTokenTTL: time.Hour, Clock: func() time.Time { return now }})
 	identity, err := jwtVerifier.VerifyToken(context.Background(), issuedToken.Value, "billing-api")
-	if err != nil || identity.Subject.Type != core.SubjectService || identity.Scopes[0] != "invoices:read" {
+	if err != nil || identity.Subject.Type != authn.PrincipalService || identity.Scopes[0] != "invoices:read" {
 		t.Fatalf("client token identity=%#v err=%v", identity, err)
 	}
 	if _, err := service.Exchange(context.Background(), core.AccessTokenRequest{

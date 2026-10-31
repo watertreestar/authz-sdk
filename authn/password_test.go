@@ -75,7 +75,7 @@ func TestPasswordAuthenticator(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := authenticator.Authenticate(context.Background(), AuthRequest{TenantID: "t1", AppID: "pc", Credentials: []Credential{{Kind: CredentialPassword, Value: "secret", Attributes: map[string]string{"identifier": "alice"}}}})
-	if result.Status != AuthAuthenticated || result.Principal.Attributes["auth_version"] != int64(3) || result.SecurityContext.Credential.CredentialID != "c1" {
+	if result.Status != AuthAuthenticated || result.SecurityContext.Principal.Attributes["auth_version"] != int64(3) || result.SecurityContext.Credential.CredentialID != "c1" {
 		t.Fatalf("result=%#v", result)
 	}
 }

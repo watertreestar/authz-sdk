@@ -52,9 +52,9 @@ func TestRotatePreservesSecurityBoundaries(t *testing.T) {
 	current := record("s1", now)
 	current.DelegationID = "d1"
 	current.AuthVersion = 7
-	current.ScopeBound = true
+	current.ScopeUnrestricted = true
 	current.Scopes = []string{"order:read"}
-	current.AudienceBound = true
+	current.AudienceUnrestricted = true
 	current.Audience = []string{"orders"}
 	state, _, _ := machine.Create(State{}, current, "u1")
 

@@ -1,15 +1,15 @@
 package authz
 
 import (
+	authn "authz-sdk/authn"
+	"authz-sdk/authn/lifetime"
+	"authz-sdk/sdkerr"
 	"context"
 	"fmt"
-	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
-
-	"authz-sdk/authn/lifetime"
-	"authz-sdk/sdkerr"
 )
 
 type ClientCredential struct {
@@ -89,7 +89,7 @@ func (s *ClientCredentialsService) Exchange(ctx context.Context, request AccessT
 	// evidence from the future.
 	issuedAt := s.now().Truncate(time.Second)
 	identity := TokenIdentity{
-		Subject:                 Subject{Type: SubjectService, ID: client.ID, TenantID: client.TenantID, Attributes: cloneStringMap(client.Attributes)},
+		Subject:                 authn.Principal{Type: authn.PrincipalService, ID: client.ID, TenantID: client.TenantID, Attributes: clientPrincipalAttributes(client.Attributes)},
 		ClientID:                client.ID,
 		Scopes:                  scopes,
 		Audience:                []string{request.Audience},
@@ -150,8 +150,8 @@ func FinalizeIssuedToken(base TokenIdentity, issued IssuedToken) (IssuedToken, e
 	return issued, nil
 }
 
-func sameTokenSubject(left, right Subject) bool {
-	if left.Type != right.Type || left.ID != right.ID || left.TenantID != right.TenantID || !maps.Equal(left.Attributes, right.Attributes) {
+func sameTokenSubject(left, right authn.Principal) bool {
+	if left.Type != right.Type || left.ID != right.ID || left.TenantID != right.TenantID || !reflect.DeepEqual(left.Attributes, right.Attributes) {
 		return false
 	}
 	if left.Actor == nil || right.Actor == nil {
@@ -160,11 +160,8 @@ func sameTokenSubject(left, right Subject) bool {
 	return sameTokenSubject(*left.Actor, *right.Actor)
 }
 
-func cloneStringMap(values map[string]string) map[string]string {
-	if values == nil {
-		return nil
-	}
-	out := make(map[string]string, len(values))
+func clientPrincipalAttributes(values map[string]string) map[string]any {
+	out := make(map[string]any, len(values))
 	for key, value := range values {
 		out[key] = value
 	}

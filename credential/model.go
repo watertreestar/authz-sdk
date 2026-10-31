@@ -42,21 +42,21 @@ type Verifier struct {
 }
 
 type Record struct {
-	ID            string     `json:"id"`
-	Kind          Kind       `json:"kind"`
-	Subject       SubjectRef `json:"subject"`
-	PublicID      string     `json:"public_id,omitempty"`
-	Verifier      Verifier   `json:"verifier"`
-	ScopeBound    bool       `json:"scope_bound,omitempty"`
-	Scopes        []string   `json:"scopes,omitempty"`
-	AudienceBound bool       `json:"audience_bound,omitempty"`
-	Audience      []string   `json:"audience,omitempty"`
-	Status        Status     `json:"status"`
-	Version       uint64     `json:"version"`
-	CreatedAt     time.Time  `json:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
-	ExpiresAt     time.Time  `json:"expires_at,omitempty"`
-	ReplacesID    string     `json:"replaces_id,omitempty"`
+	ID                   string     `json:"id"`
+	Kind                 Kind       `json:"kind"`
+	Subject              SubjectRef `json:"subject"`
+	PublicID             string     `json:"public_id,omitempty"`
+	Verifier             Verifier   `json:"verifier"`
+	ScopeUnrestricted    bool       `json:"scope_unrestricted,omitempty"`
+	Scopes               []string   `json:"scopes,omitempty"`
+	AudienceUnrestricted bool       `json:"audience_unrestricted,omitempty"`
+	Audience             []string   `json:"audience,omitempty"`
+	Status               Status     `json:"status"`
+	Version              uint64     `json:"version"`
+	CreatedAt            time.Time  `json:"created_at"`
+	UpdatedAt            time.Time  `json:"updated_at"`
+	ExpiresAt            time.Time  `json:"expires_at,omitempty"`
+	ReplacesID           string     `json:"replaces_id,omitempty"`
 }
 
 type State struct {

@@ -19,10 +19,7 @@ func authenticationAudit(request AuthRequest, result AuthResult, at time.Time) a
 		outcome = audit.OutcomeFailure
 		reason = "authentication not applicable"
 	}
-	principal := result.Principal
-	if principal.ID == "" {
-		principal = result.SecurityContext.Principal
-	}
+	principal := result.SecurityContext.Principal
 	methods := make([]string, 0, len(result.SecurityContext.Credential.Evidence))
 	for _, evidence := range result.SecurityContext.Credential.Evidence {
 		methods = append(methods, string(evidence.Method))

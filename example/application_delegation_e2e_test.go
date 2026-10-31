@@ -1,6 +1,7 @@
 package example_test
 
 import (
+	resourcecore "authz-sdk/resource"
 	"context"
 	"errors"
 	"testing"
@@ -66,15 +67,15 @@ func TestApplicationInstallationProjectsServiceAuthorizationAndRevokesAccess(t *
 	}
 	evaluator, err := tenant.NewEvaluator(registry, tenant.WithEvaluationClock(func() time.Time { return now }))
 	mustNoError(t, err)
-	service := core.Subject{Type: core.SubjectService, ID: client.ID, TenantID: client.TenantID, Attributes: client.Attributes}
-	decision, err := evaluator.Authorize(tenantState, service, "report:read", core.Resource{Type: "report", ID: "r1", TenantID: "acme", ProjectID: "p1"})
+	service := authn.Principal{Type: authn.PrincipalService, ID: client.ID, TenantID: client.TenantID, Attributes: map[string]any{"app_id": client.Attributes["app_id"]}}
+	decision, err := evaluator.Authorize(tenantState, service, "report:read", resourcecore.Resource{Kind: "report", ID: "r1", TenantID: "acme", ProjectID: "p1"})
 	mustNoError(t, err)
-	if !decision.IsAllowed() {
+	if !decision.Allowed() {
 		t.Fatalf("installed service denied: %#v", decision)
 	}
-	wrongProject, err := evaluator.Authorize(tenantState, service, "report:read", core.Resource{Type: "report", ID: "r2", TenantID: "acme", ProjectID: "p2"})
+	wrongProject, err := evaluator.Authorize(tenantState, service, "report:read", resourcecore.Resource{Kind: "report", ID: "r2", TenantID: "acme", ProjectID: "p2"})
 	mustNoError(t, err)
-	if wrongProject.IsAllowed() {
+	if wrongProject.Allowed() {
 		t.Fatalf("project binding leaked: %#v", wrongProject)
 	}
 
@@ -126,13 +127,13 @@ func TestAppGrantDelegationRunAsAndTokenExchangeJourney(t *testing.T) {
 		t.Fatalf("active app grant=%#v", activeGrant)
 	}
 
-	actor := core.Subject{Type: core.SubjectService, ID: "gateway", TenantID: "acme"}
-	subject := core.Subject{Type: core.SubjectUser, ID: "alice", TenantID: "acme"}
+	actor := authn.Principal{Type: authn.PrincipalService, ID: "gateway", TenantID: "acme"}
+	subject := authn.Principal{Type: authn.PrincipalUser, ID: "alice", TenantID: "acme"}
 	delegationMachine := delegation.NewMachine(clock)
 	delegationState, _, err := delegationMachine.RequestGrant(delegation.State{}, delegation.Grant{
 		ID: "delegation-1", TenantID: "acme", Mode: delegation.ModeRestricted,
 		Actor: actor, Subject: subject, Scopes: []string{"order:read"}, Audiences: []string{"orders-api"},
-		Resources: delegation.ResourceSelector{ProjectIDs: []string{"p1"}}, ExpiresAt: now.Add(30 * time.Minute),
+		Resources: resourcecore.Selector{ProjectIDs: []string{"p1"}}, ExpiresAt: now.Add(30 * time.Minute),
 		Approval: delegation.Approval{Required: true}, ReasonRequired: true,
 	}, "alice")
 	mustNoError(t, err)
@@ -148,17 +149,17 @@ func TestAppGrantDelegationRunAsAndTokenExchangeJourney(t *testing.T) {
 	delegationState, _, err = delegationMachine.BeginRunAs(delegationState, delegation.RunAsSession{
 		ID: "run-as-1", ParentSessionID: parent.ID, DelegationID: "delegation-1",
 		Actor: actor, Subject: subject, Reason: "customer support request",
-	}, []string{"order:read"}, core.Resource{TenantID: "acme", ProjectID: "p1"}, "gateway", parent)
+	}, []string{"order:read"}, resourcecore.Resource{TenantID: "acme", ProjectID: "p1"}, "gateway", parent)
 	mustNoError(t, err)
 	runAsSecurity, err := delegationState.Sessions[0].SecurityContextAt(now, 2)
 	mustNoError(t, err)
 	if runAsSecurity.Principal.Actor == nil || runAsSecurity.Principal.Actor.ID != "gateway" {
 		t.Fatalf("run-as security context=%#v", runAsSecurity)
 	}
-	if _, err := delegation.Evaluate(delegationState, "delegation-1", actor, subject, "orders-api", []string{"order:write"}, core.Resource{TenantID: "acme", ProjectID: "p1"}, now); !errors.Is(err, delegation.ErrScopeExceeded) {
+	if _, err := delegation.Evaluate(delegationState, "delegation-1", actor, subject, "orders-api", []string{"order:write"}, resourcecore.Resource{TenantID: "acme", ProjectID: "p1"}, now); !errors.Is(err, delegation.ErrScopeExceeded) {
 		t.Fatalf("scope expansion accepted: %v", err)
 	}
-	if _, err := delegation.Evaluate(delegationState, "delegation-1", actor, subject, "orders-api", []string{"order:read"}, core.Resource{TenantID: "acme", ProjectID: "p2"}, now); !errors.Is(err, delegation.ErrResourceDenied) {
+	if _, err := delegation.Evaluate(delegationState, "delegation-1", actor, subject, "orders-api", []string{"order:read"}, resourcecore.Resource{TenantID: "acme", ProjectID: "p2"}, now); !errors.Is(err, delegation.ErrResourceDenied) {
 		t.Fatalf("project expansion accepted: %v", err)
 	}
 
@@ -207,16 +208,16 @@ func TestAppGrantDelegationRunAsAndTokenExchangeJourney(t *testing.T) {
 		t.Fatalf("exchanged JWT authentication=%#v", authentication)
 	}
 	pipeline, err := core.NewAuthorizationPipeline(allowAuthorizer{}, registry,
-		core.WithDelegationAccessValidator(validator), core.WithAuthorizationClock(clock))
+		core.WithDelegationAccessEvaluator(validator), core.WithAuthorizationClock(clock))
 	mustNoError(t, err)
-	allowed, err := pipeline.AuthorizeSecurity(context.Background(), authentication.SecurityContext, "order:read", core.Resource{Type: "order", ID: "o1", TenantID: "acme", ProjectID: "p1", AppID: "orders-api"})
+	allowed, err := pipeline.AuthorizeSecurity(context.Background(), authentication.SecurityContext, "order:read", resourcecore.Resource{Kind: "order", ID: "o1", TenantID: "acme", ProjectID: "p1", AppID: "orders-api"})
 	mustNoError(t, err)
-	if !allowed.IsAllowed() {
+	if !allowed.Allowed() {
 		t.Fatalf("delegated subject/actor intersection denied: %#v", allowed)
 	}
-	denied, err := pipeline.AuthorizeSecurity(context.Background(), authentication.SecurityContext, "order:read", core.Resource{Type: "order", ID: "o2", TenantID: "acme", ProjectID: "p2", AppID: "orders-api"})
+	denied, err := pipeline.AuthorizeSecurity(context.Background(), authentication.SecurityContext, "order:read", resourcecore.Resource{Kind: "order", ID: "o2", TenantID: "acme", ProjectID: "p2", AppID: "orders-api"})
 	mustNoError(t, err)
-	if denied.IsAllowed() {
+	if denied.Allowed() {
 		t.Fatalf("delegation resource boundary bypassed: %#v", denied)
 	}
 

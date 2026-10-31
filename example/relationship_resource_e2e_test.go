@@ -15,6 +15,7 @@ import (
 	"authz-sdk/middleware/httpauth"
 	"authz-sdk/relationship"
 	resourcecore "authz-sdk/resource"
+
 	"github.com/ory/ladon"
 	ladonmemory "github.com/ory/ladon/manager/memory"
 )
@@ -45,12 +46,19 @@ func TestGrantLadonExplicitDenyAndRoleInheritance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var _ core.Authorizer = authorizer
 	principal := authn.Principal{Type: authn.PrincipalUser, ID: "alice", TenantID: "tenant-1"}
 	target := resourcecore.Resource{TenantID: "tenant-1", AppID: "orders", Kind: "order", ID: "42"}
 	mustNoError(t, manager.Create(ctx, ladonauthz.NewTenantPolicy("allow", "tenant-1", ladonauthz.SubjectKey(principal), "order:read", target.URI(), ladon.AllowAccess)))
 	decision, err := authorizer.Authorize(ctx, principal, "order:read", target)
 	if err != nil || !decision.Allowed() {
 		t.Fatalf("Ladon allow decision=%#v err=%v", decision, err)
+	}
+	pipeline, err := core.NewAuthorizationPipeline(authorizer, registry)
+	mustNoError(t, err)
+	secureDecision, err := pipeline.AuthorizeSecurity(ctx, authn.SecurityContext{Principal: principal, Credential: authn.CredentialContext{Scopes: []string{"order:read"}, Audience: []string{"orders"}}}, "order:read", target)
+	if err != nil || !secureDecision.Allowed() {
+		t.Fatalf("direct canonical Ladon integration: %+v %v", secureDecision, err)
 	}
 	mustNoError(t, manager.Create(ctx, ladonauthz.NewTenantPolicy("deny", "tenant-1", ladonauthz.SubjectKey(principal), "order:read", target.URI(), ladon.DenyAccess)))
 	decision, err = authorizer.Authorize(ctx, principal, "order:read", target)
@@ -102,12 +110,12 @@ func TestRelationshipCaveatAndResourceSelectorThroughPipeline(t *testing.T) {
 
 	pipeline, err := core.NewAuthorizationPipeline(allowAuthorizer{}, nil,
 		core.WithAuthorizationClock(func() time.Time { return now }),
-		core.WithResourceSelectorResolver(func(core.Subject, string, core.Resource) ([]resourcecore.Selector, error) {
+		core.WithResourceSelectorResolver(func(authn.Principal, string, resourcecore.Resource) ([]resourcecore.Selector, error) {
 			return []resourcecore.Selector{selector}, nil
 		}),
-		core.WithRelationshipChecker(snapshot, func(subject core.Subject, _ string, target core.Resource) (relationship.CheckRequest, error) {
+		core.WithRelationshipChecker(snapshot, func(subject authn.Principal, _ string, target resourcecore.Resource) (relationship.CheckRequest, error) {
 			return relationship.CheckRequest{
-				TenantID: subject.TenantID, Subject: relationship.Subject{Type: string(subject.Type), ID: subject.ID}, Resource: relationship.Object{Type: target.Type, ID: target.ID}, Relation: "view",
+				TenantID: subject.TenantID, Subject: relationship.Subject{Type: string(subject.Type), ID: subject.ID}, Resource: relationship.Object{Type: target.Kind, ID: target.ID}, Relation: "view",
 				Context: map[string]any{"network": target.Attributes["network"]},
 			}, nil
 		}),
@@ -117,13 +125,13 @@ func TestRelationshipCaveatAndResourceSelectorThroughPipeline(t *testing.T) {
 	}
 	security := authn.SecurityContext{
 		Principal:  authn.Principal{Type: authn.PrincipalUser, ID: "alice", TenantID: "tenant-1"},
-		Credential: authn.CredentialContext{ScopeBound: true, Scopes: []string{"documents:view"}, AudienceBound: true, Audience: []string{"docs-api"}, ExpiresAt: now.Add(time.Hour)},
+		Credential: authn.CredentialContext{Evidence: []authn.AuthenticationEvidence{{Method: authn.MethodBearer, Assurance: 1, AuthenticatedAt: time.Now().Add(-time.Minute)}}, ScopeUnrestricted: false, Scopes: []string{"documents:view"}, AudienceUnrestricted: false, Audience: []string{"docs-api"}, ExpiresAt: now.Add(time.Hour)},
 	}
-	manager := staticAuthenticationManager{result: authn.AuthenticatedContext(security, authn.MethodBearer, 1)}
-	resolve := func(request *http.Request) (core.Resource, error) {
-		return core.Resource{Type: "document", ID: "doc-1", TenantID: "tenant-1", AppID: "docs-api", Namespace: "finance", Attributes: map[string]string{"region": request.Header.Get("X-Region"), "network": request.Header.Get("X-Network")}}, nil
+	manager := staticAuthenticationManager{result: authn.AuthenticatedContext(security)}
+	resolve := func(request *http.Request) (resourcecore.Resource, error) {
+		return resourcecore.Resource{Kind: "document", ID: "doc-1", TenantID: "tenant-1", AppID: "docs-api", Namespace: "finance", Attributes: map[string]any{"region": request.Header.Get("X-Region"), "network": request.Header.Get("X-Network")}}, nil
 	}
-	handler := httpauth.Authentication(manager, httpauth.RequestConfig{})(httpauth.Require(pipeline, "documents:view", resolve)(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	handler := httpauth.Authentication(manager, httpauth.RequestConfig{})(httpauth.RequireSecurity(pipeline, "documents:view", resolve, authn.StepUpRequirement{})(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		decision, ok := httpauth.DecisionFromContext(request.Context())
 		if !ok || len(decision.RelationshipProof) != 1 {
 			t.Fatalf("relationship proof missing: %#v", decision)

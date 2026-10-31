@@ -52,7 +52,7 @@ func AccessTokenIdentity(intent TokenIssueIntent, appID string, expiresAt time.T
 		return core.TokenIdentity{}, ErrInvalid
 	}
 	return core.TokenIdentity{
-		Subject: core.Subject{Type: core.SubjectUser, ID: intent.SubjectID, TenantID: intent.TenantID},
+		Subject: authn.Principal{Type: authn.PrincipalUser, ID: intent.SubjectID, TenantID: intent.TenantID},
 		Scopes:  append([]string(nil), intent.Scopes...), Audience: append([]string(nil), intent.Audiences...),
 		AppID: appID, ClientID: intent.ClientID, Nonce: intent.Nonce, ExpiresAt: expiresAt,
 		AuthenticatedAt: intent.AuthenticatedAt, AuthenticationMethods: methods, AuthenticationAssurance: intent.AuthenticationAssurance,

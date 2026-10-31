@@ -35,6 +35,10 @@ type KeyResolver interface {
 type ClientResolver interface {
 	ResolveClient(context.Context, string) (root.Client, error)
 }
+
+// ReplayValidator must atomically check and reserve (clientID, tokenID) until
+// retainUntil, including clock skew. A live reservation must reject all retries.
+// Implementations must fail closed on storage errors and be safe for concurrent use.
 type ReplayValidator interface {
 	ValidateAssertionID(context.Context, string, string, time.Time) error
 }
@@ -143,7 +147,7 @@ func (v *Verifier) VerifyClientCredential(ctx context.Context, input root.Client
 	if err != nil || verify(key, alg, signing, sig) != nil {
 		return root.Client{}, ErrInvalid
 	}
-	if err := v.config.Replay.ValidateAssertionID(ctx, input.ClientID, c.TokenID, exp); err != nil {
+	if err := v.config.Replay.ValidateAssertionID(ctx, input.ClientID, c.TokenID, exp.Add(v.config.ClockSkew)); err != nil {
 		return root.Client{}, fmt.Errorf("%w: %v", ErrReplay, err)
 	}
 	client, err := v.config.Clients.ResolveClient(ctx, input.ClientID)

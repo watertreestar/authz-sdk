@@ -1,6 +1,7 @@
 package example_test
 
 import (
+	authn "authz-sdk/authn"
 	"context"
 	"crypto"
 	"crypto/ed25519"
@@ -78,8 +79,8 @@ func TestSigningKeyLifecycleJWTAlgorithmsAndVerificationWindow(t *testing.T) {
 			mustNoError(t, err)
 			verifier, err := jose.NewVerifier(jose.VerifierConfig{Issuer: issuerName, AllowedAlgorithms: []keyring.Algorithm{test.algorithm}, Keys: store, MaxTokenTTL: time.Hour, Clock: clock})
 			mustNoError(t, err)
-			oldToken, err := issuer.IssueToken(context.Background(), core.TokenIssueRequest{Identity: core.TokenIdentity{
-				Subject: core.Subject{Type: core.SubjectUser, ID: "alice", TenantID: "acme"}, Scopes: []string{"report:read"}, Audience: []string{"reports-api"},
+			oldToken, err := issuer.IssueToken(context.Background(), core.TokenIssueRequest{Identity: core.TokenIdentity{AuthenticatedAt: time.Unix(1700000000, 0), AuthenticationMethods: []string{"password"}, AuthenticationAssurance: 1,
+				Subject: authn.Principal{Type: authn.PrincipalUser, ID: "alice", TenantID: "acme"}, Scopes: []string{"report:read"}, Audience: []string{"reports-api"},
 			}, TTL: 30 * time.Minute})
 			mustNoError(t, err)
 			if _, err := verifier.VerifyToken(context.Background(), oldToken.Value, "reports-api"); err != nil {
@@ -97,8 +98,8 @@ func TestSigningKeyLifecycleJWTAlgorithmsAndVerificationWindow(t *testing.T) {
 			if _, err := verifier.VerifyToken(context.Background(), oldToken.Value, "reports-api"); err != nil {
 				t.Fatalf("old token failed inside verification window: %v", err)
 			}
-			newToken, err := issuer.IssueToken(context.Background(), core.TokenIssueRequest{Identity: core.TokenIdentity{
-				Subject: core.Subject{Type: core.SubjectService, ID: "service-1", TenantID: "acme"}, Scopes: []string{"report:read"}, Audience: []string{"reports-api"},
+			newToken, err := issuer.IssueToken(context.Background(), core.TokenIssueRequest{Identity: core.TokenIdentity{AuthenticatedAt: time.Unix(1700000000, 0), AuthenticationMethods: []string{"password"}, AuthenticationAssurance: 1,
+				Subject: authn.Principal{Type: authn.PrincipalService, ID: "service-1", TenantID: "acme"}, Scopes: []string{"report:read"}, Audience: []string{"reports-api"},
 			}, TTL: 30 * time.Minute})
 			mustNoError(t, err)
 			if _, err := verifier.VerifyToken(context.Background(), newToken.Value, "reports-api"); err != nil {

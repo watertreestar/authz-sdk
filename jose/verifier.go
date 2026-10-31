@@ -1,6 +1,8 @@
 package jose
 
 import (
+	authn "authz-sdk/authn"
+	"authz-sdk/sdkerr"
 	"context"
 	"crypto"
 	"crypto/ed25519"
@@ -10,8 +12,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-
-	"authz-sdk/sdkerr"
 
 	root "authz-sdk"
 	"authz-sdk/keyring"
@@ -126,7 +126,7 @@ func (v *Verifier) validateClaims(identity root.TokenIdentity, expectedAudience 
 	if identity.Issuer != v.config.Issuer || identity.TokenID == "" || identity.IssuedAt.Unix() <= 0 || identity.NotBefore.Unix() <= 0 || identity.ExpiresAt.Unix() <= 0 {
 		return ErrInvalidClaims
 	}
-	if identity.Subject.Type != root.SubjectUser && identity.Subject.Type != root.SubjectService || identity.Subject.ID == "" || identity.Subject.TenantID == "" {
+	if identity.Subject.Type != authn.PrincipalUser && identity.Subject.Type != authn.PrincipalService || identity.Subject.ID == "" || identity.Subject.TenantID == "" {
 		return ErrInvalidClaims
 	}
 	if len(identity.Audience) == 0 || (expectedAudience != "" && !contains(identity.Audience, expectedAudience)) {
@@ -135,7 +135,7 @@ func (v *Verifier) validateClaims(identity root.TokenIdentity, expectedAudience 
 	if !uniqueNonEmpty(identity.Audience) || !uniqueNonEmpty(identity.Scopes) {
 		return ErrInvalidClaims
 	}
-	if identity.AuthenticationAssurance < 0 || !uniqueNonEmpty(identity.AuthenticationMethods) {
+	if identity.AuthenticationAssurance <= 0 || identity.AuthenticatedAt.IsZero() || len(identity.AuthenticationMethods) == 0 || !uniqueNonEmpty(identity.AuthenticationMethods) {
 		return ErrInvalidClaims
 	}
 	if !identity.AuthenticatedAt.IsZero() && (identity.AuthenticatedAt.After(now.Add(skew)) || identity.AuthenticatedAt.After(identity.ExpiresAt)) {
@@ -143,7 +143,7 @@ func (v *Verifier) validateClaims(identity root.TokenIdentity, expectedAudience 
 	}
 	if identity.Subject.Actor != nil {
 		actor := identity.Subject.Actor
-		if actor.Type != root.SubjectService || actor.ID == "" || actor.TenantID != identity.Subject.TenantID {
+		if actor.Type != authn.PrincipalService || actor.ID == "" || actor.TenantID != identity.Subject.TenantID {
 			return ErrInvalidClaims
 		}
 	}

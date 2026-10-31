@@ -1,7 +1,6 @@
 package appreg
 
 import (
-	"context"
 	"errors"
 	"reflect"
 	"testing"
@@ -51,51 +50,7 @@ func TestApplicationLifecycleIsPureAndProjectsToCoreModels(t *testing.T) {
 	}
 }
 
-func TestDelegationEvaluation(t *testing.T) {
-	now := time.Date(2026, 10, 10, 10, 0, 0, 0, time.UTC)
-	registry := appRegistry(t)
-	machine, _ := NewMachine(registry, WithClock(func() time.Time { return now }))
-	state, _, err := machine.Register(State{}, App{ID: "analytics", ProviderTenantID: "platform", Name: "Analytics", RequestedScopes: []string{"report:read"}, AllowedAudiences: []string{"report-api"}, Published: true}, "platform")
-	must(t, err)
-	tenantState := tenant.State{Tenants: []tenant.Tenant{{ID: "acme", Name: "ACME", Status: tenant.StatusActive}}}
-	state, _, err = machine.Install(state, tenantState, Installation{TenantID: "acme", AppID: "analytics", ServiceSubjectID: "svc-analytics", ApprovedScopes: []string{"report:read"}, Audiences: []string{"report-api"}, Status: tenant.StatusActive})
-	must(t, err)
-	state, _, err = machine.GrantDelegation(state, Delegation{ID: "d1", TenantID: "acme", AppID: "analytics", SubjectID: "alice", Audience: "report-api", Scopes: []string{"report:read"}, ExpiresAt: now.Add(time.Hour), ApprovedBy: "alice"})
-	must(t, err)
-	actor := core.Subject{Type: core.SubjectService, ID: "svc-analytics", TenantID: "acme", Attributes: map[string]string{"app_id": "analytics"}}
-	subject := core.Subject{Type: core.SubjectUser, ID: "alice", TenantID: "acme"}
-	approval, err := EvaluateDelegation(state, actor, subject, "report-api", []string{"report:read"}, now)
-	must(t, err)
-	if approval.ID != "d1" || !reflect.DeepEqual(approval.Scopes, []string{"report:read"}) {
-		t.Fatalf("approval=%#v", approval)
-	}
-	_, err = EvaluateDelegation(state, actor, subject, "other", nil, now)
-	if !errors.Is(err, core.ErrDelegationNotFound) {
-		t.Fatalf("wrong audience error=%v", err)
-	}
-	_, err = EvaluateDelegation(state, actor, subject, "report-api", []string{"report:write"}, now)
-	if !errors.Is(err, core.ErrDelegationScopeExceeded) {
-		t.Fatalf("scope error=%v", err)
-	}
-	wrongActor := actor
-	wrongActor.TenantID = "other"
-	if _, err := EvaluateDelegation(state, wrongActor, subject, "report-api", nil, now); !errors.Is(err, core.ErrDelegationNotFound) {
-		t.Fatalf("wrong actor error=%v", err)
-	}
-
-	validator, err := NewDelegationValidator(StateProviderFunc(func(context.Context, string) (State, error) { return state, nil }), func() time.Time { return now })
-	must(t, err)
-	approval, err = validator.ValidateDelegation(context.Background(), actor, subject, "report-api", []string{"report:read"})
-	must(t, err)
-	if approval.ID != "d1" {
-		t.Fatalf("validator approval=%#v", approval)
-	}
-	if _, err := NewDelegationValidator(nil, nil); err == nil {
-		t.Fatal("nil provider should fail")
-	}
-}
-
-func TestInstallationStatusUninstallAndDelegationRevoke(t *testing.T) {
+func TestInstallationStatusAndUninstall(t *testing.T) {
 	now := time.Date(2026, 10, 10, 10, 0, 0, 0, time.UTC)
 	registry := appRegistry(t)
 	machine, _ := NewMachine(registry, WithClock(func() time.Time { return now }))
@@ -113,18 +68,9 @@ func TestInstallationStatusUninstallAndDelegationRevoke(t *testing.T) {
 	}
 	state, _, err = machine.SetInstallationStatus(state, "acme", "analytics", tenant.StatusActive, "admin")
 	must(t, err)
-	state, _, err = machine.GrantDelegation(state, Delegation{ID: "d1", TenantID: "acme", AppID: "analytics", SubjectID: "u1", Audience: "report-api", Scopes: []string{"report:read"}, ExpiresAt: now.Add(time.Hour)})
+	state, events, err := machine.Uninstall(state, "acme", "analytics", "admin")
 	must(t, err)
-	state, events, err := machine.RevokeDelegation(state, "d1", "admin")
-	must(t, err)
-	if len(events) != 1 || len(state.Delegations) != 0 {
-		t.Fatalf("delegation revoke state=%#v events=%#v", state, events)
-	}
-	state, _, err = machine.GrantDelegation(state, Delegation{ID: "d2", TenantID: "acme", AppID: "analytics", SubjectID: "u1", Audience: "report-api", Scopes: []string{"report:read"}, ExpiresAt: now.Add(time.Hour)})
-	must(t, err)
-	state, events, err = machine.Uninstall(state, "acme", "analytics", "admin")
-	must(t, err)
-	if len(events) != 1 || len(state.Installations) != 0 || len(state.Delegations) != 0 {
+	if len(events) != 1 || len(state.Installations) != 0 {
 		t.Fatalf("uninstall state=%#v events=%#v", state, events)
 	}
 	if _, _, err := AccessBindings(nil, state, "acme", "analytics"); err == nil {

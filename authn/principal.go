@@ -33,14 +33,11 @@ type Principal struct {
 	TenantID   string
 	Actor      *Principal
 	Attributes map[string]any
-	Methods    []AuthMethod
-	Assurance  int
 }
 
 func (p Principal) Clone() Principal {
 	out := p
 	out.Attributes = maps.Clone(p.Attributes)
-	out.Methods = append([]AuthMethod(nil), p.Methods...)
 	if p.Actor != nil {
 		actor := p.Actor.Clone()
 		out.Actor = &actor

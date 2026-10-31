@@ -3,6 +3,7 @@
 package jose
 
 import (
+	authn "authz-sdk/authn"
 	"context"
 	"time"
 
@@ -23,7 +24,7 @@ var (
 
 type Claims struct {
 	Issuer                  string
-	Subject                 root.Subject
+	Subject                 authn.Principal
 	Audience                []string
 	Scopes                  []string
 	TokenID                 string
@@ -66,34 +67,34 @@ type header struct {
 }
 
 type actorClaim struct {
-	SubjectType string            `json:"principal_type"`
-	SubjectID   string            `json:"sub"`
-	TenantID    string            `json:"tid"`
-	Attributes  map[string]string `json:"attributes,omitempty"`
+	SubjectType string         `json:"principal_type"`
+	SubjectID   string         `json:"sub"`
+	TenantID    string         `json:"tid"`
+	Attributes  map[string]any `json:"attributes,omitempty"`
 }
 
 type wireClaims struct {
-	Issuer                  string            `json:"iss"`
-	SubjectID               string            `json:"sub"`
-	Audience                audienceClaim     `json:"aud"`
-	ExpiresAt               int64             `json:"exp"`
-	NotBefore               int64             `json:"nbf"`
-	IssuedAt                int64             `json:"iat"`
-	TokenID                 string            `json:"jti"`
-	TenantID                string            `json:"tid"`
-	AppID                   string            `json:"app_id,omitempty"`
-	ClientID                string            `json:"client_id,omitempty"`
-	Nonce                   string            `json:"nonce,omitempty"`
-	DelegationID            string            `json:"delegation_id,omitempty"`
-	AppGrantID              string            `json:"app_grant_id,omitempty"`
-	SubjectType             string            `json:"principal_type"`
-	Scopes                  []string          `json:"scopes,omitempty"`
-	Attributes              map[string]string `json:"attributes,omitempty"`
-	Actor                   *actorClaim       `json:"actor,omitempty"`
-	AuthenticatedAt         int64             `json:"auth_time,omitempty"`
-	AuthenticationMethods   []string          `json:"amr,omitempty"`
-	AuthenticationAssurance int               `json:"assurance,omitempty"`
-	AuthenticationVersion   uint64            `json:"auth_version,omitempty"`
+	Issuer                  string         `json:"iss"`
+	SubjectID               string         `json:"sub"`
+	Audience                audienceClaim  `json:"aud"`
+	ExpiresAt               int64          `json:"exp"`
+	NotBefore               int64          `json:"nbf"`
+	IssuedAt                int64          `json:"iat"`
+	TokenID                 string         `json:"jti"`
+	TenantID                string         `json:"tid"`
+	AppID                   string         `json:"app_id,omitempty"`
+	ClientID                string         `json:"client_id,omitempty"`
+	Nonce                   string         `json:"nonce,omitempty"`
+	DelegationID            string         `json:"delegation_id,omitempty"`
+	AppGrantID              string         `json:"app_grant_id,omitempty"`
+	SubjectType             string         `json:"principal_type"`
+	Scopes                  []string       `json:"scopes,omitempty"`
+	Attributes              map[string]any `json:"attributes,omitempty"`
+	Actor                   *actorClaim    `json:"actor,omitempty"`
+	AuthenticatedAt         int64          `json:"auth_time,omitempty"`
+	AuthenticationMethods   []string       `json:"amr,omitempty"`
+	AuthenticationAssurance int            `json:"assurance,omitempty"`
+	AuthenticationVersion   uint64         `json:"auth_version,omitempty"`
 }
 
 func claimsFromIdentity(identity root.TokenIdentity) Claims {
@@ -119,15 +120,15 @@ func claimsFromIdentity(identity root.TokenIdentity) Claims {
 }
 
 func identityFromWire(wire wireClaims) root.TokenIdentity {
-	subject := root.Subject{
-		Type:       root.SubjectType(wire.SubjectType),
+	subject := authn.Principal{
+		Type:       authn.PrincipalType(wire.SubjectType),
 		ID:         wire.SubjectID,
 		TenantID:   wire.TenantID,
 		Attributes: cloneMap(wire.Attributes),
 	}
 	if wire.Actor != nil {
-		subject.Actor = &root.Subject{
-			Type:       root.SubjectType(wire.Actor.SubjectType),
+		subject.Actor = &authn.Principal{
+			Type:       authn.PrincipalType(wire.Actor.SubjectType),
 			ID:         wire.Actor.SubjectID,
 			TenantID:   wire.Actor.TenantID,
 			Attributes: cloneMap(wire.Actor.Attributes),
@@ -162,11 +163,11 @@ func allowed(algorithm keyring.Algorithm, algorithms map[keyring.Algorithm]struc
 	return ok
 }
 
-func cloneMap(values map[string]string) map[string]string {
+func cloneMap(values map[string]any) map[string]any {
 	if values == nil {
 		return nil
 	}
-	out := make(map[string]string, len(values))
+	out := make(map[string]any, len(values))
 	for key, value := range values {
 		out[key] = value
 	}

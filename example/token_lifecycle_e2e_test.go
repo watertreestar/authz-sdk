@@ -1,6 +1,7 @@
 package example_test
 
 import (
+	resourcecore "authz-sdk/resource"
 	"context"
 	"errors"
 	"net/http"
@@ -122,9 +123,9 @@ func TestAppGrantJWTRevocationAtProtectedHandler(t *testing.T) {
 	manager, _ := authn.NewManagerWithOptions(authn.ModeFirst, []authn.Authenticator{bearer}, authn.WithManagerClock(clock))
 	pipeline, _ := core.NewAuthorizationPipeline(allowAuthorizer{}, nil, core.WithAuthorizationClock(clock))
 	handler := httpauth.Authentication(manager, httpauth.RequestConfig{ExpectedAudience: "reports-api", TenantID: "provider"})(
-		httpauth.Require(pipeline, "reports:read", func(*http.Request) (core.Resource, error) {
-			return core.Resource{Type: "report", ID: "report-1", TenantID: "provider", AppID: "reports-api"}, nil
-		})(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusNoContent) })))
+		httpauth.RequireSecurity(pipeline, "reports:read", func(*http.Request) (resourcecore.Resource, error) {
+			return resourcecore.Resource{Kind: "report", ID: "report-1", TenantID: "provider", AppID: "reports-api"}, nil
+		}, authn.StepUpRequirement{})(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusNoContent) })))
 
 	call := func() int {
 		request := httptest.NewRequest(http.MethodGet, "/reports/report-1", nil)

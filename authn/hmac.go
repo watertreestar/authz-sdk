@@ -121,8 +121,8 @@ func (a *HMACAuthenticator) Authenticate(ctx context.Context, request AuthReques
 	}
 	return AuthenticatedContext(SecurityContext{
 		Principal: identity.Principal.Clone(),
-		Credential: CredentialContext{Kind: CredentialHMAC, AppID: request.AppID, CredentialID: identity.CredentialID,
+		Credential: CredentialContext{ScopeUnrestricted: true, AudienceUnrestricted: true, Kind: CredentialHMAC, AppID: request.AppID, CredentialID: identity.CredentialID,
 			Evidence: []AuthenticationEvidence{{Method: MethodHMAC, Provider: identity.Provider, VerificationID: envelope.Nonce, Assurance: identity.Assurance, AuthenticatedAt: signedAt.UTC()}},
 		},
-	}, MethodHMAC, identity.Assurance)
+	})
 }

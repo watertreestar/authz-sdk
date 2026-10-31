@@ -64,14 +64,6 @@ func (m *Machine) Begin(state State, e Enrollment, actor string) (State, []audit
 	next.Enrollments = append(next.Enrollments, e)
 	return next, []audit.Event{m.event("mfa.enrollment_started", e, actor, next.Version)}, nil
 }
-func (m *Machine) Activate(state State, id, actor string) (State, []audit.Event, error) {
-	i := index(state, id)
-	if i < 0 {
-		return state, nil, ErrNotFound
-	}
-	return state, []audit.Event{m.denied("mfa.enrollment_activate", state.Enrollments[i], actor, ErrProofRequired)}, ErrProofRequired
-}
-
 func (m *Machine) ActivateTOTP(ctx context.Context, state State, id, code string, secrets SecretProvider, actor string) (State, []audit.Event, error) {
 	i := index(state, id)
 	if i < 0 {

@@ -157,52 +157,8 @@ func (m *Machine) Uninstall(state State, tenantID, appID, actorID string) (State
 	}
 	next := state.Clone()
 	next.Installations = append(next.Installations[:index], next.Installations[index+1:]...)
-	next.Delegations = filterDelegations(next.Delegations, func(value Delegation) bool { return value.TenantID != tenantID || value.AppID != appID })
 	next.Version++
 	return next, []Event{m.event("app.uninstalled", tenantID, appID, actorID, nil)}, nil
-}
-
-func (m *Machine) GrantDelegation(state State, delegation Delegation) (State, []Event, error) {
-	delegation.ID = strings.TrimSpace(delegation.ID)
-	delegation.TenantID = strings.TrimSpace(delegation.TenantID)
-	delegation.AppID = strings.TrimSpace(delegation.AppID)
-	delegation.SubjectID = strings.TrimSpace(delegation.SubjectID)
-	delegation.Audience = strings.TrimSpace(delegation.Audience)
-	delegation.Scopes = unique(delegation.Scopes)
-	if delegation.ID == "" || delegation.TenantID == "" || delegation.AppID == "" || delegation.SubjectID == "" || delegation.Audience == "" || delegation.ExpiresAt.IsZero() {
-		return state, nil, fmt.Errorf("%w: complete delegation identity, audience and expiry are required", ErrInvalid)
-	}
-	installationIndex := state.installationIndex(delegation.TenantID, delegation.AppID)
-	if installationIndex < 0 || state.Installations[installationIndex].Status != tenant.StatusActive {
-		return state, nil, ErrNotInstalled
-	}
-	installation := state.Installations[installationIndex]
-	if !contains(installation.Audiences, delegation.Audience) || !subset(delegation.Scopes, installation.ApprovedScopes) {
-		return state, nil, ErrScopeDenied
-	}
-	if !m.now().Before(delegation.ExpiresAt) {
-		return state, nil, fmt.Errorf("%w: delegation is already expired", ErrInvalid)
-	}
-	if state.delegationIndex(delegation.ID) >= 0 {
-		return state, nil, fmt.Errorf("%w: delegation %s", ErrConflict, delegation.ID)
-	}
-	next := state.Clone()
-	next.Version++
-	next.Delegations = append(next.Delegations, delegation)
-	sort.Slice(next.Delegations, func(i, j int) bool { return next.Delegations[i].ID < next.Delegations[j].ID })
-	return next, []Event{m.event("app.delegation_granted", delegation.TenantID, delegation.ID, delegation.ApprovedBy, map[string][]string{"app": {delegation.AppID}, "scopes": delegation.Scopes})}, nil
-}
-
-func (m *Machine) RevokeDelegation(state State, delegationID, actorID string) (State, []Event, error) {
-	index := state.delegationIndex(delegationID)
-	if index < 0 {
-		return state, nil, nil
-	}
-	delegation := state.Delegations[index]
-	next := state.Clone()
-	next.Delegations = append(next.Delegations[:index], next.Delegations[index+1:]...)
-	next.Version++
-	return next, []Event{m.event("app.delegation_revoked", delegation.TenantID, delegationID, actorID, nil)}, nil
 }
 
 func (m *Machine) RequestAppGrant(state State, value AppGrant) (State, []Event, error) {
@@ -320,15 +276,6 @@ func (s State) installationIndex(tenantID, appID string) int {
 	return -1
 }
 
-func (s State) delegationIndex(id string) int {
-	for i := range s.Delegations {
-		if s.Delegations[i].ID == id {
-			return i
-		}
-	}
-	return -1
-}
-
 func (s State) appGrantIndex(id string) int {
 	for i := range s.AppGrants {
 		if s.AppGrants[i].ID == strings.TrimSpace(id) {
@@ -401,14 +348,4 @@ func sortInstallations(values []Installation) {
 		}
 		return values[i].TenantID < values[j].TenantID
 	})
-}
-
-func filterDelegations(values []Delegation, keep func(Delegation) bool) []Delegation {
-	out := make([]Delegation, 0, len(values))
-	for _, value := range values {
-		if keep(value) {
-			out = append(out, value)
-		}
-	}
-	return out
 }

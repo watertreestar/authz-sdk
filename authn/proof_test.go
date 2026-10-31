@@ -39,7 +39,7 @@ func TestProofAuthenticatorsProduceTrustedEvidence(t *testing.T) {
 				t.Fatal(err)
 			}
 			result := authenticator.Authenticate(context.Background(), AuthRequest{TenantID: "tenant-1", AppID: "app-1", Credentials: []Credential{{Kind: test.kind, Value: "secret-proof"}}})
-			if result.Status != AuthAuthenticated || result.Method != test.method || result.SecurityContext.Credential.CredentialID != "credential-1" || len(result.SecurityContext.Credential.Evidence) != 1 {
+			if result.Status != AuthAuthenticated || result.SecurityContext.Credential.Evidence[0].Method != test.method || result.SecurityContext.Credential.CredentialID != "credential-1" || len(result.SecurityContext.Credential.Evidence) != 1 {
 				t.Fatalf("result=%#v", result)
 			}
 			evidence := result.SecurityContext.Credential.Evidence[0]

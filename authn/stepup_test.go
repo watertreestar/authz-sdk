@@ -103,17 +103,13 @@ func TestEvaluateStepUpRejectsInvalidRequirement(t *testing.T) {
 	}
 }
 
-func TestStepUpChallengeErrorCompatibility(t *testing.T) {
+func TestStepUpChallengeError(t *testing.T) {
 	var nilChallenge *StepUpChallenge
 	if nilChallenge.Error() != ErrStepUpRequired.Error() {
 		t.Fatalf("nil challenge error = %q", nilChallenge.Error())
 	}
 	challenge := &StepUpChallenge{Requirement: StepUpRequirement{MinimumAssurance: 2}, CurrentAssurance: 1}
-	if challenge.Error() == "" || !errors.Is(challenge, ErrStepUpRequired) || !errors.Is(challenge, ErrInsufficientAssurance) {
-		t.Fatalf("challenge compatibility failed: %v", challenge)
-	}
-	challenge.CurrentAssurance = 2
-	if errors.Is(challenge, ErrInsufficientAssurance) {
-		t.Fatal("sufficient assurance matched ErrInsufficientAssurance")
+	if challenge.Error() == "" || !errors.Is(challenge, ErrStepUpRequired) {
+		t.Fatalf("challenge error failed: %v", challenge)
 	}
 }

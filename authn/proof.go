@@ -120,11 +120,11 @@ func (a *ProofAuthenticator) Authenticate(ctx context.Context, request AuthReque
 	}
 	return AuthenticatedContext(SecurityContext{
 		Principal: proof.Principal.Clone(),
-		Credential: CredentialContext{
+		Credential: CredentialContext{ScopeUnrestricted: true, AudienceUnrestricted: true,
 			Kind: a.credentialKind, AppID: request.AppID, CredentialID: proof.CredentialID, Issuer: proof.Issuer,
 			Evidence: []AuthenticationEvidence{{Method: a.method, Provider: proof.Provider, VerificationID: proof.VerificationID, Assurance: proof.Assurance, AuthenticatedAt: proof.AuthenticatedAt.UTC()}},
 		},
-	}, a.method, proof.Assurance)
+	})
 }
 
 func validVerifiedProof(proof VerifiedProof, method AuthMethod, request AuthRequest, now time.Time) bool {

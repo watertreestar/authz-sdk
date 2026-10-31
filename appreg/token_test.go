@@ -1,6 +1,7 @@
 package appreg
 
 import (
+	authn "authz-sdk/authn"
 	"context"
 	"errors"
 	"testing"
@@ -128,8 +129,8 @@ func TestAppGrantTokenServiceFailsClosed(t *testing.T) {
 func TestValidateAppGrantTokenRejectsRevocationAndClaimExpansion(t *testing.T) {
 	now := time.Date(2026, 10, 29, 15, 0, 0, 0, time.UTC)
 	state := activeGrantState(now.Add(time.Hour))
-	identity := core.TokenIdentity{
-		Subject:  core.Subject{Type: core.SubjectService, ID: "client-1", TenantID: "provider", Attributes: map[string]string{"app_grant_id": "grant-1", "provider_app_id": "provider-app", "consumer_tenant_id": "consumer", "consumer_app_id": "consumer-app"}},
+	identity := core.TokenIdentity{AuthenticatedAt: time.Unix(1700000000, 0), AuthenticationMethods: []string{"password"}, AuthenticationAssurance: 1,
+		Subject:  authn.Principal{Type: authn.PrincipalService, ID: "client-1", TenantID: "provider", Attributes: map[string]any{"app_grant_id": "grant-1", "provider_app_id": "provider-app", "consumer_tenant_id": "consumer", "consumer_app_id": "consumer-app"}},
 		ClientID: "client-1", AppID: "consumer-app", AppGrantID: "grant-1", Scopes: []string{"report:read"}, Audience: []string{"report-api"}, ExpiresAt: now.Add(30 * time.Minute),
 	}
 	expanded := identity
@@ -157,7 +158,7 @@ func TestAppGrantTokenStatusValidatorLoadsCurrentState(t *testing.T) {
 		t.Fatal(err)
 	}
 	claims := jose.Claims{
-		Subject: core.Subject{Type: core.SubjectService, ID: "client-1", TenantID: "provider", Attributes: map[string]string{
+		Subject: authn.Principal{Type: authn.PrincipalService, ID: "client-1", TenantID: "provider", Attributes: map[string]any{
 			"app_grant_id": "grant-1", "provider_app_id": "provider-app", "consumer_tenant_id": "consumer", "consumer_app_id": "consumer-app",
 		}},
 		ClientID: "client-1", AppID: "consumer-app", AppGrantID: "grant-1", Scopes: []string{"report:read"}, Audience: []string{"report-api"}, ExpiresAt: now.Add(30 * time.Minute),

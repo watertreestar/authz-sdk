@@ -26,7 +26,7 @@ func TestSessionAuthenticatorRejectsNilStore(t *testing.T) {
 
 func TestSessionAuthenticator(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
-	principal := Principal{Type: PrincipalUser, ID: "u1", TenantID: "t1", Attributes: map[string]any{"role": "admin"}, Assurance: 2}
+	principal := Principal{Type: PrincipalUser, ID: "u1", TenantID: "t1", Attributes: map[string]any{"role": "admin"}}
 	tests := []struct {
 		name        string
 		credentials []Credential
@@ -39,9 +39,9 @@ func TestSessionAuthenticator(t *testing.T) {
 		{name: "empty", credentials: []Credential{{Kind: CredentialSession}}, wantStatus: AuthRejected, wantErr: ErrInvalidCredentials},
 		{name: "unknown", credentials: []Credential{{Kind: CredentialSession, Value: "s1"}}, store: fakeSessionStore{err: ErrSessionNotFound}, wantStatus: AuthRejected, wantErr: ErrInvalidCredentials},
 		{name: "store error", credentials: []Credential{{Kind: CredentialSession, Value: "s1"}}, store: fakeSessionStore{err: errors.New("down")}, wantStatus: AuthRejected, wantErr: ErrAuthenticationUnavailable},
-		{name: "revoked", credentials: []Credential{{Kind: CredentialSession, Value: "s1"}}, store: fakeSessionStore{session: Session{ID: "s1", Principal: principal, ExpiresAt: now.Add(time.Hour), Revoked: true}}, wantStatus: AuthRejected, wantErr: ErrInvalidCredentials},
-		{name: "expired", credentials: []Credential{{Kind: CredentialSession, Value: "s1"}}, store: fakeSessionStore{session: Session{ID: "s1", Principal: principal, ExpiresAt: now}}, wantStatus: AuthRejected, wantErr: ErrExpiredCredentials},
-		{name: "success", credentials: []Credential{{Kind: CredentialSession, Value: "s1"}}, store: fakeSessionStore{session: Session{ID: "s1", Principal: principal, ExpiresAt: now.Add(time.Hour)}}, wantStatus: AuthAuthenticated},
+		{name: "revoked", credentials: []Credential{{Kind: CredentialSession, Value: "s1"}}, store: fakeSessionStore{session: Session{ID: "s1", Principal: principal, Evidence: []AuthenticationEvidence{{Method: MethodSession, Assurance: 2, AuthenticatedAt: now}}, ExpiresAt: now.Add(time.Hour), Revoked: true}}, wantStatus: AuthRejected, wantErr: ErrInvalidCredentials},
+		{name: "expired", credentials: []Credential{{Kind: CredentialSession, Value: "s1"}}, store: fakeSessionStore{session: Session{ID: "s1", Principal: principal, Evidence: []AuthenticationEvidence{{Method: MethodSession, Assurance: 2, AuthenticatedAt: now}}, ExpiresAt: now}}, wantStatus: AuthRejected, wantErr: ErrExpiredCredentials},
+		{name: "success", credentials: []Credential{{Kind: CredentialSession, Value: "s1"}}, store: fakeSessionStore{session: Session{ID: "s1", Principal: principal, Evidence: []AuthenticationEvidence{{Method: MethodSession, Assurance: 2, AuthenticatedAt: now}}, ExpiresAt: now.Add(time.Hour)}}, wantStatus: AuthAuthenticated},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -57,10 +57,10 @@ func TestSessionAuthenticator(t *testing.T) {
 				t.Fatalf("error = %v, want %v", result.Err, tt.wantErr)
 			}
 			if tt.wantStatus == AuthAuthenticated {
-				if result.Method != MethodSession || result.Principal.ID != "u1" || result.Assurance != 2 {
+				if result.SecurityContext.Credential.Evidence[0].Method != MethodSession || result.SecurityContext.Principal.ID != "u1" || result.SecurityContext.EffectiveAssurance() != 2 {
 					t.Fatalf("result = %#v", result)
 				}
-				result.Principal.Attributes["role"] = "changed"
+				result.SecurityContext.Principal.Attributes["role"] = "changed"
 				if principal.Attributes["role"] != "admin" {
 					t.Fatal("principal attributes were not cloned")
 				}
@@ -71,11 +71,9 @@ func TestSessionAuthenticator(t *testing.T) {
 
 type lifecycleSessionStore struct {
 	fakeSessionStore
-	policy       lifetime.ResolvedPolicy
-	version      int64
-	active       int
-	touched      bool
-	revokedCount int
+	policy  lifetime.ResolvedPolicy
+	version int64
+	active  int
 }
 
 func (s *lifecycleSessionStore) ResolveSessionPolicy(context.Context, Session) (lifetime.ResolvedPolicy, error) {
@@ -84,16 +82,8 @@ func (s *lifecycleSessionStore) ResolveSessionPolicy(context.Context, Session) (
 func (s *lifecycleSessionStore) CurrentAuthVersion(context.Context, Principal) (int64, error) {
 	return s.version, nil
 }
-func (s *lifecycleSessionStore) TouchSession(context.Context, string, time.Time) error {
-	s.touched = true
-	return nil
-}
 func (s *lifecycleSessionStore) CountActiveSessions(context.Context, Principal, string, string) (int, error) {
 	return s.active, nil
-}
-func (s *lifecycleSessionStore) RevokeOldestSessions(_ context.Context, _ Principal, _, _, _ string, count int) error {
-	s.revokedCount = count
-	return nil
 }
 
 func TestSessionAuthenticatorLifecycle(t *testing.T) {
@@ -140,9 +130,6 @@ func TestSessionAuthenticatorLifecycle(t *testing.T) {
 			}
 			if tt.wantErr == nil && result.Status != AuthAuthenticated {
 				t.Fatalf("result = %#v", result)
-			}
-			if store.touched || store.revokedCount != 0 {
-				t.Fatalf("session authentication executed writes: touched=%v revoked=%d", store.touched, store.revokedCount)
 			}
 			if tt.wantEffect != "" {
 				if len(result.SecurityContext.SessionEffects) != 1 || result.SecurityContext.SessionEffects[0].Type != tt.wantEffect || result.SecurityContext.SessionEffects[0].Count != tt.wantCount {

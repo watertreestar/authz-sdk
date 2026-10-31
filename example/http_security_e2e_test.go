@@ -1,6 +1,7 @@
 package example_test
 
 import (
+	resourcecore "authz-sdk/resource"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -21,9 +22,11 @@ import (
 
 	core "authz-sdk"
 	"authz-sdk/authn"
+
 	gingateway "authz-sdk/middleware/gin"
 	"authz-sdk/middleware/httpauth"
 	"authz-sdk/sdkerr"
+
 	ginframework "github.com/gin-gonic/gin"
 )
 
@@ -75,9 +78,9 @@ func TestVerifiedMTLSCertificateThroughProtectedHandler(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := httpauth.Authentication(manager, httpauth.RequestConfig{TenantID: "tenant-1", ExtractVerifiedClientCertificate: true})(
-		httpauth.Require(pipeline, "orders:read", func(*http.Request) (core.Resource, error) {
-			return core.Resource{Type: "order", ID: "order-1", TenantID: "tenant-1", AppID: "orders-api"}, nil
-		})(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		httpauth.RequireSecurity(pipeline, "orders:read", func(*http.Request) (resourcecore.Resource, error) {
+			return resourcecore.Resource{Kind: "order", ID: "order-1", TenantID: "tenant-1", AppID: "orders-api"}, nil
+		}, authn.StepUpRequirement{})(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			security, ok := httpauth.SecurityContextFromContext(request.Context())
 			if !ok || security.Principal.ID != "service-1" || security.Credential.Kind != authn.CredentialMTLS || security.Credential.CredentialID != "certificate-1" {
 				t.Fatalf("mTLS security context=%#v present=%v", security, ok)
@@ -159,9 +162,9 @@ func TestHMACRequestBindingThroughProtectedHandler(t *testing.T) {
 	pipeline, _ := core.NewAuthorizationPipeline(allowAuthorizer{}, nil, core.WithAuthorizationClock(func() time.Time { return now }))
 	var receivedBody []byte
 	handler := httpauth.Authentication(manager, httpauth.RequestConfig{TenantID: "tenant-1", HMAC: &httpauth.HMACRequestConfig{}})(
-		httpauth.Require(pipeline, "orders:write", func(*http.Request) (core.Resource, error) {
-			return core.Resource{Type: "order", ID: "order-1", TenantID: "tenant-1", AppID: "orders-api"}, nil
-		})(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		httpauth.RequireSecurity(pipeline, "orders:write", func(*http.Request) (resourcecore.Resource, error) {
+			return resourcecore.Resource{Kind: "order", ID: "order-1", TenantID: "tenant-1", AppID: "orders-api"}, nil
+		}, authn.StepUpRequirement{})(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			receivedBody, _ = io.ReadAll(request.Body)
 			writer.WriteHeader(http.StatusNoContent)
 		})))

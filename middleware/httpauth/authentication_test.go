@@ -21,12 +21,12 @@ func (m *fakeAuthenticationManager) Authenticate(_ context.Context, request auth
 }
 
 func TestAuthenticationSuccess(t *testing.T) {
-	manager := &fakeAuthenticationManager{result: authn.Authenticated(authn.Principal{Type: authn.PrincipalUser, ID: "u1"}, authn.MethodBearer, 1)}
+	manager := &fakeAuthenticationManager{result: authenticatedProof(authn.Principal{Type: authn.PrincipalUser, ID: "u1"}, authn.MethodBearer, 1)}
 	called := 0
 	handler := Authentication(manager, RequestConfig{ExpectedAudience: "orders"})(http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
 		called++
-		principal, ok := PrincipalFromContext(request.Context())
-		if !ok || principal.ID != "u1" {
+		principal, ok := SecurityContextFromContext(request.Context())
+		if !ok || principal.Principal.ID != "u1" {
 			t.Fatalf("principal = %#v, ok = %v", principal, ok)
 		}
 	}))

@@ -24,9 +24,9 @@ func (v *fakeTokenVerifier) VerifyToken(_ context.Context, rawToken, expectedAud
 
 func TestTokenAuthnAdapter(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
-	actor := Subject{Type: SubjectService, ID: "gateway", TenantID: "t1"}
-	verifier := &fakeTokenVerifier{identity: TokenIdentity{
-		Subject: Subject{Type: SubjectUser, ID: "u1", TenantID: "t1", Actor: &actor},
+	actor := authn.Principal{Type: authn.PrincipalService, ID: "gateway", TenantID: "t1"}
+	verifier := &fakeTokenVerifier{identity: TokenIdentity{AuthenticatedAt: time.Unix(1700000000, 0), AuthenticationMethods: []string{"password"}, AuthenticationAssurance: 1,
+		Subject: authn.Principal{Type: authn.PrincipalUser, ID: "u1", TenantID: "t1", Actor: &actor},
 		Scopes:  []string{"order:read"}, Audience: []string{"orders"}, Issuer: "issuer", TokenID: "jti", ExpiresAt: now.Add(time.Minute),
 	}}
 	adapter, err := NewTokenAuthnAdapter(verifier, WithTokenAuthnClock(func() time.Time { return now }))
@@ -50,8 +50,8 @@ func TestTokenAuthnAdapter(t *testing.T) {
 
 func TestTokenAuthnAdapterMapsServiceIdentity(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
-	verifier := &fakeTokenVerifier{identity: TokenIdentity{
-		Subject:  Subject{Type: SubjectService, ID: "worker", TenantID: "t1"},
+	verifier := &fakeTokenVerifier{identity: TokenIdentity{AuthenticatedAt: time.Unix(1700000000, 0), AuthenticationMethods: []string{"password"}, AuthenticationAssurance: 1,
+		Subject:  authn.Principal{Type: authn.PrincipalService, ID: "worker", TenantID: "t1"},
 		Audience: []string{"orders"}, ExpiresAt: now.Add(time.Minute),
 	}}
 	adapter, err := NewTokenAuthnAdapter(verifier, WithTokenAuthnClock(func() time.Time { return now }))
@@ -73,8 +73,8 @@ func TestTokenAuthnAdapterRejectsExpiredAndVerifierErrors(t *testing.T) {
 		name     string
 		verifier *fakeTokenVerifier
 	}{
-		{name: "expired", verifier: &fakeTokenVerifier{identity: TokenIdentity{Subject: Subject{Type: SubjectService, ID: "svc"}, Audience: []string{"orders"}, ExpiresAt: now}}},
-		{name: "audience", verifier: &fakeTokenVerifier{identity: TokenIdentity{Subject: Subject{Type: SubjectService, ID: "svc"}, Audience: []string{"other"}, ExpiresAt: now.Add(time.Minute)}}},
+		{name: "expired", verifier: &fakeTokenVerifier{identity: TokenIdentity{AuthenticatedAt: time.Unix(1700000000, 0), AuthenticationMethods: []string{"password"}, AuthenticationAssurance: 1, Subject: authn.Principal{Type: authn.PrincipalService, ID: "svc"}, Audience: []string{"orders"}, ExpiresAt: now}}},
+		{name: "audience", verifier: &fakeTokenVerifier{identity: TokenIdentity{AuthenticatedAt: time.Unix(1700000000, 0), AuthenticationMethods: []string{"password"}, AuthenticationAssurance: 1, Subject: authn.Principal{Type: authn.PrincipalService, ID: "svc"}, Audience: []string{"other"}, ExpiresAt: now.Add(time.Minute)}}},
 		{name: "verifier", verifier: &fakeTokenVerifier{err: errors.New("down")}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

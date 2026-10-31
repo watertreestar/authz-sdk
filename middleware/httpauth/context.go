@@ -1,38 +1,36 @@
 package httpauth
 
 import (
-	"context"
-
-	authz "authz-sdk"
 	"authz-sdk/audit"
 	"authz-sdk/authn"
+	authorization "authz-sdk/authz"
+	resourcecore "authz-sdk/resource"
+	"context"
 )
 
 type contextKey uint8
 
 const (
-	principalContextKey contextKey = iota
-	securityContextKey
+	securityContextKey contextKey = iota
 	decisionContextKey
 	auditEventsContextKey
 	authorizedResourceContextKey
 )
 
 // WithSecurityContext returns a context containing an isolated authentication
-// result and also keeps PrincipalFromContext compatible.
+// result.
 func WithSecurityContext(ctx context.Context, security authn.SecurityContext) context.Context {
 	security = security.Clone()
-	ctx = context.WithValue(ctx, securityContextKey, security)
-	return context.WithValue(ctx, principalContextKey, security.Principal.Clone())
+	return context.WithValue(ctx, securityContextKey, security)
 }
 
 // WithAuthorizedResource stores the resource after constraint application.
-func WithAuthorizedResource(ctx context.Context, resource authz.Resource) context.Context {
+func WithAuthorizedResource(ctx context.Context, resource resourcecore.Resource) context.Context {
 	return context.WithValue(ctx, authorizedResourceContextKey, resource)
 }
 
-func AuthorizedResourceFromContext(ctx context.Context) (authz.Resource, bool) {
-	resource, ok := ctx.Value(authorizedResourceContextKey).(authz.Resource)
+func AuthorizedResourceFromContext(ctx context.Context) (resourcecore.Resource, bool) {
+	resource, ok := ctx.Value(authorizedResourceContextKey).(resourcecore.Resource)
 	return resource, ok
 }
 
@@ -46,37 +44,23 @@ func SecurityContextFromContext(ctx context.Context) (authn.SecurityContext, boo
 	return security.Clone(), true
 }
 
-// WithPrincipal returns a context containing an isolated copy of principal.
-func WithPrincipal(ctx context.Context, principal authn.Principal) context.Context {
-	return WithSecurityContext(ctx, authn.SecurityContext{Principal: principal.Clone()})
-}
-
-// PrincipalFromContext returns an isolated copy of the authenticated principal.
-func PrincipalFromContext(ctx context.Context) (authn.Principal, bool) {
-	principal, ok := ctx.Value(principalContextKey).(authn.Principal)
-	if !ok {
-		return authn.Principal{}, false
-	}
-	return principal.Clone(), true
-}
-
 // WithDecision returns a context containing an isolated copy of decision.
-func WithDecision(ctx context.Context, decision authz.Decision) context.Context {
+func WithDecision(ctx context.Context, decision authorization.Decision) context.Context {
 	return context.WithValue(ctx, decisionContextKey, cloneDecision(decision))
 }
 
 // DecisionFromContext returns an isolated copy of the authorization decision.
-func DecisionFromContext(ctx context.Context) (authz.Decision, bool) {
-	decision, ok := ctx.Value(decisionContextKey).(authz.Decision)
+func DecisionFromContext(ctx context.Context) (authorization.Decision, bool) {
+	decision, ok := ctx.Value(decisionContextKey).(authorization.Decision)
 	if !ok {
-		return authz.Decision{}, false
+		return authorization.Decision{}, false
 	}
 	return cloneDecision(decision), true
 }
 
-func cloneDecision(decision authz.Decision) authz.Decision {
+func cloneDecision(decision authorization.Decision) authorization.Decision {
 	decision.AuditEvents = audit.Clone(decision.AuditEvents)
-	decision.Constraints = append([]authz.Constraint(nil), decision.Constraints...)
+	decision.Constraints = append([]authorization.Constraint(nil), decision.Constraints...)
 	for i := range decision.Constraints {
 		attributes := make(map[string]any, len(decision.Constraints[i].Attributes))
 		for key, value := range decision.Constraints[i].Attributes {

@@ -31,9 +31,8 @@ type CredentialEffect struct {
 // CredentialContext contains the authorization boundaries carried by the
 // credential that authenticated a Principal.
 //
-// ScopeBound and AudienceBound distinguish an unrestricted credential from a
-// credential that is restricted to an empty set. An empty bounded set denies
-// every permission or audience.
+// ScopeUnrestricted and AudienceUnrestricted explicitly opt out of a boundary.
+// The zero value is restricted: an empty set denies every permission/audience.
 type CredentialContext struct {
 	Kind         string
 	AppID        string
@@ -45,11 +44,11 @@ type CredentialContext struct {
 	AppGrantID   string
 	Issuer       string
 
-	ScopeBound bool
-	Scopes     []string
+	ScopeUnrestricted bool
+	Scopes            []string
 
-	AudienceBound bool
-	Audience      []string
+	AudienceUnrestricted bool
+	Audience             []string
 
 	ExpiresAt time.Time
 	Evidence  []AuthenticationEvidence
@@ -95,9 +94,9 @@ func (s SecurityContext) Clone() SecurityContext {
 }
 
 // EffectiveAssurance returns the strongest assurance represented by the
-// authentication evidence and compatibility Principal fields.
+// authentication evidence.
 func (s SecurityContext) EffectiveAssurance() int {
-	assurance := s.Principal.Assurance
+	assurance := 0
 	for _, evidence := range s.Credential.Evidence {
 		if evidence.Assurance > assurance {
 			assurance = evidence.Assurance
@@ -106,32 +105,8 @@ func (s SecurityContext) EffectiveAssurance() int {
 	return assurance
 }
 
-func contextFromPrincipal(principal Principal, method AuthMethod, assurance int) SecurityContext {
-	principal = principal.Clone()
-	principal.Methods = appendMethod(principal.Methods, method)
-	if assurance > principal.Assurance {
-		principal.Assurance = assurance
-	}
-	context := SecurityContext{Principal: principal}
-	if method != "" || assurance > 0 {
-		context.Credential.Evidence = []AuthenticationEvidence{{Method: method, Assurance: assurance}}
-	}
-	return context
-}
-
-func normalizeSecurityContext(context SecurityContext, principal Principal, method AuthMethod, assurance int) SecurityContext {
-	if context.Principal.Type == "" && context.Principal.ID == "" {
-		context.Principal = principal.Clone()
-	} else {
-		context.Principal = context.Principal.Clone()
-	}
-	context.Principal.Methods = appendMethod(context.Principal.Methods, method)
-	if assurance > context.Principal.Assurance {
-		context.Principal.Assurance = assurance
-	}
-	if len(context.Credential.Evidence) == 0 && (method != "" || assurance > 0) {
-		context.Credential.Evidence = []AuthenticationEvidence{{Method: method, Assurance: assurance}}
-	}
+func normalizeSecurityContext(context SecurityContext) SecurityContext {
+	context = context.Clone()
 	context.Credential.Scopes = normalizedStrings(context.Credential.Scopes)
 	context.Credential.Audience = normalizedStrings(context.Credential.Audience)
 	context.Credential.Evidence = normalizedEvidence(context.Credential.Evidence)
@@ -141,19 +116,13 @@ func normalizeSecurityContext(context SecurityContext, principal Principal, meth
 func mergeSecurityContexts(left, right SecurityContext) SecurityContext {
 	out := left.Clone()
 	out.Principal = left.Principal.Clone()
-	for _, method := range right.Principal.Methods {
-		out.Principal.Methods = appendMethod(out.Principal.Methods, method)
-	}
-	if right.Principal.Assurance > out.Principal.Assurance {
-		out.Principal.Assurance = right.Principal.Assurance
-	}
-	out.Credential.ScopeBound, out.Credential.Scopes = intersectBoundedStrings(
-		left.Credential.ScopeBound, left.Credential.Scopes,
-		right.Credential.ScopeBound, right.Credential.Scopes,
+	out.Credential.ScopeUnrestricted, out.Credential.Scopes = intersectCredentialSets(
+		left.Credential.ScopeUnrestricted, left.Credential.Scopes,
+		right.Credential.ScopeUnrestricted, right.Credential.Scopes,
 	)
-	out.Credential.AudienceBound, out.Credential.Audience = intersectBoundedStrings(
-		left.Credential.AudienceBound, left.Credential.Audience,
-		right.Credential.AudienceBound, right.Credential.Audience,
+	out.Credential.AudienceUnrestricted, out.Credential.Audience = intersectCredentialSets(
+		left.Credential.AudienceUnrestricted, left.Credential.Audience,
+		right.Credential.AudienceUnrestricted, right.Credential.Audience,
 	)
 	out.Credential.ExpiresAt = earliestTime(left.Credential.ExpiresAt, right.Credential.ExpiresAt)
 	out.Credential.Evidence = normalizedEvidence(append(
@@ -178,14 +147,14 @@ func mergeSecurityContexts(left, right SecurityContext) SecurityContext {
 	return out
 }
 
-func intersectBoundedStrings(leftBound bool, left []string, rightBound bool, right []string) (bool, []string) {
+func intersectCredentialSets(leftUnrestricted bool, left []string, rightUnrestricted bool, right []string) (bool, []string) {
 	switch {
-	case !leftBound && !rightBound:
-		return false, nil
-	case leftBound && !rightBound:
-		return true, normalizedStrings(left)
-	case !leftBound && rightBound:
-		return true, normalizedStrings(right)
+	case leftUnrestricted && rightUnrestricted:
+		return true, nil
+	case !leftUnrestricted && rightUnrestricted:
+		return false, normalizedStrings(left)
+	case leftUnrestricted && !rightUnrestricted:
+		return false, normalizedStrings(right)
 	}
 	rightSet := make(map[string]struct{}, len(right))
 	for _, value := range right {
@@ -197,7 +166,7 @@ func intersectBoundedStrings(leftBound bool, left []string, rightBound bool, rig
 			intersection = append(intersection, value)
 		}
 	}
-	return true, normalizedStrings(intersection)
+	return false, normalizedStrings(intersection)
 }
 
 func normalizedStrings(values []string) []string {

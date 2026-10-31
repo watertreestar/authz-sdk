@@ -26,8 +26,8 @@ var (
 type AuthorizationPipeline struct {
 	base         Authorizer
 	registry     *Registry
-	delegation   DelegationAccessValidator
-	audience     func(string, Resource) string
+	delegation   DelegationAccessEvaluator
+	audience     func(string, resourcecore.Resource) string
 	constraints  *authorization.ConstraintRegistry
 	relationship relationship.Checker
 	mapRelation  RelationshipRequestMapper
@@ -38,11 +38,11 @@ type AuthorizationPipeline struct {
 // RelationshipRequestMapper maps a normalized SDK authorization request to a
 // relationship check. The pipeline validates that tenant, subject, and target
 // still refer to the original request before invoking the checker.
-type RelationshipRequestMapper func(Subject, string, Resource) (relationship.CheckRequest, error)
+type RelationshipRequestMapper func(authn.Principal, string, resourcecore.Resource) (relationship.CheckRequest, error)
 
 // ResourceSelectorResolver returns every resource boundary that must match.
 // Multiple selectors are combined with AND semantics.
-type ResourceSelectorResolver func(Subject, string, Resource) ([]resourcecore.Selector, error)
+type ResourceSelectorResolver func(authn.Principal, string, resourcecore.Resource) ([]resourcecore.Selector, error)
 
 func WithAuthorizationConstraintRegistry(registry *authorization.ConstraintRegistry) AuthorizationPipelineOption {
 	return func(pipeline *AuthorizationPipeline) { pipeline.constraints = registry }
@@ -70,13 +70,13 @@ func WithAuthorizationClock(now func() time.Time) AuthorizationPipelineOption {
 	}
 }
 
-func WithDelegationAccessValidator(validator DelegationAccessValidator) AuthorizationPipelineOption {
+func WithDelegationAccessEvaluator(validator DelegationAccessEvaluator) AuthorizationPipelineOption {
 	return func(pipeline *AuthorizationPipeline) { pipeline.delegation = validator }
 }
 
 // WithAuthorizationAudienceResolver resolves the target service audience from
 // an authorization request. The default uses Resource.AppID.
-func WithAuthorizationAudienceResolver(resolve func(string, Resource) string) AuthorizationPipelineOption {
+func WithAuthorizationAudienceResolver(resolve func(string, resourcecore.Resource) string) AuthorizationPipelineOption {
 	return func(pipeline *AuthorizationPipeline) {
 		if resolve != nil {
 			pipeline.audience = resolve
@@ -90,7 +90,7 @@ func NewAuthorizationPipeline(base Authorizer, registry *Registry, options ...Au
 	}
 	pipeline := &AuthorizationPipeline{
 		base: base, registry: registry, now: time.Now,
-		audience: func(_ string, resource Resource) string { return strings.TrimSpace(resource.AppID) },
+		audience: func(_ string, resource resourcecore.Resource) string { return strings.TrimSpace(resource.AppID) },
 	}
 	for _, option := range options {
 		if option != nil {
@@ -103,73 +103,56 @@ func NewAuthorizationPipeline(base Authorizer, registry *Registry, options ...Au
 	return pipeline, nil
 }
 
-// Authorize keeps the original protocol available for compatibility. New
-// integrations should call AuthorizeSecurity through the V2 middleware.
-func (p *AuthorizationPipeline) Authorize(ctx context.Context, subject Subject, permission string, resource Resource) (Decision, error) {
-	return p.base.Authorize(ctx, subject, permission, resource)
-}
-
-func (p *AuthorizationPipeline) AuthorizeSecurity(ctx context.Context, security authn.SecurityContext, permission string, resource Resource) (decision Decision, err error) {
+func (p *AuthorizationPipeline) AuthorizeSecurity(ctx context.Context, security authn.SecurityContext, permission string, resource resourcecore.Resource) (decision authorization.Decision, err error) {
 	security = security.Clone()
 	permission = strings.TrimSpace(permission)
 	defer func() {
 		decision.AuditEvents = append(decision.AuditEvents, authorizationAudit(security, permission, resource, decision, err, p.now()))
 	}()
 	if security.Principal.ID == "" || security.Principal.TenantID == "" || permission == "" {
-		return Decision{Effect: EffectDeny, Reason: ErrInvalidSecurityContext.Error(), Source: "security"}, nil
+		return authorization.Decision{Effect: authorization.EffectDeny, Reason: ErrInvalidSecurityContext.Error(), Source: "security"}, nil
 	}
 	if !security.Credential.ExpiresAt.IsZero() && !p.now().Before(security.Credential.ExpiresAt) {
-		return Decision{Effect: EffectDeny, Reason: authn.ErrExpiredCredentials.Error(), Source: "credential"}, nil
+		return authorization.Decision{Effect: authorization.EffectDeny, Reason: authn.ErrExpiredCredentials.Error(), Source: "credential"}, nil
 	}
-	if security.Credential.AudienceBound {
+	if !security.Credential.AudienceUnrestricted {
 		targetAudience := strings.TrimSpace(p.audience(permission, resource))
 		if targetAudience == "" || !audienceAllows(security.Credential.Audience, targetAudience) {
-			return Decision{Effect: EffectDeny, Reason: authn.ErrAudienceMismatch.Error(), Source: "credential.audience"}, nil
+			return authorization.Decision{Effect: authorization.EffectDeny, Reason: authn.ErrAudienceMismatch.Error(), Source: "credential.audience"}, nil
 		}
 	}
-	if security.Credential.ScopeBound && !p.scopeAllows(security.Credential.Scopes, permission) {
-		return Decision{Effect: EffectDeny, Reason: ErrCredentialScopeDenied.Error(), Source: "credential.scope"}, nil
+	if !security.Credential.ScopeUnrestricted && !p.scopeAllows(security.Credential.Scopes, permission) {
+		return authorization.Decision{Effect: authorization.EffectDeny, Reason: ErrCredentialScopeDenied.Error(), Source: "credential.scope"}, nil
 	}
 	if resource.TenantID != "" && resource.TenantID != security.Principal.TenantID {
-		return Decision{Effect: EffectDeny, Reason: authn.ErrTenantBoundary.Error(), Source: "tenant"}, nil
+		return authorization.Decision{Effect: authorization.EffectDeny, Reason: authn.ErrTenantBoundary.Error(), Source: "tenant"}, nil
 	}
 
 	principal := security.Principal.Clone()
 	actor := principal.Actor
 	principal.Actor = nil
-	subject, err := PrincipalToSubject(principal)
-	if err != nil {
-		return Decision{}, err
-	}
+	subject := principal
 	subjectDecision, err := p.authorizePrincipal(ctx, subject, permission, resource)
-	if err != nil || !subjectDecision.IsAllowed() || actor == nil {
+	if err != nil || !subjectDecision.Allowed() || actor == nil {
 		return subjectDecision, err
 	}
 	if security.Credential.DelegationID == "" {
-		return Decision{Effect: EffectDeny, Reason: ErrDelegationRequired.Error(), Source: "delegation"}, nil
+		return authorization.Decision{Effect: authorization.EffectDeny, Reason: ErrDelegationRequired.Error(), Source: "delegation"}, nil
 	}
 	if actor.TenantID != security.Principal.TenantID {
-		return Decision{Effect: EffectDeny, Reason: authn.ErrTenantBoundary.Error(), Source: "actor"}, nil
+		return authorization.Decision{Effect: authorization.EffectDeny, Reason: authn.ErrTenantBoundary.Error(), Source: "actor"}, nil
 	}
 	if p.delegation == nil {
-		return Decision{Effect: EffectDeny, Reason: ErrDelegationRequired.Error(), Source: "delegation.validator"}, nil
+		return authorization.Decision{Effect: authorization.EffectDeny, Reason: ErrDelegationRequired.Error(), Source: "delegation.validator"}, nil
 	}
-	actorSubject, actorErr := PrincipalToSubject(actor.Clone())
-	if actorErr != nil {
-		return Decision{}, actorErr
-	}
-	access := DelegationAccess{Mode: DelegationModeRestricted}
-	if evaluator, ok := p.delegation.(DelegationAccessEvaluator); ok {
-		access, err = evaluator.EvaluateDelegationAccess(ctx, security.Credential.DelegationID, actorSubject, subject, permission, resource)
-	} else {
-		err = p.delegation.ValidateDelegationAccess(ctx, security.Credential.DelegationID, actorSubject, subject, permission, resource)
-	}
+	actorSubject := actor.Clone()
+	access, err := p.delegation.EvaluateDelegationAccess(ctx, security.Credential.DelegationID, actorSubject, subject, permission, resource)
 	if err != nil {
-		return Decision{Effect: EffectDeny, Reason: err.Error(), Source: "delegation"}, nil
+		return authorization.Decision{Effect: authorization.EffectDeny, Reason: err.Error(), Source: "delegation"}, nil
 	}
 	actorPermission := permission
 	switch access.Mode {
-	case "", DelegationModeRestricted:
+	case DelegationModeRestricted:
 		// Restricted delegation intersects the actor's business permission.
 	case DelegationModeImpersonation:
 		actorPermission = strings.TrimSpace(access.ActorPermission)
@@ -180,17 +163,17 @@ func (p *AuthorizationPipeline) AuthorizeSecurity(ctx context.Context, security 
 			MinimumAssurance: access.MinimumAssurance,
 			MaximumAge:       access.MaximumAuthenticationAge,
 		}, p.now()); err != nil {
-			return Decision{Effect: EffectDeny, Reason: err.Error(), Source: "delegation.step_up"}, nil
+			return authorization.Decision{Effect: authorization.EffectDeny, Reason: err.Error(), Source: "delegation.step_up"}, nil
 		}
 	default:
-		return Decision{Effect: EffectDeny, Reason: ErrDelegationRequired.Error(), Source: "delegation.mode"}, nil
+		return authorization.Decision{Effect: authorization.EffectDeny, Reason: ErrDelegationRequired.Error(), Source: "delegation.mode"}, nil
 	}
 	actorSubject.Actor = nil
 	actorDecision, err := p.authorizePrincipal(ctx, actorSubject, actorPermission, resource)
 	if err != nil {
 		return actorDecision, err
 	}
-	if !actorDecision.IsAllowed() {
+	if !actorDecision.Allowed() {
 		actorDecision.Source = "actor." + actorDecision.Source
 		actorDecision.Reason = "delegated actor denied: " + actorDecision.Reason
 		return actorDecision, nil
@@ -198,28 +181,28 @@ func (p *AuthorizationPipeline) AuthorizeSecurity(ctx context.Context, security 
 	return intersectDecisions(subjectDecision, actorDecision, p.constraints), nil
 }
 
-func (p *AuthorizationPipeline) authorizePrincipal(ctx context.Context, subject Subject, permission string, target Resource) (Decision, error) {
+func (p *AuthorizationPipeline) authorizePrincipal(ctx context.Context, subject authn.Principal, permission string, target resourcecore.Resource) (authorization.Decision, error) {
 	decision, err := p.base.Authorize(ctx, subject, permission, target)
 	if err != nil {
 		return decision, err
 	}
 	decision = p.enforceDecisionConstraints(decision)
-	if !decision.IsAllowed() {
+	if !decision.Allowed() {
 		return decision, nil
 	}
 	if p.selectors != nil {
 		selectors, resolveErr := p.selectors(subject, permission, target)
 		if resolveErr != nil {
-			return Decision{Effect: EffectDeny, Reason: resolveErr.Error(), Source: "resource.selector"}, fmt.Errorf("resolve resource selector: %w", resolveErr)
+			return authorization.Decision{Effect: authorization.EffectDeny, Reason: resolveErr.Error(), Source: "resource.selector"}, fmt.Errorf("resolve resource selector: %w", resolveErr)
 		}
-		resource := resourcecore.Resource{Scheme: target.Scheme, TenantID: target.TenantID, AppID: target.AppID, Kind: target.Type, Namespace: target.Namespace, ProjectID: target.ProjectID, Name: target.Name, ID: target.ID, Attributes: stringAttributes(target.Attributes)}
+		resource := target
 		for _, selector := range selectors {
 			matched, matchErr := selector.Match(resource)
 			if matchErr != nil {
-				return Decision{Effect: EffectDeny, Reason: matchErr.Error(), Source: "resource.selector"}, fmt.Errorf("match resource selector: %w", matchErr)
+				return authorization.Decision{Effect: authorization.EffectDeny, Reason: matchErr.Error(), Source: "resource.selector"}, fmt.Errorf("match resource selector: %w", matchErr)
 			}
 			if !matched {
-				return Decision{Effect: EffectDeny, Reason: ErrAuthorizationDenied.Error(), Source: "resource.selector"}, nil
+				return authorization.Decision{Effect: authorization.EffectDeny, Reason: ErrAuthorizationDenied.Error(), Source: "resource.selector"}, nil
 			}
 		}
 		if len(selectors) > 0 {
@@ -229,17 +212,17 @@ func (p *AuthorizationPipeline) authorizePrincipal(ctx context.Context, subject 
 	if p.relationship != nil {
 		request, mapErr := p.mapRelation(subject, permission, target)
 		if mapErr != nil {
-			return Decision{Effect: EffectDeny, Reason: mapErr.Error(), Source: "relationship.mapper"}, fmt.Errorf("map relationship request: %w", mapErr)
+			return authorization.Decision{Effect: authorization.EffectDeny, Reason: mapErr.Error(), Source: "relationship.mapper"}, fmt.Errorf("map relationship request: %w", mapErr)
 		}
 		if !validRelationshipMapping(request, subject, target) {
-			return Decision{Effect: EffectDeny, Reason: relationship.ErrInvalid.Error(), Source: "relationship.mapper"}, relationship.ErrInvalid
+			return authorization.Decision{Effect: authorization.EffectDeny, Reason: relationship.ErrInvalid.Error(), Source: "relationship.mapper"}, relationship.ErrInvalid
 		}
 		relationshipDecision, checkErr := p.relationship.Check(ctx, request)
 		if checkErr != nil {
-			return Decision{Effect: EffectDeny, Reason: checkErr.Error(), Source: "relationship"}, fmt.Errorf("relationship check: %w", checkErr)
+			return authorization.Decision{Effect: authorization.EffectDeny, Reason: checkErr.Error(), Source: "relationship"}, fmt.Errorf("relationship check: %w", checkErr)
 		}
 		if !relationshipDecision.Allowed {
-			return Decision{Effect: EffectDeny, Reason: ErrAuthorizationDenied.Error(), Source: "relationship"}, nil
+			return authorization.Decision{Effect: authorization.EffectDeny, Reason: ErrAuthorizationDenied.Error(), Source: "relationship"}, nil
 		}
 		decision.RelationshipProof = append([]relationship.Tuple(nil), relationshipDecision.Proof...)
 		decision.Source = combineSource(decision.Source, "relationship")
@@ -247,22 +230,11 @@ func (p *AuthorizationPipeline) authorizePrincipal(ctx context.Context, subject 
 	return decision, nil
 }
 
-func validRelationshipMapping(request relationship.CheckRequest, subject Subject, target Resource) bool {
+func validRelationshipMapping(request relationship.CheckRequest, subject authn.Principal, target resourcecore.Resource) bool {
 	return strings.TrimSpace(request.TenantID) == subject.TenantID &&
 		strings.TrimSpace(request.Subject.Type) == string(subject.Type) && strings.TrimSpace(request.Subject.ID) == subject.ID &&
-		strings.TrimSpace(request.Resource.Type) == target.Type && strings.TrimSpace(request.Resource.ID) == target.ID &&
+		strings.TrimSpace(request.Resource.Type) == target.Kind && strings.TrimSpace(request.Resource.ID) == target.ID &&
 		strings.TrimSpace(request.Relation) != ""
-}
-
-func stringAttributes(values map[string]string) map[string]any {
-	if len(values) == 0 {
-		return nil
-	}
-	result := make(map[string]any, len(values))
-	for key, value := range values {
-		result[key] = value
-	}
-	return result
 }
 
 func combineSource(left, right string) string {
@@ -272,16 +244,16 @@ func combineSource(left, right string) string {
 	return left + "+" + right
 }
 
-func (p *AuthorizationPipeline) enforceDecisionConstraints(decision Decision) Decision {
-	if decision.Effect != EffectModify {
+func (p *AuthorizationPipeline) enforceDecisionConstraints(decision authorization.Decision) authorization.Decision {
+	if decision.Effect != authorization.EffectModify {
 		return decision
 	}
 	if len(decision.Constraints) == 0 {
-		return Decision{Effect: EffectDeny, Reason: authorization.ErrInvalidConstraint.Error(), Source: "constraint"}
+		return authorization.Decision{Effect: authorization.EffectDeny, Reason: authorization.ErrInvalidConstraint.Error(), Source: "constraint"}
 	}
 	constraints, err := authorization.NormalizeConstraintsWithRegistry(decision.Constraints, p.constraints)
 	if err != nil {
-		return Decision{Effect: EffectDeny, Reason: err.Error(), Source: "constraint"}
+		return authorization.Decision{Effect: authorization.EffectDeny, Reason: err.Error(), Source: "constraint"}
 	}
 	decision.Constraints = constraints
 	return decision
@@ -325,30 +297,30 @@ func permissionPatternMatches(pattern, permission string) bool {
 	return strings.HasSuffix(pattern, "*") && strings.HasPrefix(permission, strings.TrimSuffix(pattern, "*"))
 }
 
-func intersectDecisions(subject, actor Decision, registry *authorization.ConstraintRegistry) Decision {
-	effect := EffectAllow
-	if subject.Effect == EffectModify || actor.Effect == EffectModify {
-		effect = EffectModify
+func intersectDecisions(subject, actor authorization.Decision, registry *authorization.ConstraintRegistry) authorization.Decision {
+	effect := authorization.EffectAllow
+	if subject.Effect == authorization.EffectModify || actor.Effect == authorization.EffectModify {
+		effect = authorization.EffectModify
 	}
 	constraints, err := authorization.MergeConstraintsWithRegistry(registry, subject.Constraints, actor.Constraints)
 	if err != nil {
-		return Decision{Effect: EffectDeny, Reason: err.Error(), Source: "intersection"}
+		return authorization.Decision{Effect: authorization.EffectDeny, Reason: err.Error(), Source: "intersection"}
 	}
 	proof := append(append([]relationship.Tuple(nil), subject.RelationshipProof...), actor.RelationshipProof...)
-	return Decision{
-		Allowed: true, Effect: effect,
+	return authorization.Decision{
+		Effect:      effect,
 		Reason:      "subject and delegated actor allowed",
 		Constraints: constraints, Source: fmt.Sprintf("intersection(%s,%s)", subject.Source, actor.Source), RelationshipProof: proof,
 	}
 }
 
-func authorizationAudit(security authn.SecurityContext, permission string, resource Resource, decision Decision, err error, at time.Time) audit.Event {
+func authorizationAudit(security authn.SecurityContext, permission string, resource resourcecore.Resource, decision authorization.Decision, err error, at time.Time) audit.Event {
 	outcome := audit.OutcomeDenied
 	code := sdkerr.CodeAuthorizationDenied
 	if err != nil {
 		outcome = audit.OutcomeFailure
 		code = sdkerr.CodeOf(err)
-	} else if decision.IsAllowed() {
+	} else if decision.Allowed() {
 		outcome = audit.OutcomeSuccess
 		code = ""
 	}
@@ -367,5 +339,5 @@ func authorizationAudit(security authn.SecurityContext, permission string, resou
 	if security.Credential.AppGrantID != "" {
 		details["app_grant_id"] = security.Credential.AppGrantID
 	}
-	return audit.Event{Category: audit.CategoryAuthorization, Action: "authorize", Outcome: outcome, Code: code, TenantID: security.Principal.TenantID, AppID: security.Credential.AppID, Actor: actor, Subject: audit.Identity{Type: string(security.Principal.Type), ID: security.Principal.ID, TenantID: security.Principal.TenantID}, Resource: audit.Resource{Type: resource.Type, ID: resource.ID, TenantID: resource.TenantID, ProjectID: resource.ProjectID, AppID: resource.AppID}, CredentialID: security.Credential.CredentialID, SessionID: security.Credential.SessionID, DelegationID: security.Credential.DelegationID, Permission: permission, AuthenticationMethods: methods, Assurance: security.EffectiveAssurance(), Reason: decision.Reason, At: at, Details: details}
+	return audit.Event{Category: audit.CategoryAuthorization, Action: "authorize", Outcome: outcome, Code: code, TenantID: security.Principal.TenantID, AppID: security.Credential.AppID, Actor: actor, Subject: audit.Identity{Type: string(security.Principal.Type), ID: security.Principal.ID, TenantID: security.Principal.TenantID}, Resource: audit.Resource{Type: resource.Kind, ID: resource.ID, TenantID: resource.TenantID, ProjectID: resource.ProjectID, AppID: resource.AppID}, CredentialID: security.Credential.CredentialID, SessionID: security.Credential.SessionID, DelegationID: security.Credential.DelegationID, Permission: permission, AuthenticationMethods: methods, Assurance: security.EffectiveAssurance(), Reason: decision.Reason, At: at, Details: details}
 }

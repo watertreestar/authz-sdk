@@ -1,6 +1,7 @@
 package example_test
 
 import (
+	resourcecore "authz-sdk/resource"
 	"context"
 	"errors"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 
 	core "authz-sdk"
 	"authz-sdk/authn"
+
 	authorization "authz-sdk/authz"
 	"authz-sdk/middleware/httpauth"
 	"authz-sdk/tenant"
@@ -76,16 +78,16 @@ func TestTenantRBACABACEntitlementsAndHTTPAuthorization(t *testing.T) {
 	}))
 	pipeline, _ := core.NewAuthorizationPipeline(authorizer, registry, core.WithAuthorizationClock(func() time.Time { return now }))
 	security := authn.SecurityContext{
-		Principal:  authn.Principal{Type: authn.PrincipalUser, ID: "alice", TenantID: "acme", Assurance: 1},
-		Credential: authn.CredentialContext{Kind: authn.CredentialBearer, ScopeBound: true, Scopes: []string{"report:export"}, AudienceBound: true, Audience: []string{"reports-api"}, ExpiresAt: now.Add(time.Hour)},
+		Principal:  authn.Principal{Type: authn.PrincipalUser, ID: "alice", TenantID: "acme"},
+		Credential: authn.CredentialContext{Kind: authn.CredentialBearer, Evidence: []authn.AuthenticationEvidence{{Method: authn.MethodBearer, Assurance: 1, AuthenticatedAt: now}}, ScopeUnrestricted: false, Scopes: []string{"report:export"}, AudienceUnrestricted: false, Audience: []string{"reports-api"}, ExpiresAt: now.Add(time.Hour)},
 	}
-	manager := staticAuthenticationManager{result: authn.AuthenticatedContext(security, authn.MethodBearer, 1)}
-	resolve := func(request *http.Request) (core.Resource, error) {
-		return core.Resource{Type: "report", ID: "r1", TenantID: request.Header.Get("X-Tenant"), ProjectID: "p1", AppID: "reports-api", Attributes: map[string]string{"region": request.Header.Get("X-Region")}}, nil
+	manager := staticAuthenticationManager{result: authn.AuthenticatedContext(security)}
+	resolve := func(request *http.Request) (resourcecore.Resource, error) {
+		return resourcecore.Resource{Kind: "report", ID: "r1", TenantID: request.Header.Get("X-Tenant"), ProjectID: "p1", AppID: "reports-api", Attributes: map[string]any{"region": request.Header.Get("X-Region")}}, nil
 	}
 	applier := &recordingConstraintApplier{}
 	handler := httpauth.Authentication(manager, httpauth.RequestConfig{})(
-		httpauth.RequireWithConstraints(pipeline, "report:export", resolve, applier)(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		httpauth.RequireSecurityWithConstraints(pipeline, "report:export", resolve, authn.StepUpRequirement{}, applier)(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			resource, ok := httpauth.AuthorizedResourceFromContext(request.Context())
 			if !ok || resource.Attributes["constraints_applied"] != "true" {
 				t.Fatalf("constraints were not applied: %#v", resource)
@@ -111,7 +113,7 @@ func TestTenantRBACABACEntitlementsAndHTTPAuthorization(t *testing.T) {
 	}
 
 	withoutApplier := httpauth.Authentication(manager, httpauth.RequestConfig{})(
-		httpauth.Require(pipeline, "report:export", resolve)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("Modify reached handler without enforcement") })))
+		httpauth.RequireSecurity(pipeline, "report:export", resolve, authn.StepUpRequirement{})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("Modify reached handler without enforcement") })))
 	request := httptest.NewRequest(http.MethodGet, "/reports/r1", nil)
 	request.Header.Set("X-Tenant", "acme")
 	request.Header.Set("X-Region", "east")
@@ -121,16 +123,16 @@ func TestTenantRBACABACEntitlementsAndHTTPAuthorization(t *testing.T) {
 		t.Fatalf("unenforced Modify status=%d", response.Code)
 	}
 
-	bob, err := evaluator.Authorize(state, core.Subject{Type: core.SubjectUser, ID: "bob", TenantID: "acme", Attributes: map[string]string{"department": "finance"}}, "report:admin", core.Resource{Type: "report", ID: "r1", TenantID: "acme", ProjectID: "p1"})
-	if err != nil || !bob.IsAllowed() {
+	bob, err := evaluator.Authorize(state, authn.Principal{Type: authn.PrincipalUser, ID: "bob", TenantID: "acme", Attributes: map[string]any{"department": "finance"}}, "report:admin", resourcecore.Resource{Kind: "report", ID: "r1", TenantID: "acme", ProjectID: "p1"})
+	if err != nil || !bob.Allowed() {
 		t.Fatalf("project ABAC decision=%#v err=%v", bob, err)
 	}
-	bobWrongProject, _ := evaluator.Authorize(state, core.Subject{Type: core.SubjectUser, ID: "bob", TenantID: "acme", Attributes: map[string]string{"department": "finance"}}, "report:admin", core.Resource{Type: "report", ID: "r1", TenantID: "acme", ProjectID: "p2"})
-	if bobWrongProject.IsAllowed() {
+	bobWrongProject, _ := evaluator.Authorize(state, authn.Principal{Type: authn.PrincipalUser, ID: "bob", TenantID: "acme", Attributes: map[string]any{"department": "finance"}}, "report:admin", resourcecore.Resource{Kind: "report", ID: "r1", TenantID: "acme", ProjectID: "p2"})
+	if bobWrongProject.Allowed() {
 		t.Fatalf("project grant leaked: %#v", bobWrongProject)
 	}
-	expired, _ := evaluator.Authorize(state, core.Subject{Type: core.SubjectUser, ID: "expired", TenantID: "acme"}, "report:read", core.Resource{Type: "report", ID: "r1", TenantID: "acme"})
-	if expired.IsAllowed() {
+	expired, _ := evaluator.Authorize(state, authn.Principal{Type: authn.PrincipalUser, ID: "expired", TenantID: "acme"}, "report:read", resourcecore.Resource{Kind: "report", ID: "r1", TenantID: "acme"})
+	if expired.Allowed() {
 		t.Fatalf("expired assignment allowed: %#v", expired)
 	}
 	if _, _, err := machine.PutRole(state, tenant.Role{ID: "analyst", TenantID: "acme", Name: "Analyst", ParentIDs: []string{"analyst"}}, "admin"); !errors.Is(err, tenant.ErrInvalid) {
@@ -138,12 +140,12 @@ func TestTenantRBACABACEntitlementsAndHTTPAuthorization(t *testing.T) {
 	}
 }
 
-type recordingConstraintApplier struct{ constraints []core.Constraint }
+type recordingConstraintApplier struct{ constraints []authorization.Constraint }
 
-func (a *recordingConstraintApplier) ApplyConstraints(_ context.Context, resource core.Resource, constraints []core.Constraint) (core.Resource, error) {
-	a.constraints = append([]core.Constraint(nil), constraints...)
+func (a *recordingConstraintApplier) ApplyConstraints(_ context.Context, resource resourcecore.Resource, constraints []authorization.Constraint) (resourcecore.Resource, error) {
+	a.constraints = append([]authorization.Constraint(nil), constraints...)
 	if resource.Attributes == nil {
-		resource.Attributes = map[string]string{}
+		resource.Attributes = map[string]any{}
 	}
 	resource.Attributes["constraints_applied"] = "true"
 	return resource, nil

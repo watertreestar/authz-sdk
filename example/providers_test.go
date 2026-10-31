@@ -1,6 +1,8 @@
 package example_test
 
 import (
+	authorization "authz-sdk/authz"
+	resourcecore "authz-sdk/resource"
 	"context"
 	"crypto"
 	"crypto/ed25519"
@@ -17,6 +19,7 @@ import (
 	"authz-sdk/authn"
 	"authz-sdk/credential"
 	"authz-sdk/credential/apikey"
+
 	passwordcrypto "authz-sdk/credential/password"
 	"authz-sdk/keyring"
 )
@@ -51,11 +54,11 @@ func (s memoryKeyStore) ResolveVerificationKey(_ context.Context, issuer, id, al
 
 type allowAuthorizer struct{}
 
-func (allowAuthorizer) Authorize(_ context.Context, subject core.Subject, permission string, resource core.Resource) (core.Decision, error) {
+func (allowAuthorizer) Authorize(_ context.Context, subject authn.Principal, permission string, resource resourcecore.Resource) (authorization.Decision, error) {
 	if subject.ID == "" || subject.TenantID == "" || permission == "" || resource.ID == "" {
-		return core.Decision{Effect: core.EffectDeny, Source: "example"}, nil
+		return authorization.Decision{Effect: authorization.EffectDeny, Source: "example"}, nil
 	}
-	return core.Decision{Effect: core.EffectAllow, Reason: "example policy allowed", Source: "example"}, nil
+	return authorization.Decision{Effect: authorization.EffectAllow, Reason: "example policy allowed", Source: "example"}, nil
 }
 
 type staticAuthenticationManager struct{ result authn.AuthResult }

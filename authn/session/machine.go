@@ -29,29 +29,31 @@ const (
 
 // Record contains metadata only. Session IDs are supplied by the host; token/cookie plaintext is never stored.
 type Record struct {
-	ID              string          `json:"id"`
-	ParentSessionID string          `json:"parent_session_id,omitempty"`
-	DelegationID    string          `json:"delegation_id,omitempty"`
-	Principal       authn.Principal `json:"principal"`
-	TenantID        string          `json:"tenant_id"`
-	AppID           string          `json:"app_id,omitempty"`
-	Kind            string          `json:"kind,omitempty"`
-	CreatedAt       time.Time       `json:"created_at"`
-	LastSeenAt      time.Time       `json:"last_seen_at"`
-	AuthenticatedAt time.Time       `json:"authenticated_at"`
-	ExpiresAt       time.Time       `json:"expires_at"`
-	AuthVersion     int64           `json:"auth_version,omitempty"`
-	Status          Status          `json:"status"`
-	Version         uint64          `json:"version"`
-	RevokedAt       time.Time       `json:"revoked_at,omitempty"`
-	ScopeBound      bool            `json:"scope_bound,omitempty"`
-	Scopes          []string        `json:"scopes,omitempty"`
-	AudienceBound   bool            `json:"audience_bound,omitempty"`
-	Audience        []string        `json:"audience,omitempty"`
+	ID                   string                         `json:"id"`
+	ParentSessionID      string                         `json:"parent_session_id,omitempty"`
+	DelegationID         string                         `json:"delegation_id,omitempty"`
+	Principal            authn.Principal                `json:"principal"`
+	TenantID             string                         `json:"tenant_id"`
+	AppID                string                         `json:"app_id,omitempty"`
+	Kind                 string                         `json:"kind,omitempty"`
+	CreatedAt            time.Time                      `json:"created_at"`
+	LastSeenAt           time.Time                      `json:"last_seen_at"`
+	AuthenticatedAt      time.Time                      `json:"authenticated_at"`
+	ExpiresAt            time.Time                      `json:"expires_at"`
+	AuthVersion          int64                          `json:"auth_version,omitempty"`
+	Status               Status                         `json:"status"`
+	Version              uint64                         `json:"version"`
+	RevokedAt            time.Time                      `json:"revoked_at,omitempty"`
+	ScopeUnrestricted    bool                           `json:"scope_unrestricted,omitempty"`
+	Scopes               []string                       `json:"scopes,omitempty"`
+	AudienceUnrestricted bool                           `json:"audience_unrestricted,omitempty"`
+	Audience             []string                       `json:"audience,omitempty"`
+	Evidence             []authn.AuthenticationEvidence `json:"evidence"`
 }
 
 func (r Record) clone() Record {
 	r.Principal = r.Principal.Clone()
+	r.Evidence = append([]authn.AuthenticationEvidence(nil), r.Evidence...)
 	r.Scopes = append([]string(nil), r.Scopes...)
 	r.Audience = append([]string(nil), r.Audience...)
 	return r
@@ -168,9 +170,10 @@ func (m *Machine) Rotate(state State, currentID string, replacement Record, acto
 	replacement.Principal = current.Principal.Clone()
 	replacement.DelegationID = current.DelegationID
 	replacement.AuthVersion = current.AuthVersion
-	replacement.ScopeBound = current.ScopeBound
+	replacement.Evidence = append([]authn.AuthenticationEvidence(nil), current.Evidence...)
+	replacement.ScopeUnrestricted = current.ScopeUnrestricted
 	replacement.Scopes = append([]string(nil), current.Scopes...)
-	replacement.AudienceBound = current.AudienceBound
+	replacement.AudienceUnrestricted = current.AudienceUnrestricted
 	replacement.Audience = append([]string(nil), current.Audience...)
 	replacement.Status = StatusActive
 	replacement.Version = 1
@@ -319,5 +322,5 @@ func (s SnapshotStore) GetSession(_ context.Context, id string) (authn.Session, 
 	if !ok {
 		return authn.Session{}, authn.ErrSessionNotFound
 	}
-	return authn.Session{ID: r.ID, ParentSessionID: r.ParentSessionID, DelegationID: r.DelegationID, Principal: r.Principal.Clone(), TenantID: r.TenantID, AppID: r.AppID, Kind: r.Kind, CreatedAt: r.CreatedAt, LastSeenAt: r.LastSeenAt, AuthenticatedAt: r.AuthenticatedAt, ExpiresAt: r.ExpiresAt, AuthVersion: r.AuthVersion, Revoked: r.Status != StatusActive, ScopeBound: r.ScopeBound, Scopes: append([]string(nil), r.Scopes...), AudienceBound: r.AudienceBound, Audience: append([]string(nil), r.Audience...)}, nil
+	return authn.Session{ID: r.ID, ParentSessionID: r.ParentSessionID, DelegationID: r.DelegationID, Principal: r.Principal.Clone(), Evidence: append([]authn.AuthenticationEvidence(nil), r.Evidence...), TenantID: r.TenantID, AppID: r.AppID, Kind: r.Kind, CreatedAt: r.CreatedAt, LastSeenAt: r.LastSeenAt, AuthenticatedAt: r.AuthenticatedAt, ExpiresAt: r.ExpiresAt, AuthVersion: r.AuthVersion, Revoked: r.Status != StatusActive, ScopeUnrestricted: r.ScopeUnrestricted, Scopes: append([]string(nil), r.Scopes...), AudienceUnrestricted: r.AudienceUnrestricted, Audience: append([]string(nil), r.Audience...)}, nil
 }

@@ -15,23 +15,24 @@ const CredentialSession = "session"
 
 // Session is the normalized state returned by a SessionStore.
 type Session struct {
-	ID              string
-	ParentSessionID string
-	DelegationID    string
-	Principal       Principal
-	TenantID        string
-	AppID           string
-	Kind            string
-	CreatedAt       time.Time
-	LastSeenAt      time.Time
-	AuthenticatedAt time.Time
-	ExpiresAt       time.Time
-	AuthVersion     int64
-	Revoked         bool
-	ScopeBound      bool
-	Scopes          []string
-	AudienceBound   bool
-	Audience        []string
+	ID                   string
+	ParentSessionID      string
+	DelegationID         string
+	Principal            Principal
+	Evidence             []AuthenticationEvidence
+	TenantID             string
+	AppID                string
+	Kind                 string
+	CreatedAt            time.Time
+	LastSeenAt           time.Time
+	AuthenticatedAt      time.Time
+	ExpiresAt            time.Time
+	AuthVersion          int64
+	Revoked              bool
+	ScopeUnrestricted    bool
+	Scopes               []string
+	AudienceUnrestricted bool
+	Audience             []string
 }
 
 // SessionStore resolves opaque session identifiers. Implementations must be safe
@@ -131,7 +132,7 @@ func (a *SessionAuthenticator) Authenticate(ctx context.Context, req AuthRequest
 	if err != nil {
 		return RejectedContext(err, security)
 	}
-	return AuthenticatedContext(security, MethodSession, session.Principal.Assurance)
+	return AuthenticatedContext(security)
 }
 
 func singleCredential(credentials []Credential, kind string) (Credential, AuthResult) {

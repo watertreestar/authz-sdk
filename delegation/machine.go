@@ -3,7 +3,6 @@ package delegation
 
 import (
 	"context"
-	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -40,55 +39,48 @@ const (
 	StatusRevoked   Status = "revoked"
 )
 
-type ResourceSelector struct {
-	Types      []string               `json:"types,omitempty"`
-	IDs        []string               `json:"ids,omitempty"`
-	ProjectIDs []string               `json:"project_ids,omitempty"`
-	AppIDs     []string               `json:"app_ids,omitempty"`
-	Unified    *resourcecore.Selector `json:"unified,omitempty"`
-}
 type Approval struct {
 	Required   bool      `json:"required"`
 	ApprovedBy string    `json:"approved_by,omitempty"`
 	ApprovedAt time.Time `json:"approved_at,omitempty"`
 }
 type Grant struct {
-	ID                       string           `json:"id"`
-	TenantID                 string           `json:"tenant_id"`
-	AppID                    string           `json:"app_id,omitempty"`
-	Mode                     Mode             `json:"mode"`
-	Actor                    core.Subject     `json:"actor"`
-	Subject                  core.Subject     `json:"subject"`
-	Scopes                   []string         `json:"scopes"`
-	Audiences                []string         `json:"audiences,omitempty"`
-	Resources                ResourceSelector `json:"resources,omitempty"`
-	StartsAt                 time.Time        `json:"starts_at"`
-	ExpiresAt                time.Time        `json:"expires_at"`
-	Approval                 Approval         `json:"approval"`
-	ReasonRequired           bool             `json:"reason_required,omitempty"`
-	RequireMFA               bool             `json:"require_mfa,omitempty"`
-	MinimumAssurance         int              `json:"minimum_assurance,omitempty"`
-	MaximumAuthenticationAge time.Duration    `json:"maximum_authentication_age,omitempty"`
-	ActorPermission          string           `json:"actor_permission,omitempty"`
-	Status                   Status           `json:"status"`
-	Version                  uint64           `json:"version"`
-	RevokedAt                time.Time        `json:"revoked_at,omitempty"`
+	ID                       string                `json:"id"`
+	TenantID                 string                `json:"tenant_id"`
+	AppID                    string                `json:"app_id,omitempty"`
+	Mode                     Mode                  `json:"mode"`
+	Actor                    authn.Principal       `json:"actor"`
+	Subject                  authn.Principal       `json:"subject"`
+	Scopes                   []string              `json:"scopes"`
+	Audiences                []string              `json:"audiences,omitempty"`
+	Resources                resourcecore.Selector `json:"resources,omitempty"`
+	StartsAt                 time.Time             `json:"starts_at"`
+	ExpiresAt                time.Time             `json:"expires_at"`
+	Approval                 Approval              `json:"approval"`
+	ReasonRequired           bool                  `json:"reason_required,omitempty"`
+	RequireMFA               bool                  `json:"require_mfa,omitempty"`
+	MinimumAssurance         int                   `json:"minimum_assurance,omitempty"`
+	MaximumAuthenticationAge time.Duration         `json:"maximum_authentication_age,omitempty"`
+	ActorPermission          string                `json:"actor_permission,omitempty"`
+	Status                   Status                `json:"status"`
+	Version                  uint64                `json:"version"`
+	RevokedAt                time.Time             `json:"revoked_at,omitempty"`
 }
 type RunAsSession struct {
-	ID                 string           `json:"id"`
-	ParentSessionID    string           `json:"parent_session_id"`
-	DelegationID       string           `json:"delegation_id"`
-	TenantID           string           `json:"tenant_id"`
-	Actor              core.Subject     `json:"actor"`
-	Subject            core.Subject     `json:"subject"`
-	EffectiveScopes    []string         `json:"effective_scopes"`
-	EffectiveAudiences []string         `json:"effective_audiences,omitempty"`
-	EffectiveResources ResourceSelector `json:"effective_resources"`
-	Reason             string           `json:"reason,omitempty"`
-	StartedAt          time.Time        `json:"started_at"`
-	ExpiresAt          time.Time        `json:"expires_at"`
-	EndedAt            time.Time        `json:"ended_at,omitempty"`
-	Version            uint64           `json:"version"`
+	ID                 string                `json:"id"`
+	ParentSessionID    string                `json:"parent_session_id"`
+	DelegationID       string                `json:"delegation_id"`
+	TenantID           string                `json:"tenant_id"`
+	Actor              authn.Principal       `json:"actor"`
+	Subject            authn.Principal       `json:"subject"`
+	EffectiveScopes    []string              `json:"effective_scopes"`
+	EffectiveAudiences []string              `json:"effective_audiences,omitempty"`
+	EffectiveResources resourcecore.Selector `json:"effective_resources"`
+	Reason             string                `json:"reason,omitempty"`
+	StartedAt          time.Time             `json:"started_at"`
+	ExpiresAt          time.Time             `json:"expires_at"`
+	EndedAt            time.Time             `json:"ended_at,omitempty"`
+	Version            uint64                `json:"version"`
 }
 
 // ParentSessionSnapshot is loaded by the host and supplied to BeginRunAs. The
@@ -106,39 +98,22 @@ type State struct {
 	Sessions []RunAsSession `json:"sessions,omitempty"`
 }
 
-func cloneSubject(s core.Subject) core.Subject {
-	s.Attributes = cloneStrings(s.Attributes)
-	if s.Actor != nil {
-		a := cloneSubject(*s.Actor)
-		s.Actor = &a
-	}
-	return s
-}
-func cloneSelector(s ResourceSelector) ResourceSelector {
-	s.Types = append([]string(nil), s.Types...)
-	s.IDs = append([]string(nil), s.IDs...)
-	s.ProjectIDs = append([]string(nil), s.ProjectIDs...)
+func cloneSelector(s resourcecore.Selector) resourcecore.Selector {
+	s.TenantIDs = append([]string(nil), s.TenantIDs...)
 	s.AppIDs = append([]string(nil), s.AppIDs...)
-	if s.Unified != nil {
-		copy := *s.Unified
-		copy.TenantIDs = append([]string(nil), copy.TenantIDs...)
-		copy.AppIDs = append([]string(nil), copy.AppIDs...)
-		copy.Kinds = append([]string(nil), copy.Kinds...)
-		copy.Namespaces = append([]string(nil), copy.Namespaces...)
-		copy.ProjectIDs = append([]string(nil), copy.ProjectIDs...)
-		copy.IDs = append([]string(nil), copy.IDs...)
-		copy.Attributes = maps.Clone(copy.Attributes)
-		copy.Predicates = append([]resourcecore.Predicate(nil), copy.Predicates...)
-		for i := range copy.Predicates {
-			copy.Predicates[i].StringValues = append([]string(nil), copy.Predicates[i].StringValues...)
-		}
-		s.Unified = &copy
+	s.Kinds = append([]string(nil), s.Kinds...)
+	s.Namespaces = append([]string(nil), s.Namespaces...)
+	s.ProjectIDs = append([]string(nil), s.ProjectIDs...)
+	s.IDs = append([]string(nil), s.IDs...)
+	s.Predicates = append([]resourcecore.Predicate(nil), s.Predicates...)
+	for i := range s.Predicates {
+		s.Predicates[i].StringValues = append([]string(nil), s.Predicates[i].StringValues...)
 	}
 	return s
 }
 func cloneGrant(g Grant) Grant {
-	g.Actor = cloneSubject(g.Actor)
-	g.Subject = cloneSubject(g.Subject)
+	g.Actor = g.Actor.Clone()
+	g.Subject = g.Subject.Clone()
 	g.Scopes = append([]string(nil), g.Scopes...)
 	g.Audiences = append([]string(nil), g.Audiences...)
 	g.Resources = cloneSelector(g.Resources)
@@ -150,8 +125,8 @@ func (s State) Clone() State {
 		out.Grants[i] = cloneGrant(g)
 	}
 	for i, v := range s.Sessions {
-		v.Actor = cloneSubject(v.Actor)
-		v.Subject = cloneSubject(v.Subject)
+		v.Actor = v.Actor.Clone()
+		v.Subject = v.Subject.Clone()
 		v.EffectiveScopes = append([]string(nil), v.EffectiveScopes...)
 		v.EffectiveAudiences = append([]string(nil), v.EffectiveAudiences...)
 		v.EffectiveResources = cloneSelector(v.EffectiveResources)
@@ -280,7 +255,7 @@ func (m *Machine) Revoke(state State, id, actor string) (State, []audit.Event, e
 	return next, events, nil
 }
 
-func (m *Machine) BeginRunAs(state State, session RunAsSession, requestedScopes []string, resource core.Resource, actor string, parents ...ParentSessionSnapshot) (State, []audit.Event, error) {
+func (m *Machine) BeginRunAs(state State, session RunAsSession, requestedScopes []string, resource resourcecore.Resource, actor string, parents ...ParentSessionSnapshot) (State, []audit.Event, error) {
 	now := m.now()
 	fail := func(err error) (State, []audit.Event, error) {
 		return state, []audit.Event{runAsFailureEvent(session, actor, now, err)}, err
@@ -309,8 +284,8 @@ func (m *Machine) BeginRunAs(state State, session RunAsSession, requestedScopes 
 		return fail(ErrDenied)
 	}
 	session.TenantID = g.TenantID
-	session.Actor = cloneSubject(g.Actor)
-	session.Subject = cloneSubject(g.Subject)
+	session.Actor = g.Actor.Clone()
+	session.Subject = g.Subject.Clone()
 	session.EffectiveScopes = intersection(requestedScopes, g.Scopes)
 	if len(requestedScopes) == 0 {
 		session.EffectiveScopes = append([]string(nil), g.Scopes...)
@@ -372,7 +347,7 @@ func (m *Machine) EndRunAs(state State, id, actor string) (State, []audit.Event,
 	return next, []audit.Event{sessionEvent("run_as.ended", next.Sessions[index], actor, now, next.Version)}, nil
 }
 
-func Evaluate(state State, id string, actor, subject core.Subject, audience string, scopes []string, resource core.Resource, now time.Time) (Grant, error) {
+func Evaluate(state State, id string, actor, subject authn.Principal, audience string, scopes []string, resource resourcecore.Resource, now time.Time) (Grant, error) {
 	g, _ := findGrant(state, id)
 	if g.ID == "" {
 		return Grant{}, ErrNotFound
@@ -405,11 +380,11 @@ func findGrant(state State, id string) (Grant, int) {
 	}
 	return Grant{}, -1
 }
-func resourceAllowed(s ResourceSelector, r core.Resource) bool {
-	if r.Type == "" && r.ID == "" && r.ProjectID == "" && r.AppID == "" {
+func resourceAllowed(s resourcecore.Selector, r resourcecore.Resource) bool {
+	if r.Kind == "" && r.ID == "" && r.ProjectID == "" && r.AppID == "" {
 		return true
 	}
-	selector, err := s.ToUnifiedSelector(r.TenantID)
+	selector, err := s.Normalize()
 	if err != nil {
 		return false
 	}
@@ -417,7 +392,7 @@ func resourceAllowed(s ResourceSelector, r core.Resource) bool {
 	for key, value := range r.Attributes {
 		attributes[key] = value
 	}
-	matched, err := selector.Match(resourcecore.Resource{Scheme: r.Scheme, TenantID: r.TenantID, AppID: r.AppID, Kind: r.Type, Namespace: r.Namespace, ProjectID: r.ProjectID, Name: r.Name, ID: r.ID, Attributes: attributes})
+	matched, err := selector.Match(resourcecore.Resource{Scheme: r.Scheme, TenantID: r.TenantID, AppID: r.AppID, Kind: r.Kind, Namespace: r.Namespace, ProjectID: r.ProjectID, Name: r.Name, ID: r.ID, Attributes: attributes})
 	return err == nil && matched
 }
 func allows(values []string, value string) bool {
@@ -465,35 +440,8 @@ func normalize(values []string) []string {
 	sort.Strings(out)
 	return out
 }
-func normalizeSelector(s ResourceSelector, tenantID string) (ResourceSelector, error) {
-	s.Types = normalize(s.Types)
-	s.IDs = normalize(s.IDs)
-	s.ProjectIDs = normalize(s.ProjectIDs)
-	s.AppIDs = normalize(s.AppIDs)
-	selector, err := s.ToUnifiedSelector(tenantID)
-	if err != nil {
-		return ResourceSelector{}, err
-	}
-	s.Unified = &selector
-	return s, nil
-}
-
-// ToUnifiedSelector adapts legacy delegation fields to resource.Selector.
-// Query execution and persistence remain host responsibilities.
-func (s ResourceSelector) ToUnifiedSelector(tenantID string) (resourcecore.Selector, error) {
-	legacy := resourcecore.Selector{TenantIDs: legacyValues([]string{tenantID}), AppIDs: legacyValues(s.AppIDs), Kinds: legacyValues(s.Types), ProjectIDs: legacyValues(s.ProjectIDs), IDs: legacyValues(s.IDs)}
-	if s.Unified == nil {
-		return legacy.Normalize()
-	}
-	return legacy.Intersect(*s.Unified)
-}
-
-func legacyValues(values []string) []string {
-	values = normalize(values)
-	if contains(values, "*") {
-		return nil
-	}
-	return values
+func normalizeSelector(s resourcecore.Selector, tenantID string) (resourcecore.Selector, error) {
+	return s.Intersect(resourcecore.Selector{TenantIDs: []string{tenantID}})
 }
 
 func earliest(values ...time.Time) time.Time {
@@ -507,16 +455,6 @@ func earliest(values ...time.Time) time.Time {
 		}
 	}
 	return result
-}
-func cloneStrings(in map[string]string) map[string]string {
-	if in == nil {
-		return nil
-	}
-	out := make(map[string]string, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
-	return out
 }
 func grantEvent(action string, g Grant, actor string, at time.Time, version uint64) audit.Event {
 	return audit.Event{Category: audit.CategoryDelegation, Action: action, Outcome: audit.OutcomeSuccess, TenantID: g.TenantID, AppID: g.AppID, Actor: audit.Identity{ID: actor, TenantID: g.TenantID}, Subject: audit.Identity{Type: string(g.Subject.Type), ID: g.Subject.ID, TenantID: g.TenantID}, DelegationID: g.ID, StateVersion: version, At: at}
@@ -552,14 +490,14 @@ func NewValidator(provider StateProvider, now func() time.Time) (*Validator, err
 	}
 	return &Validator{provider: provider, now: now}, nil
 }
-func (v *Validator) ValidateDelegation(ctx context.Context, actor, subject core.Subject, audience string, scopes []string) (core.DelegationApproval, error) {
+func (v *Validator) ValidateDelegation(ctx context.Context, actor, subject authn.Principal, audience string, scopes []string) (core.DelegationApproval, error) {
 	state, err := v.provider.DelegationState(ctx, actor.TenantID)
 	if err != nil {
 		return core.DelegationApproval{}, err
 	}
 	for _, g := range state.Grants {
 		if g.Actor.ID == actor.ID && g.Subject.ID == subject.ID {
-			match, e := Evaluate(state, g.ID, actor, subject, audience, scopes, core.Resource{}, v.now())
+			match, e := Evaluate(state, g.ID, actor, subject, audience, scopes, resourcecore.Resource{}, v.now())
 			if e == nil {
 				return core.DelegationApproval{ID: match.ID, Scopes: append([]string(nil), match.Scopes...), ExpiresAt: match.ExpiresAt}, nil
 			}
@@ -567,16 +505,7 @@ func (v *Validator) ValidateDelegation(ctx context.Context, actor, subject core.
 	}
 	return core.DelegationApproval{}, ErrNotFound
 }
-func (v *Validator) ValidateDelegationAccess(ctx context.Context, id string, actor, subject core.Subject, permission string, resource core.Resource) error {
-	state, err := v.provider.DelegationState(ctx, actor.TenantID)
-	if err != nil {
-		return err
-	}
-	_, err = Evaluate(state, id, actor, subject, "", []string{permission}, resource, v.now())
-	return err
-}
-
-func (v *Validator) EvaluateDelegationAccess(ctx context.Context, id string, actor, subject core.Subject, permission string, resource core.Resource) (core.DelegationAccess, error) {
+func (v *Validator) EvaluateDelegationAccess(ctx context.Context, id string, actor, subject authn.Principal, permission string, resource resourcecore.Resource) (core.DelegationAccess, error) {
 	state, err := v.provider.DelegationState(ctx, actor.TenantID)
 	if err != nil {
 		return core.DelegationAccess{}, err
@@ -594,22 +523,13 @@ func (v *Validator) EvaluateDelegationAccess(ctx context.Context, id string, act
 	return access, nil
 }
 
-// SecurityContext projects an active RunAs session into authentication context data.
-func (s RunAsSession) SecurityContext(assurance int) authn.SecurityContext {
-	context, err := s.SecurityContextAt(time.Now(), assurance)
-	if err != nil {
-		return authn.SecurityContext{}
-	}
-	return context
-}
-
 // SecurityContextAt rejects ended and expired RunAs sessions before projection.
 func (s RunAsSession) SecurityContextAt(now time.Time, assurance int) (authn.SecurityContext, error) {
 	if !s.EndedAt.IsZero() || s.ExpiresAt.IsZero() || !now.Before(s.ExpiresAt) {
 		return authn.SecurityContext{}, ErrDenied
 	}
-	subject := authn.Principal{Type: authn.PrincipalType(s.Subject.Type), ID: s.Subject.ID, TenantID: s.TenantID, Attributes: map[string]any{}}
-	actor := authn.Principal{Type: authn.PrincipalType(s.Actor.Type), ID: s.Actor.ID, TenantID: s.TenantID}
+	subject := s.Subject.Clone()
+	actor := s.Actor.Clone()
 	subject.Actor = &actor
-	return authn.SecurityContext{Principal: subject, Credential: authn.CredentialContext{Kind: authn.CredentialSession, SessionID: s.ID, DelegationID: s.DelegationID, ScopeBound: true, Scopes: append([]string(nil), s.EffectiveScopes...), AudienceBound: len(s.EffectiveAudiences) > 0, Audience: append([]string(nil), s.EffectiveAudiences...), ExpiresAt: s.ExpiresAt, Evidence: []authn.AuthenticationEvidence{{Method: authn.MethodSession, Assurance: assurance, AuthenticatedAt: s.StartedAt}}}}, nil
+	return authn.SecurityContext{Principal: subject, Credential: authn.CredentialContext{Kind: authn.CredentialSession, SessionID: s.ID, DelegationID: s.DelegationID, ScopeUnrestricted: false, Scopes: append([]string(nil), s.EffectiveScopes...), AudienceUnrestricted: false, Audience: append([]string(nil), s.EffectiveAudiences...), ExpiresAt: s.ExpiresAt, Evidence: []authn.AuthenticationEvidence{{Method: authn.MethodSession, Assurance: assurance, AuthenticatedAt: s.StartedAt}}}}, nil
 }

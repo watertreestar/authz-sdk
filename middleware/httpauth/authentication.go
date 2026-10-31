@@ -46,9 +46,6 @@ func Authentication(manager AuthenticationManager, config RequestConfig, respond
 				return
 			}
 			security := result.SecurityContext
-			if security.Principal.ID == "" {
-				security.Principal = result.Principal.Clone()
-			}
 			ctx := WithSecurityContext(request.Context(), security)
 			next.ServeHTTP(writer, request.WithContext(ctx))
 		})

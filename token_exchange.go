@@ -1,14 +1,14 @@
 package authz
 
 import (
+	authn "authz-sdk/authn"
+	"authz-sdk/authn/lifetime"
+	"authz-sdk/sdkerr"
 	"context"
 	"fmt"
 	"sort"
 	"strings"
 	"time"
-
-	"authz-sdk/authn/lifetime"
-	"authz-sdk/sdkerr"
 )
 
 type DelegationApproval struct {
@@ -18,14 +18,14 @@ type DelegationApproval struct {
 }
 
 type DelegationValidator interface {
-	ValidateDelegation(ctx context.Context, actor, subject Subject, targetAudience string, requestedScopes []string) (DelegationApproval, error)
+	ValidateDelegation(ctx context.Context, actor, subject authn.Principal, targetAudience string, requestedScopes []string) (DelegationApproval, error)
 }
 
 type TokenExchangeRequest struct {
 	SubjectToken   string
 	SourceAudience string
 	TargetAudience string
-	Actor          Subject
+	Actor          authn.Principal
 	Scopes         []string
 }
 
@@ -57,7 +57,7 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, request TokenExchan
 	if err := identity.Validate(request.SourceAudience, now); err != nil {
 		return IssuedToken{}, err
 	}
-	if request.Actor.Type != SubjectService || request.Actor.ID == "" || request.Actor.TenantID == "" || identity.Subject.TenantID == "" || request.Actor.TenantID != identity.Subject.TenantID {
+	if request.Actor.Type != authn.PrincipalService || request.Actor.ID == "" || request.Actor.TenantID == "" || identity.Subject.TenantID == "" || request.Actor.TenantID != identity.Subject.TenantID {
 		return IssuedToken{}, fmt.Errorf("%w: actor and subject must share a tenant", ErrInvalidTokenIdentity)
 	}
 	approval, err := s.validator.ValidateDelegation(ctx, request.Actor, identity.Subject, request.TargetAudience, request.Scopes)

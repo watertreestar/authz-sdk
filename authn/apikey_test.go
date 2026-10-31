@@ -50,7 +50,7 @@ func TestAPIKeyAuthenticator(t *testing.T) {
 			if result.Err != nil && strings.Contains(result.Err.Error(), "secret-value") {
 				t.Fatal("raw key leaked")
 			}
-			if tt.status == AuthAuthenticated && (verifier.raw != "key" || result.Method != MethodAPIKey || result.Assurance != 2) {
+			if tt.status == AuthAuthenticated && (verifier.raw != "key" || result.SecurityContext.Credential.Evidence[0].Method != MethodAPIKey || result.SecurityContext.EffectiveAssurance() != 2) {
 				t.Fatalf("result=%#v raw=%q", result, verifier.raw)
 			}
 		})

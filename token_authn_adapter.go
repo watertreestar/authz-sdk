@@ -48,7 +48,7 @@ func (a *TokenAuthnAdapter) VerifyBearer(ctx context.Context, rawToken, expected
 		return authn.BearerIdentity{}, err
 	}
 	return authn.BearerIdentity{
-		Principal:       identity.Principal(),
+		Principal:       identity.Subject.Clone(),
 		Scopes:          append([]string(nil), identity.Scopes...),
 		Audience:        append([]string(nil), identity.Audience...),
 		Issuer:          identity.Issuer,

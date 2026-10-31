@@ -27,7 +27,7 @@ func TestResourceValidationAndURI(t *testing.T) {
 }
 
 func TestSelectorNormalizeMatchContainsAndIntersect(t *testing.T) {
-	selector := Selector{Kind: "order", TenantIDs: []string{"tenant-1", " tenant-1 "}, AppIDs: []string{"orders"}, Namespace: "sales", IDs: []string{"o-1", "o-2"}, Predicates: []Predicate{
+	selector := Selector{Kinds: []string{"order"}, TenantIDs: []string{"tenant-1", " tenant-1 "}, AppIDs: []string{"orders"}, Namespaces: []string{"sales"}, IDs: []string{"o-1", "o-2"}, Predicates: []Predicate{
 		{Attribute: "region", Type: ValueString, Operator: OpEqual, StringValue: "cn"},
 		{Attribute: "amount", Type: ValueNumber, Operator: OpAtLeast, NumberValue: 100},
 		{Attribute: "active", Type: ValueBool, Operator: OpEqual, BoolValue: true},
@@ -56,14 +56,16 @@ func TestSelectorNormalizeMatchContainsAndIntersect(t *testing.T) {
 	}
 }
 
-func TestSelectorInvalidPredicateAndLegacyAttributes(t *testing.T) {
+func TestSelectorTypedPredicates(t *testing.T) {
 	if err := (Selector{Predicates: []Predicate{{Attribute: "x", Type: ValueString, Operator: Operator("unknown"), StringValue: "x"}}}).Validate(); !errors.Is(err, ErrSelectorInvalid) {
 		t.Fatalf("expected operator rejection, got %v", err)
 	}
-	if err := (Selector{Attributes: map[string]any{"unsupported": struct{}{}}}).Validate(); !errors.Is(err, ErrSelectorInvalid) {
-		t.Fatalf("expected type rejection, got %v", err)
-	}
-	selector := Selector{Attributes: map[string]any{"region": "cn", "count": 2, "active": true, "tags": []string{"a"}}}
+	selector := Selector{Predicates: []Predicate{
+		{Attribute: "region", Type: ValueString, Operator: OpEqual, StringValue: "cn"},
+		{Attribute: "count", Type: ValueNumber, Operator: OpEqual, NumberValue: 2},
+		{Attribute: "active", Type: ValueBool, Operator: OpEqual, BoolValue: true},
+		{Attribute: "tags", Type: ValueStringSet, Operator: OpContainsAll, StringValues: []string{"a"}},
+	}}
 	matched, err := selector.Match(Resource{Kind: "item", ID: "1", Attributes: map[string]any{"region": "cn", "count": 2.0, "active": true, "tags": []any{"a", "b"}}})
 	if err != nil || !matched {
 		t.Fatalf("matched=%v err=%v", matched, err)

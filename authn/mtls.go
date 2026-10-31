@@ -64,9 +64,9 @@ func (a *MTLSAuthenticator) Authenticate(ctx context.Context, req AuthRequest) A
 	}
 	return AuthenticatedContext(SecurityContext{
 		Principal: identity.Principal.Clone(),
-		Credential: CredentialContext{
+		Credential: CredentialContext{ScopeUnrestricted: true, AudienceUnrestricted: true,
 			Kind: CredentialMTLS, CredentialID: credentialID,
 			Evidence: []AuthenticationEvidence{{Method: MethodMTLS, Assurance: identity.Assurance, AuthenticatedAt: authenticatedAt}},
 		},
-	}, MethodMTLS, identity.Assurance)
+	})
 }

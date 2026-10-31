@@ -61,22 +61,10 @@ type Installation struct {
 	InstalledAt      time.Time     `json:"installed_at,omitempty"`
 }
 
-type Delegation struct {
-	ID         string    `json:"id"`
-	TenantID   string    `json:"tenant_id"`
-	AppID      string    `json:"app_id"`
-	SubjectID  string    `json:"subject_id"`
-	Audience   string    `json:"audience"`
-	Scopes     []string  `json:"scopes"`
-	ExpiresAt  time.Time `json:"expires_at"`
-	ApprovedBy string    `json:"approved_by,omitempty"`
-}
-
 type State struct {
 	Version       uint64         `json:"version"`
 	Apps          []App          `json:"apps,omitempty"`
 	Installations []Installation `json:"installations,omitempty"`
-	Delegations   []Delegation   `json:"delegations,omitempty"`
 	AppGrants     []AppGrant     `json:"app_grants,omitempty"`
 }
 
@@ -94,11 +82,6 @@ func (s State) Clone() State {
 		installation.Audiences = append([]string(nil), installation.Audiences...)
 		installation.Projects = append([]string(nil), installation.Projects...)
 		out.Installations[i] = installation
-	}
-	out.Delegations = make([]Delegation, len(s.Delegations))
-	for i, delegation := range s.Delegations {
-		delegation.Scopes = append([]string(nil), delegation.Scopes...)
-		out.Delegations[i] = delegation
 	}
 	out.AppGrants = make([]AppGrant, len(s.AppGrants))
 	for i, appGrant := range s.AppGrants {

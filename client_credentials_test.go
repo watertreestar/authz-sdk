@@ -1,12 +1,12 @@
 package authz
 
 import (
+	authn "authz-sdk/authn"
+	"authz-sdk/authn/lifetime"
 	"context"
 	"errors"
 	"testing"
 	"time"
-
-	"authz-sdk/authn/lifetime"
 )
 
 type fakeClientCredentialVerifier struct {
@@ -45,7 +45,7 @@ func TestClientCredentialsService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if issued.Value != "token" || issuer.request.TTL != ttl || issued.Identity.Subject.Type != SubjectService || issued.Identity.Subject.ID != "svc" || len(issued.Identity.Scopes) != 1 || issued.Identity.ExpiresAt != now.Add(ttl) {
+	if issued.Value != "token" || issuer.request.TTL != ttl || issued.Identity.Subject.Type != authn.PrincipalService || issued.Identity.Subject.ID != "svc" || len(issued.Identity.Scopes) != 1 || issued.Identity.ExpiresAt != now.Add(ttl) {
 		t.Fatalf("issued=%#v request=%#v", issued, issuer.request)
 	}
 }
@@ -92,12 +92,12 @@ func TestClientCredentialsServiceRejectsInvalidCredentialAndScope(t *testing.T) 
 }
 
 func TestMergeIssuedIdentity(t *testing.T) {
-	base := TokenIdentity{Subject: Subject{Type: SubjectService, ID: "svc", TenantID: "t1"}, ExpiresAt: time.Now().Add(time.Hour)}
+	base := TokenIdentity{AuthenticatedAt: time.Unix(1700000000, 0), AuthenticationMethods: []string{"password"}, AuthenticationAssurance: 1, Subject: authn.Principal{Type: authn.PrincipalService, ID: "svc", TenantID: "t1"}, ExpiresAt: time.Now().Add(time.Hour)}
 	merged, err := mergeIssuedIdentity(base, TokenIdentity{Issuer: "issuer", TokenID: "jti", IssuedAt: time.Now(), NotBefore: time.Now(), ExpiresAt: base.ExpiresAt.Add(-time.Minute), AuthenticationVersion: 2})
 	if err != nil || merged.Subject.ID != "svc" || merged.TokenID != "jti" || merged.AuthenticationVersion != 2 {
 		t.Fatalf("merged = %#v, %v", merged, err)
 	}
-	changed := TokenIdentity{Subject: Subject{Type: SubjectService, ID: "other", TenantID: "t1"}}
+	changed := TokenIdentity{AuthenticatedAt: time.Unix(1700000000, 0), AuthenticationMethods: []string{"password"}, AuthenticationAssurance: 1, Subject: authn.Principal{Type: authn.PrincipalService, ID: "other", TenantID: "t1"}}
 	if _, err := mergeIssuedIdentity(base, changed); !errors.Is(err, ErrTokenIssuance) {
 		t.Fatalf("changed subject = %v", err)
 	}
@@ -105,7 +105,7 @@ func TestMergeIssuedIdentity(t *testing.T) {
 		t.Fatalf("extended lifetime = %v", err)
 	}
 	protected := TokenIdentity{
-		Subject: Subject{Type: SubjectUser, ID: "u1", TenantID: "t1"},
+		Subject: authn.Principal{Type: authn.PrincipalUser, ID: "u1", TenantID: "t1"},
 		Scopes:  []string{"order:read"}, Audience: []string{"orders"}, AppID: "pc",
 		DelegationID: "d1", AuthenticatedAt: time.Unix(1_800_000_000, 0),
 		AuthenticationMethods: []string{"password", "totp"}, AuthenticationAssurance: 2,

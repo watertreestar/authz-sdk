@@ -1,29 +1,11 @@
 package httpauth
 
 import (
+	"authz-sdk/authn"
+	authorization "authz-sdk/authz"
 	"context"
 	"testing"
-
-	authz "authz-sdk"
-	"authz-sdk/authn"
 )
-
-func TestPrincipalContextIsolation(t *testing.T) {
-	original := authn.Principal{Type: authn.PrincipalUser, ID: "u1", Attributes: map[string]any{"role": "admin"}, Methods: []authn.AuthMethod{authn.MethodSession}}
-	ctx := WithPrincipal(context.Background(), original)
-	original.Attributes["role"] = "changed"
-	original.Methods[0] = authn.MethodBearer
-
-	principal, ok := PrincipalFromContext(ctx)
-	if !ok || principal.Attributes["role"] != "admin" || principal.Methods[0] != authn.MethodSession {
-		t.Fatalf("principal = %#v, ok = %v", principal, ok)
-	}
-	principal.Attributes["role"] = "again"
-	second, _ := PrincipalFromContext(ctx)
-	if second.Attributes["role"] != "admin" {
-		t.Fatal("context principal was mutated by caller")
-	}
-}
 
 func TestSecurityContextIsolation(t *testing.T) {
 	original := authn.SecurityContext{
@@ -49,7 +31,7 @@ func TestSecurityContextIsolation(t *testing.T) {
 }
 
 func TestDecisionContextIsolation(t *testing.T) {
-	original := authz.Decision{Allowed: true, Constraints: []authz.Constraint{{Kind: "limit", Attributes: map[string]any{"scope": "own"}}}}
+	original := authorization.Decision{Effect: authorization.EffectAllow, Constraints: []authorization.Constraint{{Kind: "limit", Attributes: map[string]any{"scope": "own"}}}}
 	ctx := WithDecision(context.Background(), original)
 	original.Constraints[0].Attributes["scope"] = "changed"
 
@@ -62,7 +44,7 @@ func TestDecisionContextIsolation(t *testing.T) {
 func TestContextValuesMissingAndUnrelated(t *testing.T) {
 	type otherKey string
 	ctx := context.WithValue(context.Background(), otherKey("principal"), authn.Principal{ID: "forged"})
-	if _, ok := PrincipalFromContext(ctx); ok {
+	if _, ok := SecurityContextFromContext(ctx); ok {
 		t.Fatal("accepted unrelated principal value")
 	}
 	if _, ok := DecisionFromContext(ctx); ok {

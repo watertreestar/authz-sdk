@@ -39,15 +39,6 @@ func (c *StepUpChallenge) Error() string {
 
 func (c *StepUpChallenge) Unwrap() error { return ErrStepUpRequired }
 
-// Is keeps the former insufficient-assurance contract compatible while also
-// allowing callers to identify the broader Step-up condition.
-func (c *StepUpChallenge) Is(target error) bool {
-	if target == ErrStepUpRequired {
-		return true
-	}
-	return target == ErrInsufficientAssurance && c.CurrentAssurance < c.Requirement.MinimumAssurance
-}
-
 // EvaluateStepUp deterministically checks assurance, methods and freshness.
 // It never initiates a login/MFA flow and never stores challenge state.
 func EvaluateStepUp(context SecurityContext, requirement StepUpRequirement, now time.Time) error {
@@ -63,11 +54,6 @@ func EvaluateStepUp(context SecurityContext, requirement StepUpRequirement, now 
 	}
 
 	evidence := append([]AuthenticationEvidence(nil), context.Credential.Evidence...)
-	if len(evidence) == 0 {
-		for _, method := range context.Principal.Methods {
-			evidence = append(evidence, AuthenticationEvidence{Method: method, Assurance: context.Principal.Assurance})
-		}
-	}
 
 	currentAssurance := 0
 	methods := make([]AuthMethod, 0, len(evidence))
@@ -90,9 +76,6 @@ func EvaluateStepUp(context SecurityContext, requirement StepUpRequirement, now 
 		if recent && proof.Assurance > recentAssurance {
 			recentAssurance = proof.Assurance
 		}
-	}
-	if context.Principal.Assurance > currentAssurance {
-		currentAssurance = context.Principal.Assurance
 	}
 
 	missing := make([]AuthMethod, 0)

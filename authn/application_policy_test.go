@@ -17,7 +17,7 @@ func TestApplicationPolicyMachineAndManager(t *testing.T) {
 	}
 	policy, _ = state.Find("t1", "pc")
 	principal := Principal{Type: PrincipalUser, ID: "u1", TenantID: "t1"}
-	result := Authenticated(principal, MethodPassword, 1)
+	result := authenticatedProof(principal, MethodPassword, 1)
 	result.SecurityContext.Credential.Evidence[0].AuthenticatedAt = now
 	manager := mustManager(t, ModeFirst, fakeAuthenticator{name: "password", method: MethodPassword, result: result}, fakeAuthenticator{name: "bearer", method: MethodBearer, result: NotApplicable()})
 	authenticated := manager.Authenticate(context.Background(), AuthRequest{TenantID: "t1", AppID: "pc", Credentials: []Credential{{Kind: CredentialPassword}}, ApplicationPolicy: &policy})
@@ -42,7 +42,7 @@ func TestApplicationPolicyRejectsMissingFreshRequiredEvidence(t *testing.T) {
 	now := time.Now()
 	policy := ApplicationAuthPolicy{TenantID: "t1", AppID: "pc", Mode: ModeFirst, Status: ApplicationPolicyActive, Methods: []AuthMethodPolicy{{Method: MethodPassword, Enabled: true, Required: true, MinimumAssurance: 2, MaximumAge: time.Minute}}}
 	principal := Principal{Type: PrincipalUser, ID: "u1", TenantID: "t1"}
-	manager := mustManager(t, ModeFirst, fakeAuthenticator{name: "password", method: MethodPassword, result: Authenticated(principal, MethodPassword, 1)})
+	manager := mustManager(t, ModeFirst, fakeAuthenticator{name: "password", method: MethodPassword, result: authenticatedProof(principal, MethodPassword, 1)})
 	result := manager.Authenticate(context.Background(), AuthRequest{TenantID: "t1", AppID: "pc", ApplicationPolicy: &policy})
 	if result.Status != AuthRejected {
 		t.Fatalf("result=%#v now=%v", result, now)
@@ -86,7 +86,7 @@ func TestApplicationPolicyValidatesActualEvidenceAndRegisteredAuthenticators(t *
 	now := time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC)
 	policy := ApplicationAuthPolicy{TenantID: "t", AppID: "pc", Mode: ModeFirst, Status: ApplicationPolicyActive, Methods: []AuthMethodPolicy{{Method: MethodPassword, Enabled: true, Provider: "local", MinimumAssurance: 2, MaximumAge: time.Minute}}}
 	principal := Principal{Type: PrincipalUser, ID: "u", TenantID: "t"}
-	result := Authenticated(principal, MethodPassword, 1)
+	result := authenticatedProof(principal, MethodPassword, 1)
 	result.SecurityContext.Credential.Evidence[0] = AuthenticationEvidence{Method: MethodPassword, Provider: "local", Assurance: 1, AuthenticatedAt: now}
 	manager, err := NewManagerWithOptions(ModeFirst, []Authenticator{fakeAuthenticator{name: "password", method: MethodPassword, result: result}}, WithManagerClock(func() time.Time { return now }))
 	if err != nil {
@@ -97,7 +97,7 @@ func TestApplicationPolicyValidatesActualEvidenceAndRegisteredAuthenticators(t *
 		t.Fatalf("result=%#v", authenticated)
 	}
 
-	result = Authenticated(principal, MethodPassword, 2)
+	result = authenticatedProof(principal, MethodPassword, 2)
 	result.SecurityContext.Credential.Evidence[0] = AuthenticationEvidence{Method: MethodPassword, Provider: "local", Assurance: 2, AuthenticatedAt: now}
 	manager, _ = NewManagerWithOptions(ModeFirst, []Authenticator{fakeAuthenticator{name: "password", method: MethodPassword, result: result}}, WithManagerClock(func() time.Time { return now }))
 	if authenticated := manager.Authenticate(context.Background(), request); authenticated.Status != AuthAuthenticated {

@@ -8,7 +8,6 @@ var (
 	ErrExpiredCredentials        = sdkerr.New(sdkerr.CodeAuthExpiredCredentials, sdkerr.ClassUnauthenticated, "expired credentials")
 	ErrCredentialConflict        = sdkerr.New(sdkerr.CodeAuthCredentialConflict, sdkerr.ClassUnauthenticated, "credential conflict")
 	ErrAudienceMismatch          = sdkerr.New(sdkerr.CodeAuthAudienceMismatch, sdkerr.ClassUnauthenticated, "audience mismatch")
-	ErrInsufficientAssurance     = sdkerr.New(sdkerr.CodeAuthInsufficientAssurance, sdkerr.ClassUnauthenticated, "insufficient authentication assurance")
 	ErrTenantBoundary            = sdkerr.New(sdkerr.CodeAuthTenantBoundary, sdkerr.ClassPermissionDenied, "tenant boundary violation")
 	ErrUnsupportedPrincipal      = sdkerr.New(sdkerr.CodeAuthUnsupportedPrincipal, sdkerr.ClassInvalidArgument, "unsupported principal")
 	ErrSessionNotFound           = sdkerr.New(sdkerr.CodeSessionNotFound, sdkerr.ClassNotFound, "session not found")

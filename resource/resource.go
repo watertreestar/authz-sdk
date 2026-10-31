@@ -22,11 +22,6 @@ type Resource struct {
 
 // Selector describes a structured subset of resources.
 type Selector struct {
-	// Kind, Namespace and Attributes are retained for source compatibility and
-	// are folded into their structured counterparts by Normalize.
-	Kind       string
-	Namespace  string
-	Attributes map[string]any
 	TenantIDs  []string
 	AppIDs     []string
 	Kinds      []string

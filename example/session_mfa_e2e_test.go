@@ -21,11 +21,12 @@ func TestSessionMFAApplicationPolicyAndStepUp(t *testing.T) {
 	now := time.Date(2026, 10, 31, 8, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
 	machine := sessionstate.NewMachine(clock)
-	principal := authn.Principal{Type: authn.PrincipalUser, ID: "alice", TenantID: "tenant-1", Assurance: 1}
+	principal := authn.Principal{Type: authn.PrincipalUser, ID: "alice", TenantID: "tenant-1"}
 	state, _, err := machine.Create(sessionstate.State{}, sessionstate.Record{
 		ID: "session-1", Principal: principal, TenantID: "tenant-1", AppID: "admin-web", Kind: "browser",
+		Evidence:  []authn.AuthenticationEvidence{{Method: authn.MethodSession, Assurance: 1, AuthenticatedAt: now.Add(-5 * time.Minute)}},
 		ExpiresAt: now.Add(time.Hour), AuthenticatedAt: now.Add(-5 * time.Minute),
-		ScopeBound: true, Scopes: []string{"admin:read"}, AudienceBound: true, Audience: []string{"admin-api"},
+		ScopeUnrestricted: false, Scopes: []string{"admin:read"}, AudienceUnrestricted: false, Audience: []string{"admin-api"},
 	}, "alice")
 	if err != nil {
 		t.Fatal(err)

@@ -149,14 +149,6 @@ func (m *Machine) Approve(s State, id, actor string) (State, []audit.Event, erro
 	}
 	return m.set(s, i, StatusApproved, "recovery.approved", actor)
 }
-func (m *Machine) Complete(s State, id, actor string) (State, []Effect, []audit.Event, error) {
-	i := idx(s, id)
-	if i < 0 {
-		return s, nil, nil, ErrNotFound
-	}
-	return s, nil, []audit.Event{m.denied("recovery.complete", s.Requests[i], actor, ErrProofRequired)}, ErrProofRequired
-}
-
 func (m *Machine) PrepareCredentialReplacement(s State, id, credentialKind, actor string) (State, []Effect, []audit.Event, error) {
 	i := idx(s, id)
 	if i < 0 {

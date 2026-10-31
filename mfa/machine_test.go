@@ -17,9 +17,6 @@ func TestTOTPReplayAndSecretBoundary(t *testing.T) {
 	secret := []byte("12345678901234567890")
 	code := totpCode(secret, uint64(now.Unix()/30), TOTPParameters{Digits: 6, Period: 30, Algorithm: "SHA1", Skew: 1})
 	provider := SecretProviderFunc(func(context.Context, string) ([]byte, error) { return append([]byte(nil), secret...), nil })
-	if _, _, err = m.Activate(state, "e", "admin"); !errors.Is(err, ErrProofRequired) {
-		t.Fatalf("expected proof required, got %v", err)
-	}
 	state, _, err = m.ActivateTOTP(context.Background(), state, "e", code, provider, "admin")
 	if err != nil {
 		t.Fatal(err)

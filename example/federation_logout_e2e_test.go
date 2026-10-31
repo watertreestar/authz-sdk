@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -131,14 +132,22 @@ func (r exampleClientAssertionKeys) ResolveClientKey(_ context.Context, _ string
 	return key, nil
 }
 
-type exampleReplayCache struct{ used map[string]struct{} }
+// In-memory host adapter. Production hosts need an atomic shared store (for
+// example SET NX with expiry), not a process-local map in a multi-node service.
+type exampleReplayCache struct {
+	mu   sync.Mutex
+	used map[string]time.Time
+	now  func() time.Time
+}
 
-func (c *exampleReplayCache) ValidateAssertionID(_ context.Context, clientID, tokenID string, _ time.Time) error {
+func (c *exampleReplayCache) ValidateAssertionID(_ context.Context, clientID, tokenID string, retainUntil time.Time) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	key := clientID + ":" + tokenID
-	if _, exists := c.used[key]; exists {
+	if deadline, exists := c.used[key]; exists && c.now().Before(deadline) {
 		return errors.New("assertion already used")
 	}
-	c.used[key] = struct{}{}
+	c.used[key] = retainUntil
 	return nil
 }
 
@@ -153,7 +162,7 @@ func TestPrivateKeyJWTAlgorithmsReplayAndLogoutScopes(t *testing.T) {
 		"ed-client":  {ID: "ed-client", TenantID: "acme", Enabled: true},
 		"rsa-client": {ID: "rsa-client", TenantID: "acme", Enabled: true},
 	}}
-	replay := &exampleReplayCache{used: map[string]struct{}{}}
+	replay := &exampleReplayCache{used: map[string]time.Time{}, now: func() time.Time { return now }}
 	verifier, err := clientassertion.NewVerifier(clientassertion.Config{
 		Audience: "https://auth.example/token", AllowedAlgorithms: []keyring.Algorithm{keyring.AlgorithmEdDSA, keyring.AlgorithmRS256},
 		Keys: keys, Clients: clients, Replay: replay, MaxTTL: time.Minute, Clock: func() time.Time { return now },

@@ -152,7 +152,7 @@ func TestAccessTokenIdentityValidationAndProjection(t *testing.T) {
 func TestSubjectAuthenticationFromSecurityContextIsConservative(t *testing.T) {
 	now := time.Date(2026, 10, 30, 8, 0, 0, 0, time.UTC)
 	security := authn.SecurityContext{
-		Principal: authn.Principal{Type: authn.PrincipalUser, ID: "user-1", TenantID: "tenant-1", Assurance: 1},
+		Principal: authn.Principal{Type: authn.PrincipalUser, ID: "user-1", TenantID: "tenant-1"},
 		Credential: authn.CredentialContext{Evidence: []authn.AuthenticationEvidence{
 			{Method: authn.MethodPassword, Assurance: 1, AuthenticatedAt: now.Add(-time.Hour)},
 			{Method: authn.MethodTOTP, Assurance: 2, AuthenticatedAt: now.Add(-time.Minute)},

@@ -13,16 +13,16 @@ import (
 const CredentialAPIKey = "api_key"
 
 type APIKeyIdentity struct {
-	Principal       Principal
-	CredentialID    string
-	ScopeBound      bool
-	Scopes          []string
-	AudienceBound   bool
-	Audience        []string
-	ExpiresAt       time.Time
-	AuthenticatedAt time.Time
-	Revoked         bool
-	Assurance       int
+	Principal            Principal
+	CredentialID         string
+	ScopeUnrestricted    bool
+	Scopes               []string
+	AudienceUnrestricted bool
+	Audience             []string
+	ExpiresAt            time.Time
+	AuthenticatedAt      time.Time
+	Revoked              bool
+	Assurance            int
 }
 
 type APIKeyVerifier interface {
@@ -90,10 +90,10 @@ func (a *APIKeyAuthenticator) Authenticate(ctx context.Context, req AuthRequest)
 		Principal: identity.Principal.Clone(),
 		Credential: CredentialContext{
 			Kind: CredentialAPIKey, CredentialID: identity.CredentialID,
-			ScopeBound: identity.ScopeBound, Scopes: append([]string(nil), identity.Scopes...),
-			AudienceBound: identity.AudienceBound, Audience: append([]string(nil), identity.Audience...),
+			ScopeUnrestricted: identity.ScopeUnrestricted, Scopes: append([]string(nil), identity.Scopes...),
+			AudienceUnrestricted: identity.AudienceUnrestricted, Audience: append([]string(nil), identity.Audience...),
 			ExpiresAt: identity.ExpiresAt,
 			Evidence:  []AuthenticationEvidence{{Method: MethodAPIKey, Assurance: identity.Assurance, AuthenticatedAt: authenticatedAt}},
 		},
-	}, MethodAPIKey, identity.Assurance)
+	})
 }

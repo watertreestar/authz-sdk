@@ -189,7 +189,7 @@ func evaluateApplicationPolicy(context SecurityContext, policy ApplicationAuthPo
 
 func (m *Manager) authenticateFirst(ctx context.Context, req AuthRequest) AuthResult {
 	for _, authenticator := range m.authenticators {
-		result := normalizeResult(authenticator, authenticator.Authenticate(ctx, req))
+		result := normalizeResult(authenticator.Authenticate(ctx, req))
 		switch result.Status {
 		case AuthNotApplicable:
 			continue
@@ -207,7 +207,7 @@ func (m *Manager) authenticateFirst(ctx context.Context, req AuthRequest) AuthRe
 func (m *Manager) authenticateAny(ctx context.Context, req AuthRequest) AuthResult {
 	var merged *AuthResult
 	for _, authenticator := range m.authenticators {
-		result := normalizeResult(authenticator, authenticator.Authenticate(ctx, req))
+		result := normalizeResult(authenticator.Authenticate(ctx, req))
 		switch result.Status {
 		case AuthNotApplicable:
 			continue
@@ -240,7 +240,7 @@ func (m *Manager) authenticateAny(ctx context.Context, req AuthRequest) AuthResu
 func (m *Manager) authenticateAll(ctx context.Context, req AuthRequest) AuthResult {
 	var merged *AuthResult
 	for _, authenticator := range m.authenticators {
-		result := normalizeResult(authenticator, authenticator.Authenticate(ctx, req))
+		result := normalizeResult(authenticator.Authenticate(ctx, req))
 		if result.Status == AuthNotApplicable {
 			return Rejected(fmt.Errorf("%w: %s", ErrNoCredentials, authenticator.Name()))
 		}
@@ -269,23 +269,18 @@ func (m *Manager) authenticateAll(ctx context.Context, req AuthRequest) AuthResu
 	return validateResult(req, *merged, true, m.now())
 }
 
-func normalizeResult(authenticator Authenticator, result AuthResult) AuthResult {
-	if result.Method == "" {
-		result.Method = authenticator.Method()
-	}
+func normalizeResult(result AuthResult) AuthResult {
 	if result.Status == AuthRejected && result.Err == nil {
 		result.Err = ErrInvalidCredentials
 	}
 	if result.Status == AuthAuthenticated {
-		result.SecurityContext = normalizeSecurityContext(result.SecurityContext, result.Principal, result.Method, result.Assurance)
-		result.Principal = result.SecurityContext.Principal.Clone()
-		result.Assurance = result.SecurityContext.EffectiveAssurance()
+		result.SecurityContext = normalizeSecurityContext(result.SecurityContext)
 	}
 	return result
 }
 
 func validateResult(req AuthRequest, result AuthResult, enforceAssurance bool, now time.Time) AuthResult {
-	principal := result.Principal
+	principal := result.SecurityContext.Principal
 	if principal.Type != PrincipalUser && principal.Type != PrincipalService {
 		return Rejected(fmt.Errorf("%w: %q", ErrUnsupportedPrincipal, principal.Type))
 	}
@@ -295,14 +290,14 @@ func validateResult(req AuthRequest, result AuthResult, enforceAssurance bool, n
 	if req.TenantID != "" && principal.TenantID != req.TenantID {
 		return Rejected(fmt.Errorf("%w: expected %q, got %q", ErrTenantBoundary, req.TenantID, principal.TenantID))
 	}
-	assurance := result.Assurance
-	if principal.Assurance > assurance {
-		assurance = principal.Assurance
+	if len(result.SecurityContext.Credential.Evidence) == 0 {
+		return Rejected(ErrInvalidCredentials)
 	}
-	result.Assurance = assurance
-	result.Principal.Assurance = assurance
-	result.SecurityContext = normalizeSecurityContext(result.SecurityContext, result.Principal, result.Method, assurance)
-	result.SecurityContext.Principal = result.Principal.Clone()
+	for _, proof := range result.SecurityContext.Credential.Evidence {
+		if proof.Method == "" || proof.Assurance <= 0 || proof.AuthenticatedAt.IsZero() || proof.AuthenticatedAt.After(now) {
+			return Rejected(ErrInvalidCredentials)
+		}
+	}
 	if enforceAssurance {
 		requirement := StepUpRequirement{
 			MinimumAssurance: req.RequiredAssurance,
@@ -317,27 +312,15 @@ func validateResult(req AuthRequest, result AuthResult, enforceAssurance bool, n
 }
 
 func mergeAuthenticated(target *AuthResult, incoming AuthResult) error {
-	if !target.Principal.SameIdentity(incoming.Principal) {
+	if !target.SecurityContext.Principal.SameIdentity(incoming.SecurityContext.Principal) {
 		return fmt.Errorf("%w: %s/%s and %s/%s", ErrCredentialConflict,
-			target.Principal.Type, target.Principal.ID,
-			incoming.Principal.Type, incoming.Principal.ID)
+			target.SecurityContext.Principal.Type, target.SecurityContext.Principal.ID,
+			incoming.SecurityContext.Principal.Type, incoming.SecurityContext.Principal.ID)
 	}
-	if !sameActor(target.Principal.Actor, incoming.Principal.Actor) {
+	if !sameActor(target.SecurityContext.Principal.Actor, incoming.SecurityContext.Principal.Actor) {
 		return fmt.Errorf("%w: actor mismatch", ErrCredentialConflict)
 	}
-	for _, method := range incoming.Principal.Methods {
-		target.Principal.Methods = appendMethod(target.Principal.Methods, method)
-	}
-	target.Principal.Methods = appendMethod(target.Principal.Methods, incoming.Method)
-	if incoming.Assurance > target.Assurance {
-		target.Assurance = incoming.Assurance
-	}
-	if incoming.Principal.Assurance > target.Principal.Assurance {
-		target.Principal.Assurance = incoming.Principal.Assurance
-	}
 	target.SecurityContext = mergeSecurityContexts(target.SecurityContext, incoming.SecurityContext)
-	target.Principal = target.SecurityContext.Principal.Clone()
-	target.Assurance = target.SecurityContext.EffectiveAssurance()
 	return nil
 }
 
