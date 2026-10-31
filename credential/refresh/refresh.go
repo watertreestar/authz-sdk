@@ -54,16 +54,20 @@ type Token struct {
 }
 
 type Family struct {
-	ID        string                `json:"id"`
-	Subject   credential.SubjectRef `json:"subject"`
-	Audience  []string              `json:"audience"`
-	Scopes    []string              `json:"scopes,omitempty"`
-	Status    FamilyStatus          `json:"status"`
-	Version   uint64                `json:"version"`
-	CreatedAt time.Time             `json:"created_at"`
-	UpdatedAt time.Time             `json:"updated_at"`
-	ExpiresAt time.Time             `json:"expires_at"`
-	Tokens    []Token               `json:"tokens"`
+	ID                      string                `json:"id"`
+	ClientID                string                `json:"client_id,omitempty"`
+	Subject                 credential.SubjectRef `json:"subject"`
+	Audience                []string              `json:"audience"`
+	Scopes                  []string              `json:"scopes,omitempty"`
+	Status                  FamilyStatus          `json:"status"`
+	Version                 uint64                `json:"version"`
+	CreatedAt               time.Time             `json:"created_at"`
+	UpdatedAt               time.Time             `json:"updated_at"`
+	AuthenticatedAt         time.Time             `json:"authenticated_at,omitempty"`
+	AuthenticationMethods   []string              `json:"authentication_methods,omitempty"`
+	AuthenticationAssurance int                   `json:"authentication_assurance,omitempty"`
+	ExpiresAt               time.Time             `json:"expires_at"`
+	Tokens                  []Token               `json:"tokens"`
 }
 
 type State struct {
@@ -78,6 +82,7 @@ func (s State) Clone() State {
 		out.Families[index] = family
 		out.Families[index].Audience = append([]string(nil), family.Audience...)
 		out.Families[index].Scopes = append([]string(nil), family.Scopes...)
+		out.Families[index].AuthenticationMethods = append([]string(nil), family.AuthenticationMethods...)
 		out.Families[index].Tokens = append([]Token(nil), family.Tokens...)
 	}
 	return out
@@ -119,12 +124,16 @@ type Transition struct {
 }
 
 type IssueRequest struct {
-	Subject      credential.SubjectRef
-	Audience     []string
-	Scopes       []string
-	TTL          time.Duration
-	Actor        string
-	DelegationID string
+	Subject                 credential.SubjectRef
+	ClientID                string
+	Audience                []string
+	Scopes                  []string
+	TTL                     time.Duration
+	Actor                   string
+	DelegationID            string
+	AuthenticatedAt         time.Time
+	AuthenticationMethods   []string
+	AuthenticationAssurance int
 }
 
 type Config struct {
@@ -177,8 +186,11 @@ func (m *Machine) Issue(ctx context.Context, state State, request IssueRequest) 
 		return Transition{State: state}, err
 	}
 	family := Family{
-		ID: familyID, Subject: request.Subject, Audience: append([]string(nil), request.Audience...), Scopes: append([]string(nil), request.Scopes...),
-		Status: FamilyActive, Version: 1, CreatedAt: now, UpdatedAt: now, ExpiresAt: now.Add(request.TTL), Tokens: []Token{token},
+		ID: familyID, ClientID: strings.TrimSpace(request.ClientID), Subject: request.Subject, Audience: append([]string(nil), request.Audience...), Scopes: append([]string(nil), request.Scopes...),
+		Status: FamilyActive, Version: 1, CreatedAt: now, UpdatedAt: now, AuthenticatedAt: request.AuthenticatedAt, AuthenticationMethods: append([]string(nil), request.AuthenticationMethods...), AuthenticationAssurance: request.AuthenticationAssurance, ExpiresAt: now.Add(request.TTL), Tokens: []Token{token},
+	}
+	if family.AuthenticatedAt.IsZero() {
+		family.AuthenticatedAt = now
 	}
 	out := state.Clone()
 	out.Version++
@@ -200,6 +212,16 @@ func (m *Machine) IssueWithPolicy(ctx context.Context, state State, request Issu
 }
 
 func (m *Machine) Rotate(ctx context.Context, state State, raw, actor string) (Transition, error) {
+	return m.rotate(ctx, state, raw, "", actor, false)
+}
+
+// RotateForClient enforces OAuth client binding before returning a rotated
+// refresh token. Bound families cannot be rotated through another client.
+func (m *Machine) RotateForClient(ctx context.Context, state State, raw, clientID, actor string) (Transition, error) {
+	return m.rotate(ctx, state, raw, strings.TrimSpace(clientID), actor, true)
+}
+
+func (m *Machine) rotate(ctx context.Context, state State, raw, clientID, actor string, enforceClient bool) (Transition, error) {
 	familyID, tokenID, err := parse(raw)
 	if err != nil {
 		return Transition{State: state}, err
@@ -209,6 +231,9 @@ func (m *Machine) Rotate(ctx context.Context, state State, raw, actor string) (T
 		return Transition{State: state}, ErrInvalidToken
 	}
 	family := state.Families[familyAt]
+	if enforceClient && (clientID == "" || family.ClientID == "" || family.ClientID != clientID) {
+		return Transition{State: state}, ErrInvalidToken
+	}
 	now := m.config.Clock().UTC()
 	if family.Status != FamilyActive || !now.Before(family.ExpiresAt) {
 		return Transition{State: state}, ErrInvalidToken

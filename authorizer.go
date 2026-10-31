@@ -7,6 +7,7 @@ import (
 	"authz-sdk/audit"
 	"authz-sdk/authn"
 	authorization "authz-sdk/authz"
+	"authz-sdk/relationship"
 	"authz-sdk/sdkerr"
 )
 
@@ -59,7 +60,10 @@ type Decision struct {
 	Reason      string
 	Constraints []Constraint
 	Source      string
-	AuditEvents []audit.Event
+	// RelationshipProof is the non-secret tuple path returned by a configured
+	// relationship checker. Hosts may persist it with the authorization audit.
+	RelationshipProof []relationship.Tuple
+	AuditEvents       []audit.Event
 }
 
 func (d Decision) IsAllowed() bool {

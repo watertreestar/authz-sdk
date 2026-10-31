@@ -2,11 +2,14 @@ package authz
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"authz-sdk/authn"
 	authorization "authz-sdk/authz"
+	"authz-sdk/relationship"
+	resourcecore "authz-sdk/resource"
 )
 
 type subjectDecisionAuthorizer struct {
@@ -24,6 +27,20 @@ func (s delegationValidatorStub) ValidateDelegationAccess(context.Context, strin
 type delegationEvaluatorStub struct {
 	delegationValidatorStub
 	access DelegationAccess
+}
+
+type relationshipCheckerStub struct {
+	decisions map[string]relationship.Decision
+	err       error
+	calls     []relationship.CheckRequest
+}
+
+func (s *relationshipCheckerStub) Check(_ context.Context, request relationship.CheckRequest) (relationship.Decision, error) {
+	s.calls = append(s.calls, request)
+	if s.err != nil {
+		return relationship.Decision{}, s.err
+	}
+	return s.decisions[request.Subject.ID], nil
 }
 
 func (s delegationEvaluatorStub) EvaluateDelegationAccess(context.Context, string, Subject, Subject, string, Resource) (DelegationAccess, error) {
@@ -256,5 +273,90 @@ func TestAuthorizationPipelineImpersonationUsesDedicatedActorPermission(t *testi
 	decision, err := pipeline.AuthorizeSecurity(context.Background(), security, "order:read", Resource{TenantID: "t1", AppID: "orders"})
 	if err != nil || !decision.IsAllowed() || len(base.permissions) != 2 || base.permissions[1] != "iam:impersonate" {
 		t.Fatalf("decision=%#v permissions=%v err=%v", decision, base.permissions, err)
+	}
+}
+
+func TestAuthorizationPipelineComposesSelectorsAndRelationships(t *testing.T) {
+	base := &subjectDecisionAuthorizer{decisions: map[string]Decision{"u1": {Effect: EffectAllow, Source: "rbac"}}}
+	proof := relationship.Tuple{TenantID: "t1", Resource: relationship.Object{Type: "order", ID: "o1"}, Relation: "viewer", Subject: relationship.Subject{Type: "user", ID: "u1"}}
+	checker := &relationshipCheckerStub{decisions: map[string]relationship.Decision{"u1": {Allowed: true, Proof: []relationship.Tuple{proof}}}}
+	mapper := func(subject Subject, _ string, target Resource) (relationship.CheckRequest, error) {
+		return relationship.CheckRequest{TenantID: subject.TenantID, Subject: relationship.Subject{Type: string(subject.Type), ID: subject.ID}, Resource: relationship.Object{Type: target.Type, ID: target.ID}, Relation: "viewer"}, nil
+	}
+	selectors := func(Subject, string, Resource) ([]resourcecore.Selector, error) {
+		return []resourcecore.Selector{
+			{TenantIDs: []string{"t1"}, AppIDs: []string{"orders"}},
+			{Kinds: []string{"order"}, ProjectIDs: []string{"p1"}, IDs: []string{"o1"}},
+		}, nil
+	}
+	pipeline, err := NewAuthorizationPipeline(base, nil, WithRelationshipChecker(checker, mapper), WithResourceSelectorResolver(selectors))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decision, err := pipeline.AuthorizeSecurity(context.Background(), securityForAuthorization([]string{"order:read"}), "order:read", Resource{TenantID: "t1", AppID: "orders", Type: "order", ProjectID: "p1", ID: "o1"})
+	if err != nil || !decision.IsAllowed() || len(decision.RelationshipProof) != 1 || decision.Source != "rbac+resource.selector+relationship" || len(decision.AuditEvents) != 1 || decision.AuditEvents[0].Details["relationship_proof_count"] != "1" {
+		t.Fatalf("decision=%#v err=%v", decision, err)
+	}
+}
+
+func TestAuthorizationPipelineExtensionsFailClosed(t *testing.T) {
+	base := &subjectDecisionAuthorizer{decisions: map[string]Decision{"u1": {Effect: EffectAllow, Source: "base"}}}
+	mapper := func(subject Subject, _ string, target Resource) (relationship.CheckRequest, error) {
+		return relationship.CheckRequest{TenantID: subject.TenantID, Subject: relationship.Subject{Type: string(subject.Type), ID: subject.ID}, Resource: relationship.Object{Type: target.Type, ID: target.ID}, Relation: "viewer"}, nil
+	}
+	request := Resource{TenantID: "t1", AppID: "orders", Type: "order", ProjectID: "p1", ID: "o1"}
+
+	t.Run("selector deny", func(t *testing.T) {
+		pipeline, _ := NewAuthorizationPipeline(base, nil, WithResourceSelectorResolver(func(Subject, string, Resource) ([]resourcecore.Selector, error) {
+			return []resourcecore.Selector{{ProjectIDs: []string{"other"}}}, nil
+		}))
+		decision, err := pipeline.AuthorizeSecurity(context.Background(), securityForAuthorization([]string{"order:read"}), "order:read", request)
+		if err != nil || decision.IsAllowed() || decision.Source != "resource.selector" {
+			t.Fatalf("decision=%#v err=%v", decision, err)
+		}
+	})
+
+	t.Run("checker unavailable", func(t *testing.T) {
+		checker := &relationshipCheckerStub{err: relationship.ErrUnavailable}
+		pipeline, _ := NewAuthorizationPipeline(base, nil, WithRelationshipChecker(checker, mapper))
+		decision, err := pipeline.AuthorizeSecurity(context.Background(), securityForAuthorization([]string{"order:read"}), "order:read", request)
+		if !errors.Is(err, relationship.ErrUnavailable) || decision.IsAllowed() || decision.Source != "relationship" || decision.AuditEvents[0].Outcome != "failure" {
+			t.Fatalf("decision=%#v err=%v", decision, err)
+		}
+	})
+
+	t.Run("mapping boundary", func(t *testing.T) {
+		checker := &relationshipCheckerStub{}
+		badMapper := func(subject Subject, permission string, target Resource) (relationship.CheckRequest, error) {
+			mapped, _ := mapper(subject, permission, target)
+			mapped.Subject.ID = "other"
+			return mapped, nil
+		}
+		pipeline, _ := NewAuthorizationPipeline(base, nil, WithRelationshipChecker(checker, badMapper))
+		decision, err := pipeline.AuthorizeSecurity(context.Background(), securityForAuthorization([]string{"order:read"}), "order:read", request)
+		if !errors.Is(err, relationship.ErrInvalid) || decision.IsAllowed() || decision.Source != "relationship.mapper" || len(checker.calls) != 0 {
+			t.Fatalf("decision=%#v calls=%v err=%v", decision, checker.calls, err)
+		}
+	})
+
+	if _, err := NewAuthorizationPipeline(base, nil, WithRelationshipChecker(&relationshipCheckerStub{}, nil)); err == nil {
+		t.Fatal("checker without mapper accepted")
+	}
+}
+
+func TestAuthorizationPipelineChecksSubjectAndDelegatedActorRelationships(t *testing.T) {
+	actor := authn.Principal{Type: authn.PrincipalService, ID: "gateway", TenantID: "t1"}
+	security := securityForAuthorization([]string{"order:read"})
+	security.Principal.Actor = &actor
+	security.Credential.DelegationID = "d1"
+	base := &subjectDecisionAuthorizer{decisions: map[string]Decision{"u1": {Effect: EffectAllow, Source: "subject"}, "gateway": {Effect: EffectAllow, Source: "actor"}}}
+	checker := &relationshipCheckerStub{decisions: map[string]relationship.Decision{"u1": {Allowed: true}, "gateway": {Allowed: false}}}
+	mapper := func(subject Subject, _ string, target Resource) (relationship.CheckRequest, error) {
+		return relationship.CheckRequest{TenantID: subject.TenantID, Subject: relationship.Subject{Type: string(subject.Type), ID: subject.ID}, Resource: relationship.Object{Type: target.Type, ID: target.ID}, Relation: "viewer"}, nil
+	}
+	pipeline, _ := NewAuthorizationPipeline(base, nil, WithDelegationAccessValidator(delegationValidatorStub{}), WithRelationshipChecker(checker, mapper))
+	decision, err := pipeline.AuthorizeSecurity(context.Background(), security, "order:read", Resource{TenantID: "t1", AppID: "orders", Type: "order", ID: "o1"})
+	if err != nil || decision.IsAllowed() || decision.Source != "actor.relationship" || len(checker.calls) != 2 {
+		t.Fatalf("decision=%#v calls=%#v err=%v", decision, checker.calls, err)
 	}
 }

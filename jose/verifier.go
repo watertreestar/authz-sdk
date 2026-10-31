@@ -105,8 +105,16 @@ func (v *Verifier) VerifyToken(ctx context.Context, rawToken, expectedAudience s
 		return root.TokenIdentity{}, err
 	}
 	claims := claimsFromIdentity(identity)
+	if claims.AppGrantID != "" {
+		if _, ok := v.config.StatusValidator.(AppGrantStatusValidator); !ok {
+			return root.TokenIdentity{}, ErrTokenRejected
+		}
+	}
 	if v.config.StatusValidator != nil {
 		if err := v.config.StatusValidator.ValidateToken(ctx, claims); err != nil {
+			if sdkerr.ClassOf(err) == sdkerr.ClassUnavailable {
+				return root.TokenIdentity{}, ErrTokenStatusUnavailable
+			}
 			return root.TokenIdentity{}, fmt.Errorf("%w", ErrTokenRejected)
 		}
 	}

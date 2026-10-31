@@ -15,6 +15,7 @@ import (
 	root "authz-sdk"
 	"authz-sdk/authn"
 	"authz-sdk/keyring"
+	"authz-sdk/sdkerr"
 )
 
 type keyProvider struct {
@@ -23,6 +24,14 @@ type keyProvider struct {
 	public   crypto.PublicKey
 	err      error
 }
+
+type appGrantStatusValidatorFunc func(context.Context, Claims) error
+
+func (f appGrantStatusValidatorFunc) ValidateToken(ctx context.Context, claims Claims) error {
+	return f(ctx, claims)
+}
+
+func (appGrantStatusValidatorFunc) ValidatesAppGrantTokens() {}
 
 func (p *keyProvider) ActiveSigningKey(context.Context, string) (keyring.Key, crypto.Signer, error) {
 	return p.metadata, p.signer, p.err
@@ -73,13 +82,16 @@ func TestEdDSARoundTripAndClaims(t *testing.T) {
 	now := time.Date(2026, 3, 1, 2, 3, 4, 0, time.UTC)
 	provider := edProvider(t, now)
 	var checked Claims
-	issuer, verifier := newPair(t, provider, &now, time.Hour, time.Hour, TokenStatusValidatorFunc(func(_ context.Context, claims Claims) error {
+	issuer, verifier := newPair(t, provider, &now, time.Hour, time.Hour, appGrantStatusValidatorFunc(func(_ context.Context, claims Claims) error {
 		checked = claims
 		return nil
 	}))
 	input := identity(now)
 	input.AppID = "pc-client"
+	input.ClientID = "oauth-client"
+	input.Nonce = "oidc-nonce"
 	input.DelegationID = "delegation-1"
+	input.AppGrantID = "app-grant-1"
 	input.AuthenticatedAt = now.Add(-2 * time.Minute)
 	input.AuthenticationMethods = []string{"password", "totp"}
 	input.AuthenticationAssurance = 2
@@ -95,11 +107,11 @@ func TestEdDSARoundTripAndClaims(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.Subject.ID != "u1" || got.Subject.Actor == nil || got.Subject.Actor.ID != "gateway" || got.Subject.Attributes["department"] != "finance" || got.AuthenticationVersion != 7 ||
-		got.AppID != "pc-client" || got.DelegationID != "delegation-1" || !got.AuthenticatedAt.Equal(input.AuthenticatedAt) ||
+		got.AppID != "pc-client" || got.ClientID != "oauth-client" || got.Nonce != "oidc-nonce" || got.DelegationID != "delegation-1" || got.AppGrantID != "app-grant-1" || !got.AuthenticatedAt.Equal(input.AuthenticatedAt) ||
 		got.AuthenticationAssurance != 2 || len(got.AuthenticationMethods) != 2 || got.AuthenticationMethods[1] != "totp" {
 		t.Fatalf("identity = %#v", got)
 	}
-	if checked.TokenID != "token-1" || checked.Subject.ID != "u1" || checked.DelegationID != "delegation-1" || checked.AuthenticationAssurance != 2 {
+	if checked.TokenID != "token-1" || checked.Subject.ID != "u1" || checked.ClientID != "oauth-client" || checked.Nonce != "oidc-nonce" || checked.DelegationID != "delegation-1" || checked.AppGrantID != "app-grant-1" || checked.AuthenticationAssurance != 2 {
 		t.Fatalf("status claims = %#v", checked)
 	}
 }
@@ -128,6 +140,38 @@ func TestLegacyTokenCanVerifyButCannotSatisfyStepUp(t *testing.T) {
 	}
 	if err := authn.EvaluateStepUp(security, authn.StepUpRequirement{MinimumAssurance: 2, MaximumAge: 5 * time.Minute, RequiredMethods: []authn.AuthMethod{authn.MethodTOTP}}, now); !errors.Is(err, authn.ErrStepUpRequired) {
 		t.Fatalf("step-up error = %v", err)
+	}
+}
+
+func TestAppGrantTokenRequiresRuntimeStatusValidator(t *testing.T) {
+	now := time.Date(2026, 10, 30, 8, 0, 0, 0, time.UTC)
+	provider := edProvider(t, now)
+	issuer, verifier := newPair(t, provider, &now, time.Hour, time.Hour, nil)
+	input := identity(now)
+	input.AppGrantID = "grant-1"
+	issued, err := issuer.IssueToken(context.Background(), root.TokenIssueRequest{Identity: input, TTL: 10 * time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verifier.VerifyToken(context.Background(), issued.Value, "orders"); !errors.Is(err, ErrTokenRejected) {
+		t.Fatalf("missing status validator err=%v", err)
+	}
+	generic, err := NewVerifier(VerifierConfig{Issuer: provider.metadata.Issuer, AllowedAlgorithms: []keyring.Algorithm{keyring.AlgorithmEdDSA}, Keys: provider, MaxTokenTTL: time.Hour, Clock: func() time.Time { return now }, StatusValidator: TokenStatusValidatorFunc(func(context.Context, Claims) error { return nil })})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := generic.VerifyToken(context.Background(), issued.Value, "orders"); !errors.Is(err, ErrTokenRejected) {
+		t.Fatalf("generic status validator err=%v", err)
+	}
+
+	unavailable, err := NewVerifier(VerifierConfig{Issuer: provider.metadata.Issuer, AllowedAlgorithms: []keyring.Algorithm{keyring.AlgorithmEdDSA}, Keys: provider, MaxTokenTTL: time.Hour, Clock: func() time.Time { return now }, StatusValidator: appGrantStatusValidatorFunc(func(context.Context, Claims) error {
+		return sdkerr.New(sdkerr.CodeTokenUnavailable, sdkerr.ClassUnavailable, "store unavailable")
+	})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := unavailable.VerifyToken(context.Background(), issued.Value, "orders"); !errors.Is(err, ErrTokenStatusUnavailable) {
+		t.Fatalf("unavailable status validator err=%v", err)
 	}
 }
 

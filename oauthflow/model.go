@@ -3,7 +3,10 @@
 // never stores client secrets, authorization-code plaintext or tokens.
 package oauthflow
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 type ClientType string
 type ClientStatus string
@@ -24,6 +27,7 @@ const (
 
 	GrantAuthorizationCode GrantType = "authorization_code"
 	GrantClientCredentials GrantType = "client_credentials"
+	GrantRefreshToken      GrantType = "refresh_token"
 
 	AuthMethodNone              ClientAuthenticationMethod = "none"
 	AuthMethodClientSecretBasic ClientAuthenticationMethod = "client_secret_basic"
@@ -95,23 +99,26 @@ type Consent struct {
 }
 
 type AuthorizationCode struct {
-	ID                  string                  `json:"id"`
-	TenantID            string                  `json:"tenant_id"`
-	ClientID            string                  `json:"client_id"`
-	SubjectID           string                  `json:"subject_id"`
-	ConsentID           string                  `json:"consent_id"`
-	RedirectURI         string                  `json:"redirect_uri"`
-	Scopes              []string                `json:"scopes"`
-	Audiences           []string                `json:"audiences,omitempty"`
-	CodeDigest          string                  `json:"code_digest"`
-	CodeChallenge       string                  `json:"code_challenge,omitempty"`
-	CodeChallengeMethod string                  `json:"code_challenge_method,omitempty"`
-	Nonce               string                  `json:"nonce,omitempty"`
-	Status              AuthorizationCodeStatus `json:"status"`
-	ExpiresAt           time.Time               `json:"expires_at"`
-	CreatedAt           time.Time               `json:"created_at"`
-	UpdatedAt           time.Time               `json:"updated_at"`
-	Version             uint64                  `json:"version"`
+	ID                      string                  `json:"id"`
+	TenantID                string                  `json:"tenant_id"`
+	ClientID                string                  `json:"client_id"`
+	SubjectID               string                  `json:"subject_id"`
+	ConsentID               string                  `json:"consent_id"`
+	RedirectURI             string                  `json:"redirect_uri"`
+	Scopes                  []string                `json:"scopes"`
+	Audiences               []string                `json:"audiences,omitempty"`
+	CodeDigest              string                  `json:"code_digest"`
+	CodeChallenge           string                  `json:"code_challenge,omitempty"`
+	CodeChallengeMethod     string                  `json:"code_challenge_method,omitempty"`
+	Nonce                   string                  `json:"nonce,omitempty"`
+	AuthenticatedAt         time.Time               `json:"authenticated_at"`
+	AuthenticationMethods   []string                `json:"authentication_methods"`
+	AuthenticationAssurance int                     `json:"authentication_assurance"`
+	Status                  AuthorizationCodeStatus `json:"status"`
+	ExpiresAt               time.Time               `json:"expires_at"`
+	CreatedAt               time.Time               `json:"created_at"`
+	UpdatedAt               time.Time               `json:"updated_at"`
+	Version                 uint64                  `json:"version"`
 }
 
 type State struct {
@@ -144,17 +151,30 @@ func (s State) Clone() State {
 	for i, code := range s.Codes {
 		code.Scopes = append([]string(nil), code.Scopes...)
 		code.Audiences = append([]string(nil), code.Audiences...)
+		code.AuthenticationMethods = append([]string(nil), code.AuthenticationMethods...)
 		out.Codes[i] = code
 	}
 	return out
 }
 
 type CodeIssueRequest struct {
-	ID            string
-	ConsentID     string
-	SubjectID     string
-	Authorization AuthorizationRequest
-	ExpiresAt     time.Time
+	ID             string
+	ConsentID      string
+	SubjectID      string
+	Authorization  AuthorizationRequest
+	Authentication SubjectAuthenticationEvidence
+	ExpiresAt      time.Time
+}
+
+// SubjectAuthenticationEvidence is the non-secret result of authenticating
+// the resource owner before issuing an authorization code. It must be derived
+// from a trusted SecurityContext, never directly from OAuth request input.
+type SubjectAuthenticationEvidence struct {
+	TenantID        string
+	SubjectID       string
+	AuthenticatedAt time.Time
+	Methods         []string
+	Assurance       int
 }
 
 type CodeExchangeRequest struct {
@@ -164,19 +184,67 @@ type CodeExchangeRequest struct {
 	RedirectURI          string
 	Code                 string
 	CodeVerifier         string
+	// AuthenticationMethod is only accepted for public clients using "none".
+	// Confidential clients must use ExchangeAuthorizationCodeWithVerifier.
 	AuthenticationMethod ClientAuthenticationMethod
+}
+
+// ClientAuthenticationInput contains short-lived material presented by a
+// confidential client. Material is passed directly to the injected verifier
+// and is never copied into OAuth state, effects or audit events.
+type ClientAuthenticationInput struct {
+	Method     ClientAuthenticationMethod
+	Credential string
+	Attributes map[string]string
+}
+
+// ClientAuthenticationEvidence is the non-secret result returned by a trusted
+// host verifier after validating client_secret_basic, private_key_jwt or mTLS.
+type ClientAuthenticationEvidence struct {
+	ClientID       string
+	Method         ClientAuthenticationMethod
+	VerificationID string
+	VerifiedAt     time.Time
+}
+
+type ClientAuthenticationVerifier interface {
+	VerifyClientAuthentication(context.Context, ClientDefinition, ClientAuthenticationInput) (ClientAuthenticationEvidence, error)
+}
+
+type ClientAuthenticationVerifierFunc func(context.Context, ClientDefinition, ClientAuthenticationInput) (ClientAuthenticationEvidence, error)
+
+func (f ClientAuthenticationVerifierFunc) VerifyClientAuthentication(ctx context.Context, client ClientDefinition, input ClientAuthenticationInput) (ClientAuthenticationEvidence, error) {
+	return f(ctx, client, input)
 }
 
 // TokenIssueIntent is a validated instruction for a host token issuer. It is
 // not a token and contains no signing key, secret or HTTP response data.
 type TokenIssueIntent struct {
-	TenantID        string
-	ClientID        string
-	SubjectID       string
-	ConsentID       string
-	AuthorizationID string
-	Scopes          []string
-	Audiences       []string
-	Nonce           string
-	AuthenticatedAt time.Time
+	TenantID                string
+	ClientID                string
+	SubjectID               string
+	ConsentID               string
+	AuthorizationID         string
+	Scopes                  []string
+	Audiences               []string
+	Nonce                   string
+	AuthenticatedAt         time.Time
+	AuthenticationMethods   []string
+	AuthenticationAssurance int
+}
+
+type RefreshExchangeRequest struct {
+	TenantID  string
+	ClientID  string
+	Token     string
+	Scopes    []string
+	Audiences []string
+	Actor     string
+}
+
+type RefreshExchangeResult struct {
+	Intent           TokenIssueIntent
+	ReplacementToken string
+	FamilyID         string
+	ReuseDetected    bool
 }

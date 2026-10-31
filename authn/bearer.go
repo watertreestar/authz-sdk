@@ -19,9 +19,11 @@ type BearerIdentity struct {
 	Audience        []string
 	Issuer          string
 	AppID           string
+	ClientID        string
 	CredentialID    string
 	TokenID         string
 	DelegationID    string
+	AppGrantID      string
 	ExpiresAt       time.Time
 	AuthenticatedAt time.Time
 	Methods         []AuthMethod
@@ -77,8 +79,8 @@ func (a *BearerAuthenticator) Authenticate(ctx context.Context, req AuthRequest)
 	return AuthenticatedContext(SecurityContext{
 		Principal: identity.Principal.Clone(),
 		Credential: CredentialContext{
-			Kind: CredentialBearer, AppID: identity.AppID, CredentialID: identity.CredentialID,
-			TokenID: identity.TokenID, DelegationID: identity.DelegationID, Issuer: identity.Issuer,
+			Kind: CredentialBearer, AppID: identity.AppID, ClientID: identity.ClientID, CredentialID: identity.CredentialID,
+			TokenID: identity.TokenID, DelegationID: identity.DelegationID, AppGrantID: identity.AppGrantID, Issuer: identity.Issuer,
 			ScopeBound: true, Scopes: append([]string(nil), identity.Scopes...),
 			AudienceBound: true, Audience: append([]string(nil), identity.Audience...),
 			ExpiresAt: identity.ExpiresAt, Evidence: evidence,

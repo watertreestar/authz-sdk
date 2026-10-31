@@ -85,6 +85,7 @@ func (s *TokenExchangeService) Exchange(ctx context.Context, request TokenExchan
 	actor := request.Actor
 	issuedIdentity := TokenIdentity{
 		Subject:                 identity.Subject,
+		ClientID:                identity.ClientID,
 		Scopes:                  scopes,
 		Audience:                []string{request.TargetAudience},
 		ExpiresAt:               now.Add(policy.AccessTokenTTL),

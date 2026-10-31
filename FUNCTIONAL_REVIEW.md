@@ -16,6 +16,7 @@
 - 现有 `Authorizer` 和 `DelegationValidator` 协议适配器。
 - `resource.Selector` 的结构化范围匹配、包含与交集；
 - `relationship` 的 Schema、Tuple、Userset Rewrite、Caveat 和外部 Checker 契约；
+- `AuthorizationPipeline` 对 Selector、Relationship Checker、Delegation 和 Constraint 的固定 AND 组合；
 - Federation 账号链接/合并与 OAuth Consent 的最小权限约束；
 - 合规效果和权限变更、高风险操作的审计聚合。
 
@@ -80,6 +81,10 @@
 - ReBAC Schema 约束允许的 Subject/Subject Set，Union、Intersection、Exclusion 和 Computed Userset 均保留证明路径；
 - Caveat 只对宿主传入的 Context 求值，未知 Caveat、缺失上下文、循环和超深路径拒绝；
 - OAuth Consent 批准的 Scope/Audience 只能缩小，不能扩大原授权请求；
+- Confidential OAuth Client 必须提交宿主验证器生成的短期证明，方法枚举本身不能完成认证；
+- Refresh Token 与 ClientID 绑定，Scope/Audience 扩大失败，旧 Token 重放撤销 Family；
+- Cookie Session 的非安全方法必须通过 Origin/Fetch Metadata 和 Session-bound CSRF Token 校验；
+- Relationship Checker 不可用、映射越界或 Selector 无法匹配时统一失败关闭；
 - Federation ClaimMapping 不直接授予本地角色、权限或 Scope。
 
 ### 应用生命周期
@@ -91,6 +96,7 @@
 - Application Access Binding 可投影为 Tenant Role 和 RoleAssignment；
 - 投影的 Application Policy 会展开 Permission 依赖；
 - Delegation Approval 要求 Installation 有效，并校验 Tenant、App、Subject、Audience、有效期和请求 Scope 子集。
+- AppGrant Token 绑定 Provider/Consumer/App/Client，Permission/Audience 只能收窄，TTL 不超过 Grant 剩余寿命；运行时状态验证拒绝撤销与过期 Grant。
 
 ## 审查期间修复的问题
 

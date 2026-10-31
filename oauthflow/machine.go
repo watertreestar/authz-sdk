@@ -1,6 +1,7 @@
 package oauthflow
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
@@ -179,7 +180,9 @@ func (m *Machine) IssueAuthorizationCode(state State, plaintextCode string, issu
 	}
 	ci := consentIndex(state, issue.ConsentID)
 	issue.ID, issue.SubjectID, plaintextCode = trim(issue.ID), trim(issue.SubjectID), strings.TrimSpace(plaintextCode)
-	if ci < 0 || issue.ID == "" || issue.SubjectID == "" || len(plaintextCode) < 32 || codeIndex(state, issue.ID) >= 0 || !m.now().Before(issue.ExpiresAt) {
+	issue.Authentication = normalizeSubjectAuthenticationEvidence(issue.Authentication)
+	if ci < 0 || issue.ID == "" || issue.SubjectID == "" || len(plaintextCode) < 32 || codeIndex(state, issue.ID) >= 0 || !m.now().Before(issue.ExpiresAt) ||
+		!validSubjectAuthenticationEvidence(issue.Authentication, request.TenantID, issue.SubjectID, m.now()) {
 		return state, nil, ErrInvalid
 	}
 	consent := state.Consents[ci]
@@ -187,7 +190,7 @@ func (m *Machine) IssueAuthorizationCode(state State, plaintextCode string, issu
 		return state, []audit.Event{m.denied("oauth.code_issue", request.TenantID, issue.ID, actor, ErrConsentRequired)}, ErrConsentRequired
 	}
 	now := m.now()
-	code := AuthorizationCode{ID: issue.ID, TenantID: request.TenantID, ClientID: request.ClientID, SubjectID: issue.SubjectID, ConsentID: consent.ID, RedirectURI: request.RedirectURI, Scopes: request.Scopes, Audiences: request.Audiences, CodeDigest: digest(plaintextCode), CodeChallenge: request.CodeChallenge, CodeChallengeMethod: request.CodeChallengeMethod, Nonce: request.Nonce, Status: CodeIssued, ExpiresAt: issue.ExpiresAt, CreatedAt: now, UpdatedAt: now, Version: 1}
+	code := AuthorizationCode{ID: issue.ID, TenantID: request.TenantID, ClientID: request.ClientID, SubjectID: issue.SubjectID, ConsentID: consent.ID, RedirectURI: request.RedirectURI, Scopes: request.Scopes, Audiences: request.Audiences, CodeDigest: digest(plaintextCode), CodeChallenge: request.CodeChallenge, CodeChallengeMethod: request.CodeChallengeMethod, Nonce: request.Nonce, AuthenticatedAt: issue.Authentication.AuthenticatedAt, AuthenticationMethods: issue.Authentication.Methods, AuthenticationAssurance: issue.Authentication.Assurance, Status: CodeIssued, ExpiresAt: issue.ExpiresAt, CreatedAt: now, UpdatedAt: now, Version: 1}
 	next := state.Clone()
 	next.Version++
 	next.Codes = append(next.Codes, code)
@@ -195,6 +198,35 @@ func (m *Machine) IssueAuthorizationCode(state State, plaintextCode string, issu
 }
 
 func (m *Machine) ExchangeAuthorizationCode(state State, request CodeExchangeRequest, actor string) (State, TokenIssueIntent, []audit.Event, error) {
+	return m.exchangeAuthorizationCode(state, request, nil, actor)
+}
+
+// ExchangeAuthorizationCodeWithVerifier verifies a confidential client's
+// presented credential before consuming the authorization code. Public clients
+// should continue using ExchangeAuthorizationCode with PKCE and method "none".
+func (m *Machine) ExchangeAuthorizationCodeWithVerifier(ctx context.Context, state State, request CodeExchangeRequest, input ClientAuthenticationInput, verifier ClientAuthenticationVerifier, actor string) (State, TokenIssueIntent, []audit.Event, error) {
+	request.TenantID, request.ClientID, request.RedirectURI = trim(request.TenantID), trim(request.ClientID), trim(request.RedirectURI)
+	clientPosition := clientIndex(state, request.ClientID)
+	if clientPosition < 0 || verifier == nil {
+		return state, TokenIssueIntent{}, []audit.Event{m.denied("oauth.code_exchange", request.TenantID, "", actor, ErrClientInvalid)}, ErrClientInvalid
+	}
+	client := state.Clients[clientPosition]
+	if client.Type != ClientConfidential || client.Status != ClientActive || client.TenantID != request.TenantID {
+		return state, TokenIssueIntent{}, []audit.Event{m.denied("oauth.code_exchange", request.TenantID, "", actor, ErrClientInvalid)}, ErrClientInvalid
+	}
+	input.Method = ClientAuthenticationMethod(trim(string(input.Method)))
+	if !slices.Contains(client.AuthenticationMethods, input.Method) || input.Method == AuthMethodNone {
+		return state, TokenIssueIntent{}, []audit.Event{m.denied("oauth.code_exchange", request.TenantID, "", actor, ErrClientInvalid)}, ErrClientInvalid
+	}
+	evidence, err := verifier.VerifyClientAuthentication(ctx, client, input)
+	if err != nil || !validClientAuthenticationEvidence(client, input, evidence, m.now()) {
+		return state, TokenIssueIntent{}, []audit.Event{m.denied("oauth.code_exchange", request.TenantID, "", actor, ErrClientInvalid)}, ErrClientInvalid
+	}
+	request.AuthenticationMethod = evidence.Method
+	return m.exchangeAuthorizationCode(state, request, &evidence, actor)
+}
+
+func (m *Machine) exchangeAuthorizationCode(state State, request CodeExchangeRequest, evidence *ClientAuthenticationEvidence, actor string) (State, TokenIssueIntent, []audit.Event, error) {
 	request.TenantID, request.ClientID, request.RedirectURI = trim(request.TenantID), trim(request.ClientID), trim(request.RedirectURI)
 	if request.ExpectedStateVersion != state.Version {
 		return state, TokenIssueIntent{}, nil, ErrVersionConflict
@@ -204,7 +236,7 @@ func (m *Machine) ExchangeAuthorizationCode(state State, request CodeExchangeReq
 		return state, TokenIssueIntent{}, nil, ErrClientInvalid
 	}
 	client := state.Clients[clientPosition]
-	if client.Status != ClientActive || client.TenantID != request.TenantID || !validExchangeAuthentication(client, request.AuthenticationMethod) {
+	if client.Status != ClientActive || client.TenantID != request.TenantID || !validExchangeAuthentication(client, request.AuthenticationMethod, evidence) {
 		return state, TokenIssueIntent{}, []audit.Event{m.denied("oauth.code_exchange", request.TenantID, "", actor, ErrClientInvalid)}, ErrClientInvalid
 	}
 	digestValue := digest(strings.TrimSpace(request.Code))
@@ -224,7 +256,7 @@ func (m *Machine) ExchangeAuthorizationCode(state State, request CodeExchangeReq
 	next.Codes[i].Status = CodeConsumed
 	next.Codes[i].UpdatedAt = m.now()
 	next.Codes[i].Version++
-	intent := TokenIssueIntent{TenantID: code.TenantID, ClientID: code.ClientID, SubjectID: code.SubjectID, ConsentID: code.ConsentID, AuthorizationID: code.ID, Scopes: append([]string(nil), code.Scopes...), Audiences: append([]string(nil), code.Audiences...), Nonce: code.Nonce, AuthenticatedAt: m.now()}
+	intent := TokenIssueIntent{TenantID: code.TenantID, ClientID: code.ClientID, SubjectID: code.SubjectID, ConsentID: code.ConsentID, AuthorizationID: code.ID, Scopes: append([]string(nil), code.Scopes...), Audiences: append([]string(nil), code.Audiences...), Nonce: code.Nonce, AuthenticatedAt: code.AuthenticatedAt, AuthenticationMethods: append([]string(nil), code.AuthenticationMethods...), AuthenticationAssurance: code.AuthenticationAssurance}
 	return next, intent, []audit.Event{m.event("oauth.authorization_code_consumed", code.TenantID, code.ID, actor, next.Version)}, nil
 }
 
@@ -326,7 +358,7 @@ func validateClient(client ClientDefinition) error {
 		return ErrClientInvalid
 	}
 	for _, grant := range client.GrantTypes {
-		if grant != GrantAuthorizationCode && grant != GrantClientCredentials {
+		if grant != GrantAuthorizationCode && grant != GrantClientCredentials && grant != GrantRefreshToken {
 			return ErrClientInvalid
 		}
 	}
@@ -380,11 +412,33 @@ func normalizeAuthorizationRequest(request AuthorizationRequest) AuthorizationRe
 	return request
 }
 
-func validExchangeAuthentication(client ClientDefinition, method ClientAuthenticationMethod) bool {
+func validExchangeAuthentication(client ClientDefinition, method ClientAuthenticationMethod, evidence *ClientAuthenticationEvidence) bool {
 	if client.Type == ClientPublic {
-		return method == AuthMethodNone
+		return method == AuthMethodNone && evidence == nil
 	}
-	return slices.Contains(client.AuthenticationMethods, method)
+	return evidence != nil && evidence.ClientID == client.ID && evidence.Method == method && slices.Contains(client.AuthenticationMethods, method)
+}
+
+func validClientAuthenticationEvidence(client ClientDefinition, input ClientAuthenticationInput, evidence ClientAuthenticationEvidence, now time.Time) bool {
+	if evidence.ClientID != client.ID || evidence.Method != input.Method || trim(evidence.VerificationID) == "" || evidence.VerifiedAt.IsZero() {
+		return false
+	}
+	verifiedAt := evidence.VerifiedAt.UTC()
+	now = now.UTC()
+	return !verifiedAt.After(now) && now.Sub(verifiedAt) <= 5*time.Minute
+}
+
+func normalizeSubjectAuthenticationEvidence(evidence SubjectAuthenticationEvidence) SubjectAuthenticationEvidence {
+	evidence.TenantID = trim(evidence.TenantID)
+	evidence.SubjectID = trim(evidence.SubjectID)
+	evidence.Methods = uniqueSorted(evidence.Methods)
+	evidence.AuthenticatedAt = evidence.AuthenticatedAt.UTC()
+	return evidence
+}
+
+func validSubjectAuthenticationEvidence(evidence SubjectAuthenticationEvidence, tenantID, subjectID string, now time.Time) bool {
+	return evidence.TenantID == tenantID && evidence.SubjectID == subjectID && !evidence.AuthenticatedAt.IsZero() &&
+		!evidence.AuthenticatedAt.After(now.UTC()) && len(evidence.Methods) > 0 && evidence.Assurance > 0
 }
 
 func verifyPKCE(code AuthorizationCode, verifier string) bool {

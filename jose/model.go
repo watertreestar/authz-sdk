@@ -12,12 +12,13 @@ import (
 )
 
 var (
-	ErrMalformedToken       = sdkerr.New(sdkerr.CodeTokenInvalid, sdkerr.ClassUnauthenticated, "malformed jwt")
-	ErrUnsupportedAlgorithm = sdkerr.New(sdkerr.CodeTokenInvalid, sdkerr.ClassUnauthenticated, "unsupported jwt algorithm")
-	ErrInvalidSignature     = sdkerr.New(sdkerr.CodeTokenInvalid, sdkerr.ClassUnauthenticated, "invalid jwt signature")
-	ErrInvalidClaims        = sdkerr.New(sdkerr.CodeTokenInvalid, sdkerr.ClassUnauthenticated, "invalid jwt claims")
-	ErrKeyUnavailable       = sdkerr.New(sdkerr.CodeTokenUnavailable, sdkerr.ClassUnavailable, "jwt key unavailable")
-	ErrTokenRejected        = sdkerr.New(sdkerr.CodeTokenInvalid, sdkerr.ClassUnauthenticated, "jwt rejected by status validator")
+	ErrMalformedToken         = sdkerr.New(sdkerr.CodeTokenInvalid, sdkerr.ClassUnauthenticated, "malformed jwt")
+	ErrUnsupportedAlgorithm   = sdkerr.New(sdkerr.CodeTokenInvalid, sdkerr.ClassUnauthenticated, "unsupported jwt algorithm")
+	ErrInvalidSignature       = sdkerr.New(sdkerr.CodeTokenInvalid, sdkerr.ClassUnauthenticated, "invalid jwt signature")
+	ErrInvalidClaims          = sdkerr.New(sdkerr.CodeTokenInvalid, sdkerr.ClassUnauthenticated, "invalid jwt claims")
+	ErrKeyUnavailable         = sdkerr.New(sdkerr.CodeTokenUnavailable, sdkerr.ClassUnavailable, "jwt key unavailable")
+	ErrTokenRejected          = sdkerr.New(sdkerr.CodeTokenInvalid, sdkerr.ClassUnauthenticated, "jwt rejected by status validator")
+	ErrTokenStatusUnavailable = sdkerr.New(sdkerr.CodeTokenUnavailable, sdkerr.ClassUnavailable, "jwt status validator unavailable")
 )
 
 type Claims struct {
@@ -27,7 +28,10 @@ type Claims struct {
 	Scopes                  []string
 	TokenID                 string
 	AppID                   string
+	ClientID                string
+	Nonce                   string
 	DelegationID            string
+	AppGrantID              string
 	IssuedAt                time.Time
 	NotBefore               time.Time
 	ExpiresAt               time.Time
@@ -45,6 +49,14 @@ type TokenStatusValidatorFunc func(context.Context, Claims) error
 
 func (f TokenStatusValidatorFunc) ValidateToken(ctx context.Context, claims Claims) error {
 	return f(ctx, claims)
+}
+
+// AppGrantStatusValidator marks a status validator that checks current
+// AppGrant state for tokens carrying app_grant_id. A generic revocation
+// validator is not sufficient for that claim.
+type AppGrantStatusValidator interface {
+	TokenStatusValidator
+	ValidatesAppGrantTokens()
 }
 
 type header struct {
@@ -70,7 +82,10 @@ type wireClaims struct {
 	TokenID                 string            `json:"jti"`
 	TenantID                string            `json:"tid"`
 	AppID                   string            `json:"app_id,omitempty"`
+	ClientID                string            `json:"client_id,omitempty"`
+	Nonce                   string            `json:"nonce,omitempty"`
 	DelegationID            string            `json:"delegation_id,omitempty"`
+	AppGrantID              string            `json:"app_grant_id,omitempty"`
 	SubjectType             string            `json:"principal_type"`
 	Scopes                  []string          `json:"scopes,omitempty"`
 	Attributes              map[string]string `json:"attributes,omitempty"`
@@ -89,7 +104,10 @@ func claimsFromIdentity(identity root.TokenIdentity) Claims {
 		Scopes:                  append([]string(nil), identity.Scopes...),
 		TokenID:                 identity.TokenID,
 		AppID:                   identity.AppID,
+		ClientID:                identity.ClientID,
+		Nonce:                   identity.Nonce,
 		DelegationID:            identity.DelegationID,
+		AppGrantID:              identity.AppGrantID,
 		IssuedAt:                identity.IssuedAt,
 		NotBefore:               identity.NotBefore,
 		ExpiresAt:               identity.ExpiresAt,
@@ -121,8 +139,11 @@ func identityFromWire(wire wireClaims) root.TokenIdentity {
 		Audience:                append([]string(nil), wire.Audience...),
 		Issuer:                  wire.Issuer,
 		AppID:                   wire.AppID,
+		ClientID:                wire.ClientID,
+		Nonce:                   wire.Nonce,
 		TokenID:                 wire.TokenID,
 		DelegationID:            wire.DelegationID,
+		AppGrantID:              wire.AppGrantID,
 		IssuedAt:                time.Unix(wire.IssuedAt, 0).UTC(),
 		NotBefore:               time.Unix(wire.NotBefore, 0).UTC(),
 		ExpiresAt:               time.Unix(wire.ExpiresAt, 0).UTC(),

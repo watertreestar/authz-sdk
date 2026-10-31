@@ -19,9 +19,11 @@ const (
 	MethodPassword AuthMethod = "password"
 	MethodAPIKey   AuthMethod = "api_key"
 	MethodMTLS     AuthMethod = "mtls"
+	MethodHMAC     AuthMethod = "hmac"
 	MethodOIDC     AuthMethod = "oidc"
 	MethodTOTP     AuthMethod = "totp"
 	MethodWebAuthn AuthMethod = "webauthn"
+	MethodSMS      AuthMethod = "sms"
 )
 
 // Principal is the normalized identity produced by authentication.

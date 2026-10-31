@@ -50,6 +50,25 @@ func TestClientCredentialsService(t *testing.T) {
 	}
 }
 
+func TestClientCredentialsServiceUsesJWTSecondPrecision(t *testing.T) {
+	registry := newOrderRegistry(t)
+	ttl := 10 * time.Minute
+	issuer := &fakeTokenIssuer{}
+	service, err := NewClientCredentialsService(registry, fakeClientCredentialVerifier{client: Client{ID: "svc", TenantID: "t1", Enabled: true, GrantedScopes: []string{"order:read"}, AllowedAudiences: []string{"orders"}}}, issuer, lifetime.Policy{AccessTokenTTL: &ttl})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(1_800_000_000, 987_654_321)
+	service.now = func() time.Time { return now }
+	if _, err := service.Exchange(context.Background(), AccessTokenRequest{Audience: "orders", Scopes: []string{"order:read"}}); err != nil {
+		t.Fatal(err)
+	}
+	want := now.UTC().Truncate(time.Second)
+	if !issuer.request.Identity.AuthenticatedAt.Equal(want) || !issuer.request.Identity.ExpiresAt.Equal(want.Add(ttl)) {
+		t.Fatalf("identity times=%#v want authenticated_at=%v", issuer.request.Identity, want)
+	}
+}
+
 func TestClientCredentialsServiceRejectsInvalidCredentialAndScope(t *testing.T) {
 	registry := newOrderRegistry(t)
 	ttl := time.Minute

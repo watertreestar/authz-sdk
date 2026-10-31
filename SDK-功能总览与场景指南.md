@@ -1,13 +1,13 @@
 # SDK 功能总览与场景指南
 
-> 2026-10-29 更新：已纳入 IAM SDK 最终闭环，包括 OAuth 纯协议核心、Federation 信任与账号合并、MFA/恢复证明、统一资源选择器、完整 ReBAC 和合规工作流。设计与边界见 [IAM SDK 最终闭环说明](docs/security/iam-final-closure.md)。
+> 2026-10-30 更新：已完成二次复审复验，包括 OAuth 真实 AuthTime/AMR/Assurance、Confidential Refresh 客户端证明、HTTP HMAC 真实请求绑定、Cookie/CSRF、统一组合授权、AppGrant 运行时撤销、主体生命周期策略和 Gin 权限路由失败回滚。设计与证据见 [二次复审审计](docs/review/IAM-SDK-设计方案二次复审审计.md)。
 
 ## IAM 核心能力与使用场景
 
 | 场景 | 推荐组合 | 宿主职责 |
 |---|---|---|
 | 移动端 | Public Client + Authorization Code/PKCE + 短期 Access Token + Refresh Family | Authorization/Token Endpoint、安全存储 Refresh Token、设备风控 |
-| PC Web | Password/OIDC 适配器 + `authn/session` + SessionAuthenticator | 生成随机 Session ID、HttpOnly/Secure Cookie、CSRF 和 Session 快照提交 |
+| PC Web | Password/OIDC 适配器 + `authn/session` + SessionAuthenticator + CSRF | 生成随机 Session/CSRF Token、选择 Cookie Policy 并提交 Session 快照 |
 | 桌面端 | 系统浏览器登录结果 + Bearer/JWT，必要时设备 API Key | 回调协议、系统凭证库和 Token 安全保存 |
 | 服务间认证 | Client Secret/API Key 或 mTLS + Client Credentials + JWT | KMS/HMAC Key Provider、客户端登记和限流 |
 | 认证编排 | `ApplicationAuthPolicy` + `authn.Manager` | 为 Tenant/App 加载策略和凭证快照 |
@@ -16,6 +16,7 @@
 | 数据级授权 | `EffectModify` + Constraints | 在 Repository/查询构造层强制应用约束 |
 | 外部身份登录 | `federation` 信任证据 + 供应/链接状态机 | OIDC/SAML 网络协议、密码学验证、回调和事务提交 |
 | 关系授权 | `relationship.Snapshot` 或外部 Checker | 加载关系快照或接入关系引擎，提供 Caveat Context |
+| 跨租户应用访问 | Active AppGrant + `AppGrantTokenService` + 状态验证器 | 验证 Consumer Client，原子加载 Grant 并在 Token 使用时复核状态 |
 | 隐私与合规 | `compliance.Machine` + 宿主效果执行 | 法律保留数据、删除/导出任务、对象存储和完成证明 |
 
 认证回答“是谁、如何证明以及凭证边界”，授权回答“能否对资源执行操作”。业务处理器应只接收已经验证的 `SecurityContext` 和 `Decision`，并在 `EffectModify` 时先应用约束。移动端、PC 端只是传输与凭证保存方式不同，共用相同的身份、策略、授权和审计模型。
@@ -58,7 +59,7 @@ SDK 不执行以下动作：
 - 不监听端口，不提供登录、Token、Refresh 或 JWKS HTTP Endpoint；
 - 不访问数据库、Redis、文件系统或远程 KMS；
 - 不保存用户、密钥、Session、Token 黑名单或审计日志；
-- 不决定移动端安全存储、浏览器 Cookie、CSRF 和 CORS 策略；
+- 不决定移动端安全存储、可信代理、TLS 和 CORS 部署策略；SDK 提供 Cookie 安全策略与 CSRF 请求校验原语；
 - 不替代宿主的限流、防爆破、在线风控、MFA/WebAuthn 交互、账号恢复通知和运营流程；SDK 只提供这些领域的验证与状态机核心。
 
 ## 3. 能力总表
@@ -67,9 +68,10 @@ SDK 不执行以下动作：
 |---|---|---|
 | 认证主体 | User/Service Principal、Actor、属性、认证方式和认证强度 | `authn`、根包 |
 | 认证编排 | First/Any/All、多凭证冲突、防认证降级、租户边界 | `authn.Manager` |
+| 扩展认证 | HMAC canonical request/nonce、OIDC Callback、TOTP、WebAuthn、短信验证适配 | `authn` |
 | 安全上下文 | Principal、凭证 Scope/Audience、过期时间、认证证据和会话副作用 | `authn.SecurityContext` |
 | 增强认证 | 最低认证强度、认证时效、必需方式和结构化 Challenge | `authn.EvaluateStepUp` |
-| 浏览器会话 | Session 加载协议、绝对/空闲过期、版本和数量扩展点 | `authn`、`authn/lifetime` |
+| 浏览器会话 | Session 加载协议、Cookie Policy、CSRF、绝对/空闲过期、版本和数量扩展点 | `authn`、`authn/lifetime`、`middleware` |
 | 密码 | Argon2id、随机盐、Pepper Provider、参数上限、重哈希判断 | `credential/password` |
 | API Key | 一次性明文、Public ID、HMAC 摘要、过期/撤销验证 | `credential/apikey` |
 | Client Secret | 与 API Key 隔离的前缀和摘要，适配 Client Credentials | `credential/apikey` |
@@ -79,7 +81,7 @@ SDK 不执行以下动作：
 | mTLS | 只接受 Go `VerifiedChains` 中已验证的客户端证书 | `authn` |
 | M2M | Client、Audience、Scope 降权、Client Credentials | 根包 |
 | 委托调用 | Token Exchange、Subject/Actor、DelegationValidator、范围交集 | 根包、`appreg` |
-| 统一安全授权 | 凭证 Scope、租户、Subject、Actor、委托和约束的固定顺序交集 | `AuthorizationPipeline` |
+| 统一安全授权 | Scope、租户、Subject/Actor、Selector、ReBAC、委托和约束的固定 AND 交集 | `AuthorizationPipeline` |
 | 权限注册 | Capability、Permission、API、Module、Feature | 根包 Registry |
 | 权限依赖 | DAG、闭包、拓扑排序、级联撤销分析 | `dep`、Registry |
 | 多租户授权 | Tenant、Project、Role、Assignment、Entitlement、Policy | `tenant` |
@@ -89,14 +91,14 @@ SDK 不执行以下动作：
 | 强认证 | TOTP 验证、Passkey 元数据与计数器、恢复码和账户恢复 | `mfa`、`recovery` |
 | 客户端断言 | `private_key_jwt` 严格验证、算法白名单和 JTI 重放扩展点 | `clientassertion` |
 | 登出协调 | Local/Tenant/Global Logout 纯效果规划 | `logout` |
-| 跨租户应用授权 | Provider 所有权、Consumer Installation、AppGrant 完整状态机 | `appreg`、`grant` |
+| 跨租户应用授权 | Provider/Consumer/Client 绑定、AppGrant 状态机、短期发证与运行时复核 | `appreg`、`grant` |
 | 关系授权 | Schema、Tuple、主体集合、并/交/差/计算 Userset、Caveat、证明路径和外部引擎契约 | `relationship` |
 | 风险决策 | 设备可信、异常信号和 Allow/StepUp/Deny | `risk` |
 | 轮换协调 | Signing Key、Pepper、Digest Key 的迁移和保留状态机 | `rotation` |
 | OAuth 协议核心 | Public/Confidential Client、Consent、Authorization Code、PKCE S256 | `oauthflow` |
 | 统一资源范围 | Selector 校验、匹配、包含、交集和 Delegation 适配 | `resource`、`delegation` |
 | 合规工作流 | 数据保留、隐私删除、合规导出和审计聚合 | `compliance` |
-| 请求适配 | `net/http` 和 Gin 的凭证提取、认证、授权上下文 | `middleware` |
+| 请求适配 | `net/http`/Gin 凭证提取、认证、授权、CSRF 与 API 权限路由登记 | `middleware` |
 
 ## 4. 认证与授权的区别
 
@@ -294,7 +296,7 @@ verifier, _ := jose.NewVerifier(jose.VerifierConfig{
 identity, err := verifier.VerifyToken(ctx, rawToken, "order-service")
 ```
 
-验签会检查 `alg`、`kid`、issuer、audience、`iat`、`nbf`、`exp`、最大寿命、主体、租户、Actor 和密钥时间窗口。`TokenStatusValidator` 可连接宿主的 `jti` 撤销表或主体认证版本。
+验签会检查 `alg`、`kid`、issuer、audience、`iat`、`nbf`、`exp`、最大寿命、主体、租户、Actor 和密钥时间窗口。`TokenStatusValidator` 可连接宿主的 `jti` 撤销表或主体认证版本；含 `app_grant_id` 的 Token 必须配置 `AppGrantTokenStatusValidator`，否则失败关闭。
 
 ### 6.5 Refresh Token
 
@@ -344,7 +346,7 @@ err := authn.EvaluateStepUp(security, authn.StepUpRequirement{
 }, time.Now())
 ```
 
-JWT 可携带 `auth_time`、`amr`、`assurance`、`app_id` 和 `delegation_id`。旧 Token 仍可做普通验签，但因缺少认证证据，不能满足需要时效、强度或指定方式的 Step-up。
+JWT 可携带 `auth_time`、`amr`、`assurance`、`app_id`、`client_id`、`nonce`、`delegation_id` 和 `app_grant_id`。旧 Token 仍可做普通验签，但因缺少认证证据，不能满足需要时效、强度或指定方式的 Step-up。
 
 ### 6.8 Refresh 策略
 

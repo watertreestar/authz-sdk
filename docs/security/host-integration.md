@@ -13,7 +13,7 @@ Client Credentials 接入：
 
 Bearer 认证接入：
 
-1. 使用 Key Resolver、issuer、算法白名单、最大寿命和可选状态验证器创建 `jose.Verifier`；
+1. 使用 Key Resolver、issuer、算法白名单、最大寿命和状态验证器创建 `jose.Verifier`；普通 Token 的状态验证器可选，但含 `app_grant_id` 的 Token 未配置状态验证器时会失败关闭；
 2. 将其直接作为根包 `TokenVerifier`；
 3. 通过 `NewTokenAuthnAdapter` 转为 Bearer Verifier，再接入 `authn.BearerAuthenticator` 和 `authn.Manager`。
 
@@ -41,9 +41,34 @@ Provider 失败应视为认证基础设施不可用，不能回退到更弱的�
 1. 注册并激活 Public 或 Confidential Client；移动端自定义 Scheme、PC loopback 和 Web HTTPS 回调均采用精确匹配；
 2. 调用 `ValidateAuthorizationRequest`，Public Client 必须使用 PKCE S256；
 3. 申请并批准 Consent，批准的 Scope/Audience 只能缩小；
-4. 宿主生成至少 256 bit 随机授权码，调用 `IssueAuthorizationCode`，状态只保存摘要；
-5. Token Endpoint 调用 `ExchangeAuthorizationCode`，使用 `State.Version` 做 CAS，成功后根据 `TokenIssueIntent` 调用现有 Issuer；
-6. Endpoint、重定向、客户端认证、限流、Token HTTP 响应和持久化均由宿主负责。
+4. 宿主生成至少 256 bit 随机授权码，使用 `SubjectAuthenticationFromSecurityContext` 把可信 `SecurityContext` 投影为 Tenant/Subject、真实 AuthTime、AMR 和 Assurance 后调用 `IssueAuthorizationCode`；授权码状态只保存摘要和非敏感认证证据；
+5. Public Client 调用 `ExchangeAuthorizationCode`；Confidential Client 必须调用 `ExchangeAuthorizationCodeWithVerifier`，由宿主验证 `client_secret_basic`、`private_key_jwt` 或 mTLS 后返回短期 `ClientAuthenticationEvidence`；
+6. Public Client 的 Refresh Endpoint 调用 `ExchangeRefreshToken`；Confidential Client 必须调用 `ExchangeRefreshTokenWithVerifier` 并消费短期客户端认证证明；原子保存轮换后的 Family，Scope/Audience 只能收窄，旧 Token 重放会撤销 Family；
+7. 成功后使用 `AccessTokenIdentity` 投影 `ClientID`、Nonce、真实 AuthTime、AMR 和 Assurance，再交给 Issuer；
+8. Endpoint、重定向、限流、Token HTTP 响应和持久化仍由宿主负责。
+
+## Cookie 与 CSRF
+
+- 使用 `httpauth.DefaultSessionCookiePolicy`、`NewSessionCookie` 和 `ExpireSessionCookie`，不要绕过 Secure、HttpOnly、SameSite 与 `__Host-` 校验；
+- 只要浏览器通过 Cookie 自动携带 Session，就在状态变更路由前安装 `httpauth.CSRF` 或 Gin 适配器；纯 Header Bearer/API Key/mTLS 请求不会被误判；
+- 宿主实现 `CSRFTokenVerifier`，将 CSRF Token 与 Session 绑定，并负责 Token 的生成、保存和轮换；
+- CSRF 拒绝事件通过传给中间件的自定义 `ErrorResponder` 请求上下文中的 `AuditEventsFromContext` 交给宿主；
+- 只有宿主已建立可信代理边界时，才可使用代理转发的 Host/Scheme 信息。
+
+## 认证适配器
+
+- HTTP HMAC 必须在 `RequestConfig.HMAC` 中启用。SDK 从真实请求计算大写 Method、escaped Path、原始 Query 和带大小上限的 SHA-256 Body Digest，仅从固定 Header 接收 KeyID、Nonce、签名时间和签名；读取的 Body 会恢复给业务 Handler；
+- 非 HTTP 传输使用 `HMACAuthenticator` 时也必须由可信传输适配器生成 `HMACRequest`，并配置原子 `HMACReplayProtector`；
+- OIDC Callback、TOTP、WebAuthn 与短信适配器通过 `ProofVerifier` 返回不含凭证材料的 `VerifiedProof`；一次性验证码和 Ceremony 的防重放状态必须在验证器成功返回前原子消费；
+- `VerificationID` 只记录验证尝试标识，禁止放入 Assertion、OTP、短信码或 WebAuthn 响应正文；
+- 所有适配器可直接交给 `authn.Manager`，并由 `ApplicationAuthPolicy` 与 Step-up 统一检查 Provider、强度和新鲜度。
+
+## 组合授权与 AppGrant
+
+- 使用 `WithResourceSelectorResolver` 与 `WithRelationshipChecker` 将 Selector/ReBAC 加入 `AuthorizationPipeline`；两者与基础 RBAC/ABAC、Delegation、Constraint 按 AND 合并，映射或 Checker 不可用时失败关闭；
+- `AppGrantTokenService` 只为已认证的 Consumer Client 和 Active Grant 签发短期 Token，TTL 不得超过 Grant 剩余寿命；
+- 使用 `NewAppGrantTokenStatusValidator` 注入宿主 `AppGrantStateResolver`，并把返回值配置到 `jose.Verifier`；含 `app_grant_id` 的 Token 缺少该运行时检查会被拒绝，状态源不可用返回 unavailable；
+- `middleware/gin.Router` 会同时登记路由和 API 权限元数据；宿主必须处理其返回错误，Gin 注册冲突时 SDK 会回滚本次 Registry 元数据。
 
 ## MFA 与账户恢复安全迁移
 

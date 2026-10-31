@@ -53,8 +53,10 @@ func (a *TokenAuthnAdapter) VerifyBearer(ctx context.Context, rawToken, expected
 		Audience:        append([]string(nil), identity.Audience...),
 		Issuer:          identity.Issuer,
 		AppID:           identity.AppID,
+		ClientID:        identity.ClientID,
 		TokenID:         identity.TokenID,
 		DelegationID:    identity.DelegationID,
+		AppGrantID:      identity.AppGrantID,
 		ExpiresAt:       identity.ExpiresAt,
 		AuthenticatedAt: identity.AuthenticatedAt,
 		Methods: func() []authn.AuthMethod {

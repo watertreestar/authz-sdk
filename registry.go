@@ -273,6 +273,24 @@ func (r *Registry) RegisterAPI(api API) error {
 	return nil
 }
 
+// UnregisterAPI removes exactly the matching API metadata entry. It is used by
+// transport adapters to roll back a route registration that failed after the
+// metadata reservation was made.
+func (r *Registry) UnregisterAPI(api API) bool {
+	api.Method = strings.ToUpper(strings.TrimSpace(api.Method))
+	api.Path = strings.TrimSpace(api.Path)
+	api.Permission = strings.TrimSpace(api.Permission)
+	key := api.Method + " " + api.Path
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	current, exists := r.apis[key]
+	if !exists || current.Permission != api.Permission {
+		return false
+	}
+	delete(r.apis, key)
+	return true
+}
+
 // Expand returns the supplied permissions and all transitive dependencies.
 func (r *Registry) Expand(codes ...string) ([]string, error) {
 	r.mu.RLock()

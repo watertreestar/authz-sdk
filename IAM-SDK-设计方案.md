@@ -1,10 +1,12 @@
 # IAM 与 Authz SDK 设计方案
 
-> 完成状态（2026-10-29）：本文要求的 IAM 领域核心已经按纯 SDK 边界闭环。除 Account、IdentityBinding、认证策略、Session、Delegation/RunAs、约束和审计外，当前也已实现 OAuth Authorization Code/PKCE/Consent 纯核心、Federation 信任与账号合并、MFA/恢复证明、统一资源选择器、完整 ReBAC 和合规状态机。最终状态见 [IAM SDK 最终闭环说明](docs/security/iam-final-closure.md)。
+> 完成状态（2026-10-30）：本文要求的 IAM 领域核心已按纯 SDK 边界完成二次复审复验，包括 OAuth 真实认证证据与 Confidential Refresh、Cookie/CSRF、HTTP HMAC 真实请求绑定、Selector/ReBAC 组合授权、AppGrant 发证与运行时撤销、主体生命周期策略和 Gin 权限路由失败回滚。最终证据见 [二次复审审计](docs/review/IAM-SDK-设计方案二次复审审计.md)。
 
 ## 实现闭环说明
 
-原设计中的“当前未实现 Account、IdentityBinding、完整 PasswordAuthenticator、管理员 RunAs、ReBAC、资源选择器和合规模型”等阶段性限制均已失效，以本节和最终闭环文档为准。SDK 仍有意不实现 OAuth/OIDC/SAML HTTP Endpoint、数据库存储、Cookie 下发、MFA/WebAuthn Challenge 持久化、KMS 和审计落库；这些不是缺口，而是纯 SDK 边界。
+原设计中的“当前未实现 Account、IdentityBinding、完整 PasswordAuthenticator、管理员 RunAs、ReBAC、资源选择器和合规模型”等阶段性限制均已失效，以本节和最终闭环文档为准。SDK 仍有意不实现 OAuth/OIDC/SAML HTTP Endpoint、数据库存储、HTTP 响应提交、MFA/WebAuthn Challenge 持久化、KMS 和审计落库；这些不是缺口，而是纯 SDK 边界。Cookie 安全属性与 CSRF 校验由 SDK 提供，Token 生成/保存和可信代理/TLS 由宿主负责。
+
+模型收敛决策：稳定业务标识使用 `Account.ID`，外部 OpenID 使用 `IdentityBinding`；不增加语义重复的 `ParentID`。静态成员关系使用 Role，动态/嵌套组使用 ReBAC Tuple/Rewrite，因此不再引入独立 Group 聚合。RunAs 保持同租户，跨租户应用访问必须使用双方显式批准的 AppGrant。Gin 可选 `middleware/gin.Router` 同步注册路由、授权中间件和 API 权限元数据，也保留宿主手动注册方式。
 
 闭环采用兼容扩展：保留原有 `Principal`、`AuthResult`、`Authorizer`、`SessionStore`、`appreg.Delegation` 和 sentinel error；新能力通过状态机、投影器、可选验证接口、审计返回值和稳定错误码叠加。
 
@@ -256,7 +258,7 @@ registry.RegisterAPI(authz.API{
 
 授权中心
   Capability / Permission
-  Role / Group
+  Role / Relationship Tuple
   Resource / Action
   User Grant / App Grant
   Delegation Grant
@@ -307,15 +309,14 @@ type Application struct {
 type Account struct {
 	ID       string
 	TenantID string
-	OpenID   string
-	ParentID string
 	Status   string
 }
 ```
 
 - `ID` 是内部稳定主键。
-- `OpenID` 是提供给业务系统的稳定标识。
-- `ParentID` 可支持子账号或 RAM 用户，但子账号拥有独立认证和审计身份。
+- 业务稳定标识统一使用 `Account.ID`。
+- 外部 OpenID、OIDC Subject、SAML NameID 等标识通过 `IdentityBinding` 关联账号。
+- 子账号或 RAM 用户建模为独立 Account 与显式关系，不增加语义含混的 `ParentID` 字段。
 
 ### 4.4 IdentityBinding
 
@@ -854,7 +855,7 @@ EffectivePermissions =
   ∩ Tenant/Application Policy
 ```
 
-显式拒绝优先。跨租户 RunAs 默认禁止，单独授权也必须有审批、短时效和完整审计。
+显式拒绝优先。RunAs 始终限制在同一租户；跨租户应用访问必须改用 Provider 与 Consumer 双方显式批准的 AppGrant，不提供跨租户 RunAs 例外。
 
 ### 13.4 RunAs Session
 

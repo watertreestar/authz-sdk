@@ -36,6 +36,9 @@ const (
 	CodeAuthStepUpRequired        Code = "auth.step_up_required"
 	CodeAuthInvalidPolicy         Code = "auth.invalid_policy"
 	CodeAuthPolicyNotFound        Code = "auth.policy_not_found"
+	CodeAuthCSRFRejected          Code = "auth.csrf_rejected"
+	CodeAuthCSRFUnavailable       Code = "auth.csrf_unavailable"
+	CodeAuthCookieInvalid         Code = "auth.cookie_invalid"
 
 	CodeIdentityInvalid         Code = "identity.invalid"
 	CodeIdentityAccountNotFound Code = "identity.account_not_found"

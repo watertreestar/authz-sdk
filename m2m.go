@@ -41,8 +41,11 @@ type TokenIdentity struct {
 	Audience                []string
 	Issuer                  string
 	AppID                   string
+	ClientID                string
+	Nonce                   string
 	TokenID                 string
 	DelegationID            string
+	AppGrantID              string
 	IssuedAt                time.Time
 	NotBefore               time.Time
 	ExpiresAt               time.Time

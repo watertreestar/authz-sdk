@@ -1,6 +1,6 @@
 # authz-sdk
 
-> 2026-10-29：IAM SDK 设计能力已按纯 SDK 边界完成闭环。当前包括身份与凭证、Session、Delegation/RunAs、OAuth Authorization Code/PKCE/Consent 纯核心、Federation、MFA 与恢复、统一资源选择器、完整 ReBAC、合规工作流、统一审计和稳定错误码。全仓语句覆盖率为 84.2%。最终状态见 [IAM SDK 最终闭环说明](docs/security/iam-final-closure.md) 和 [剩余差异实施清单](docs/review/IAM-SDK-设计方案剩余差异实施清单.md)。
+> 2026-10-30：IAM SDK 已完成 P0/P1/P2 二次复审复验。当前包括 OAuth 真实 AuthTime/AMR/Assurance、Public/Confidential Refresh 绑定、HTTP HMAC 真实请求签名、Cookie/CSRF、防撤销绕过的 AppGrant Token、组合授权管线、主体生命周期策略与可回滚的 Gin 路由权限注册。证据见 [二次复审审计](docs/review/IAM-SDK-设计方案二次复审审计.md) 和 [修复任务](docs/tasks/iam-design-reconciliation/README.md)。
 
 主要领域包：
 
@@ -11,6 +11,7 @@
 - `sdkerr`：稳定错误码和错误分类；
 - `authz`：类型化 Constraints、规范化与 AND 合并。
 - `oauthflow`：OAuth Client、Consent、Authorization Code 和 PKCE S256 纯协议核心；
+- `authn`：HMAC、OIDC Callback、TOTP、WebAuthn、短信等可信认证适配器；
 - `federation`：OIDC/SAML 信任证据、身份供应、账号链接与合并；
 - `mfa`、`recovery`：TOTP/Passkey 注册证明、恢复码和账户恢复证明闭环；
 - `resource`：统一资源选择器、类型化 Predicate、匹配、包含和交集；
@@ -37,14 +38,16 @@ SDK 负责：
 - TOTP/Passkey 注册证明、恢复码和账户恢复凭证替换证明；
 - 统一资源选择器、ReBAC 关系求值和合规工作流；
 - Subject/Actor、委托、凭证边界和约束合并的统一安全授权管线；
-- `net/http` 与 Gin 的请求适配器。
+- Relationship Checker、Resource Selector 与 RBAC/ABAC 的 AND 组合；
+- Session Cookie Policy、CSRF 校验以及 `net/http`/Gin 请求适配器；
+- Active AppGrant 约束的短期 Token 签发与状态复核。
 
 宿主系统负责：
 
 - HTTP 登录、Authorization、Token、Refresh、Discovery、SAML 和 JWKS 等 Endpoint；
 - 用户、凭证、状态快照、撤销记录和审计事件的持久化；
 - KMS/HSM/Vault、私钥、Pepper 和 HMAC 摘要密钥；
-- 事务、乐观锁、限流、防爆破、TLS、CSRF 和 Cookie 策略；
+- 事务、乐观锁、限流、防爆破、TLS、可信代理边界、Session/CSRF Token 生成与保存；
 - 将客户端请求转换为 SDK 的命令、`Subject` 和 `Resource`。
 
 ## 核心包
@@ -52,8 +55,8 @@ SDK 负责：
 | 包 | 能力 |
 |---|---|
 | 根包 `authz` | Registry、M2M、Token 接口、Token Exchange、通用授权协议 |
-| `authn` | Principal、安全上下文、认证器、Session/Bearer/API Key/mTLS、认证编排和 Step-up |
-| `authn/lifetime` | 多层凭证与 Token 生命周期策略交集 |
+| `authn` | Principal、安全上下文、Session/Bearer/API Key/mTLS/HMAC/OIDC/TOTP/WebAuthn/SMS 认证器、认证编排和 Step-up |
+| `authn/lifetime` | 多层凭证与 Token 生命周期策略交集、SubjectCredentialPolicy |
 | `credential` | 通用凭证模型和不可变生命周期状态机 |
 | `credential/password` | Argon2id、Pepper 和重哈希判断 |
 | `credential/apikey` | API Key、Client Secret、HMAC 摘要和接口适配器 |
@@ -61,7 +64,7 @@ SDK 负责：
 | `keyring` | 不含私钥的签名密钥元数据状态机 |
 | `jose` | Ed25519/EdDSA、RSA/RS256 JWT 签发与验签 |
 | `tenant` | 多租户、项目、角色、策略、授权计算和状态机 |
-| `appreg` | 应用注册、安装、范围和委托状态机 |
+| `appreg` | 应用注册、安装、范围、委托和 AppGrant 约束发证 |
 | `identity` | Account、IdentityBinding、密码身份投影和生命周期状态机 |
 | `authn/session` | Session 创建、轮换、撤销和效果应用纯状态机 |
 | `delegation` | Delegation、RunAs、资源范围和逐请求校验 |
@@ -74,9 +77,9 @@ SDK 负责：
 | `audit`、`sdkerr` | 统一审计事件、稳定错误码和错误分类 |
 | `dep` | DAG、闭包、拓扑排序和安全撤销计划 |
 | `authz/ladon` | 可选的 Ladon 本地授权适配器 |
-| `middleware/httpauth` | `net/http` 请求提取、认证和授权适配器 |
-| `middleware/gin` | Gin 薄适配器 |
-| 根包 `AuthorizationPipeline` | 凭证 Scope、租户、Subject、Actor 和委托交集 |
+| `middleware/httpauth` | `net/http` 请求提取、认证、授权、Cookie Policy 和 CSRF 适配器 |
+| `middleware/gin` | Gin 认证/授权/CSRF 适配器和权限路由注册器 |
+| 根包 `AuthorizationPipeline` | 凭证 Scope、租户、Subject/Actor、委托、Selector、ReBAC 和 Constraint 交集 |
 
 ## 快速示例：声明权限
 

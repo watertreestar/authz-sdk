@@ -84,9 +84,13 @@ func (s *ClientCredentialsService) Exchange(ctx context.Context, request AccessT
 	if authenticationMethod == "" {
 		authenticationMethod = "client_secret"
 	}
-	issuedAt := s.now()
+	// JWT NumericDate claims have second precision. Keep authentication time on
+	// the same boundary so the JOSE issuer does not interpret sub-second skew as
+	// evidence from the future.
+	issuedAt := s.now().Truncate(time.Second)
 	identity := TokenIdentity{
 		Subject:                 Subject{Type: SubjectService, ID: client.ID, TenantID: client.TenantID, Attributes: cloneStringMap(client.Attributes)},
+		ClientID:                client.ID,
 		Scopes:                  scopes,
 		Audience:                []string{request.Audience},
 		ExpiresAt:               issuedAt.Add(policy.AccessTokenTTL),
@@ -114,7 +118,7 @@ func mergeIssuedIdentity(base, signed TokenIdentity) (TokenIdentity, error) {
 			return TokenIdentity{}, fmt.Errorf("%w: issuer changed token subject", ErrTokenIssuance)
 		}
 		if !slices.Equal(signed.Scopes, base.Scopes) || !slices.Equal(signed.Audience, base.Audience) ||
-			signed.AppID != base.AppID || signed.DelegationID != base.DelegationID ||
+			signed.AppID != base.AppID || signed.ClientID != base.ClientID || signed.Nonce != base.Nonce || signed.DelegationID != base.DelegationID || signed.AppGrantID != base.AppGrantID ||
 			!signed.AuthenticatedAt.Equal(base.AuthenticatedAt) ||
 			!slices.Equal(signed.AuthenticationMethods, base.AuthenticationMethods) ||
 			signed.AuthenticationAssurance != base.AuthenticationAssurance {
@@ -133,6 +137,17 @@ func mergeIssuedIdentity(base, signed TokenIdentity) (TokenIdentity, error) {
 	base.NotBefore = signed.NotBefore
 	base.AuthenticationVersion = signed.AuthenticationVersion
 	return base, nil
+}
+
+// FinalizeIssuedToken merges issuer-owned metadata without allowing an issuer
+// implementation to rewrite security boundaries selected before signing.
+func FinalizeIssuedToken(base TokenIdentity, issued IssuedToken) (IssuedToken, error) {
+	identity, err := mergeIssuedIdentity(base, issued.Identity)
+	if err != nil {
+		return IssuedToken{}, err
+	}
+	issued.Identity = identity
+	return issued, nil
 }
 
 func sameTokenSubject(left, right Subject) bool {

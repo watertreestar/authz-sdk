@@ -13,6 +13,7 @@ import (
 type AuthenticationEvidence struct {
 	Method          AuthMethod
 	Provider        string
+	VerificationID  string
 	Assurance       int
 	AuthenticatedAt time.Time
 }
@@ -36,10 +37,12 @@ type CredentialEffect struct {
 type CredentialContext struct {
 	Kind         string
 	AppID        string
+	ClientID     string
 	SessionID    string
 	CredentialID string
 	TokenID      string
 	DelegationID string
+	AppGrantID   string
 	Issuer       string
 
 	ScopeBound bool
@@ -165,10 +168,12 @@ func mergeSecurityContexts(left, right SecurityContext) SecurityContext {
 	// than attributing the combined proof to the wrong credential.
 	out.Credential.Kind = sameOrEmpty(left.Credential.Kind, right.Credential.Kind)
 	out.Credential.AppID = sameOrEmpty(left.Credential.AppID, right.Credential.AppID)
+	out.Credential.ClientID = sameOrEmpty(left.Credential.ClientID, right.Credential.ClientID)
 	out.Credential.SessionID = sameOrEmpty(left.Credential.SessionID, right.Credential.SessionID)
 	out.Credential.CredentialID = sameOrEmpty(left.Credential.CredentialID, right.Credential.CredentialID)
 	out.Credential.TokenID = sameOrEmpty(left.Credential.TokenID, right.Credential.TokenID)
 	out.Credential.DelegationID = sameOrEmpty(left.Credential.DelegationID, right.Credential.DelegationID)
+	out.Credential.AppGrantID = sameOrEmpty(left.Credential.AppGrantID, right.Credential.AppGrantID)
 	out.Credential.Issuer = sameOrEmpty(left.Credential.Issuer, right.Credential.Issuer)
 	return out
 }
@@ -219,7 +224,7 @@ func normalizedEvidence(values []AuthenticationEvidence) []AuthenticationEvidenc
 		}
 		duplicate := false
 		for _, existing := range result {
-			if existing.Method == value.Method && existing.Provider == value.Provider && existing.Assurance == value.Assurance && existing.AuthenticatedAt.Equal(value.AuthenticatedAt) {
+			if existing.Method == value.Method && existing.Provider == value.Provider && existing.VerificationID == value.VerificationID && existing.Assurance == value.Assurance && existing.AuthenticatedAt.Equal(value.AuthenticatedAt) {
 				duplicate = true
 				break
 			}

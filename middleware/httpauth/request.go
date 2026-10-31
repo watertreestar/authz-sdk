@@ -1,9 +1,11 @@
 package httpauth
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"strings"
@@ -30,7 +32,22 @@ type RequestConfig struct {
 	ResolveMaximumAuthenticationAge func(*http.Request) (time.Duration, error)
 	ResolveRequiredMethods          func(*http.Request) ([]authn.AuthMethod, error)
 	ResolveAttributes               func(*http.Request) (map[string]any, error)
+
+	HMAC *HMACRequestConfig
 }
+
+// HMACRequestConfig enables extraction of an HMAC credential whose canonical
+// request fields are derived from the actual HTTP request. Only the key ID,
+// nonce, signing time, and signature are accepted from headers.
+type HMACRequestConfig struct {
+	KeyIDHeader     string
+	NonceHeader     string
+	SignedAtHeader  string
+	SignatureHeader string
+	MaxBodyBytes    int64
+}
+
+const defaultHMACMaxBodyBytes int64 = 1024 * 1024
 
 // ExtractAuthRequest extracts configured credentials and request authentication metadata.
 func ExtractAuthRequest(request *http.Request, config RequestConfig) (authn.AuthRequest, error) {
@@ -88,6 +105,16 @@ func ExtractAuthRequest(request *http.Request, config RequestConfig) (authn.Auth
 				"serial_number": serialNumber,
 			},
 		})
+	}
+
+	if config.HMAC != nil {
+		credential, present, err := extractHMACCredential(request, *config.HMAC)
+		if err != nil {
+			return authn.AuthRequest{}, err
+		}
+		if present {
+			result.Credentials = append(result.Credentials, credential)
+		}
 	}
 
 	authorizationValues := request.Header.Values("Authorization")
@@ -152,4 +179,91 @@ func ExtractAuthRequest(request *http.Request, config RequestConfig) (authn.Auth
 		result.Attributes = maps.Clone(result.Attributes)
 	}
 	return result, nil
+}
+
+func extractHMACCredential(request *http.Request, config HMACRequestConfig) (authn.Credential, bool, error) {
+	config.KeyIDHeader = headerNameOrDefault(config.KeyIDHeader, "X-HMAC-Key-ID")
+	config.NonceHeader = headerNameOrDefault(config.NonceHeader, "X-HMAC-Nonce")
+	config.SignedAtHeader = headerNameOrDefault(config.SignedAtHeader, "X-HMAC-Signed-At")
+	config.SignatureHeader = headerNameOrDefault(config.SignatureHeader, "X-HMAC-Signature")
+	if config.MaxBodyBytes == 0 {
+		config.MaxBodyBytes = defaultHMACMaxBodyBytes
+	}
+	if config.MaxBodyBytes < 0 {
+		return authn.Credential{}, false, sdkerr.ErrInvalidConfiguration
+	}
+
+	headers := []string{config.KeyIDHeader, config.NonceHeader, config.SignedAtHeader, config.SignatureHeader}
+	values := make([]string, len(headers))
+	present := false
+	for index, name := range headers {
+		headerValues := request.Header.Values(name)
+		if len(headerValues) > 0 {
+			present = true
+		}
+		if len(headerValues) > 1 {
+			return authn.Credential{}, true, fmt.Errorf("%w: duplicate hmac header %s", authn.ErrCredentialConflict, name)
+		}
+		if len(headerValues) == 1 {
+			values[index] = strings.TrimSpace(headerValues[0])
+			if strings.Contains(values[index], ",") {
+				return authn.Credential{}, true, fmt.Errorf("%w: ambiguous hmac header %s", authn.ErrCredentialConflict, name)
+			}
+		}
+	}
+	if !present {
+		return authn.Credential{}, false, nil
+	}
+	for index, value := range values {
+		if value == "" {
+			return authn.Credential{}, true, fmt.Errorf("%w: missing hmac header %s", authn.ErrInvalidCredentials, headers[index])
+		}
+	}
+
+	body, err := readAndRestoreBody(request, config.MaxBodyBytes)
+	if err != nil {
+		return authn.Credential{}, true, err
+	}
+	digest := sha256.Sum256(body)
+	path := request.URL.EscapedPath()
+	if path == "" {
+		path = "/"
+	}
+	return authn.Credential{
+		Kind:  authn.CredentialHMAC,
+		Value: values[3],
+		Attributes: map[string]string{
+			"key_id":      values[0],
+			"nonce":       values[1],
+			"signed_at":   values[2],
+			"method":      strings.ToUpper(request.Method),
+			"path":        path,
+			"query":       request.URL.RawQuery,
+			"body_digest": "sha256:" + hex.EncodeToString(digest[:]),
+		},
+	}, true, nil
+}
+
+func headerNameOrDefault(value, fallback string) string {
+	if value = strings.TrimSpace(value); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func readAndRestoreBody(request *http.Request, maximum int64) ([]byte, error) {
+	if request.Body == nil {
+		return nil, nil
+	}
+	original := request.Body
+	body, err := io.ReadAll(io.LimitReader(original, maximum+1))
+	_ = original.Close()
+	if err != nil {
+		return nil, fmt.Errorf("%w: read hmac request body", authn.ErrInvalidCredentials)
+	}
+	request.Body = io.NopCloser(bytes.NewReader(body))
+	if int64(len(body)) > maximum {
+		return nil, fmt.Errorf("%w: hmac request body exceeds limit", authn.ErrInvalidCredentials)
+	}
+	return body, nil
 }
