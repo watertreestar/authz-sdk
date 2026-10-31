@@ -83,7 +83,7 @@ SDK 提供 `ConstraintApplier` 宿主边界，但不会生成 SQL 或操作数�
 
 统一审计信封包含 Category、Action、Outcome、Code、Tenant/App、Actor/Subject、Resource、Credential/Session/Delegation ID、Permission、Reason 和状态版本。宿主必须在业务事务或可靠事件机制中落库。
 
-`sdkerr.CodeOf` 和 `ClassOf` 支持包装错误；`middleware/httpauth.MapError` 提供 HTTP 边界参考映射，但核心包不依赖 HTTP。原有公开 sentinel error 保留，`errors.Is` 兼容。
+`sdkerr.CodeOf` 和 `ClassOf` 支持包装错误；`middleware/httpauth.MapError` 提供 HTTP 边界参考映射，但核心包不依赖 HTTP。当前 sentinel error 支持 `errors.Is`；旧 insufficient-assurance 错误兼容匹配已删除，Step-up 统一使用 ErrStepUpRequired。
 
 ## 安全取舍
 

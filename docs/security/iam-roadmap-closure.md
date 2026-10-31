@@ -17,7 +17,7 @@ SDK 不提供登录、Token、SAML、Back-Channel Logout 等 HTTP Endpoint，不
 7. 风险模型只对传入事实决策，不把缺少数据误报为已完成在线风控。
 8. Global Logout 对不支持 Back-Channel 的 IdP 返回部分完成。
 9. 轮换协调只产生操作意图，旧材料在验证窗口结束前由宿主保留。
-10. MFA 注册与账户恢复必须提交验证证明；旧 `Activate`/`Complete` 入口保留符号但失败关闭。
+10. MFA 注册与账户恢复必须提交验证证明；无证明的 MFA Activate / Recovery Complete 入口已删除。
 
 > 本文记录中期路线图范围。OAuth 纯协议核心、账号合并、统一资源选择器和合规工作流等后续闭环见 [IAM SDK 最终闭环说明](iam-final-closure.md)。
 

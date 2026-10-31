@@ -10,11 +10,7 @@
 
 `Principal` 只回答调用者是谁；`CredentialContext` 记录本次凭证允许使用的 Scope、Audience、过期时间、认证方式、认证时间、强度和委托标识；二者组成 `SecurityContext`。
 
-显式的 `ScopeBound` 和 `AudienceBound` 区分以下语义：
-
-- `false`：该凭证未在这一维度声明限制，主要用于旧记录兼容；
-- `true + 非空集合`：只允许集合内的权限或目标服务；
-- `true + 空集合`：显式不允许任何权限或 Audience，必须拒绝。
+边界显式建模：`ScopeUnrestricted` / `AudienceUnrestricted` 为 true 时不限制该维度；false（包括旧记录缺省零值）时集合生效，空集合拒绝所有。不存在旧记录隐式放宽。
 
 多凭证指向同一主体时，Scope 和 Audience 取交集，过期时间取最早值，认证证据合并；主体、租户或 Actor 不一致时拒绝。
 
@@ -26,7 +22,7 @@
 - `MaximumAge`：认证证据允许的最大年龄；
 - `RequiredMethods`：必须出现的认证方式，例如密码加 TOTP。
 
-配置 `MaximumAge` 后，最低强度和每个必需方式都必须由窗口内且不晚于当前时间的证据满足。老 Token 缺少认证证据时可继续完成普通验签，但不能通过增强认证。
+配置 `MaximumAge` 后，最低强度和每个必需方式都必须由窗口内且不晚于当前时间的证据满足。Access Token 缺少认证证据时签发/验证直接拒绝。
 
 失败返回可被 `errors.Is(err, ErrStepUpRequired)` 识别的 `StepUpChallenge`。Challenge 只包含当前强度、缺失方式和是否过旧，不包含凭证材料。
 
@@ -56,12 +52,12 @@ Refresh Token 创建优先使用 `IssueWithPolicy`。用户客户端必须同时
 
 `EvaluateSession` 是纯函数。滑动过期和超额 Session 不直接调用 Store 写接口，只在 `SecurityContext.SessionEffects` 返回 `touch` 或 `revoke_excess` 意图。宿主应在自己的事务和并发控制中决定是否提交。
 
-## 7. 兼容策略
+## 7. 严格模型
 
-- 旧 `Principal`、`Authorizer`、`Require` 和上下文读取 API 保留；
-- V2 接入使用 `SecurityContext`、`SecurityAuthorizer` 和 `RequireSecurity`；
-- 旧 Session Store 写接口保留并标记废弃，新执行路径不调用；
-- 旧 API Key 的未绑定边界保持兼容，新建凭证必须显式最小化；
+- AuthResult 不再重复保存 Principal、Method、Assurance；只从 SecurityContext 获取。
+- Principal 不包含 Methods/Assurance；认证证据只来自 Credential.Evidence，不回填或推测。
+- HTTP/Gin 仅提供 RequireSecurity / RequireSecurityWithConstraints。
+- Session 直接持有 Evidence；已删除 Store 写兼容接口，写操作通过 SessionEffects 交给宿主。
 - 不自动把普通认证升级成 MFA，宿主必须完成真实认证并重新签发凭证。
 
 ## 8. 非目标

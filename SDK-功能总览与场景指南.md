@@ -66,7 +66,7 @@ SDK 不执行以下动作：
 
 | 领域 | 当前能力 | 主要包 |
 |---|---|---|
-| 认证主体 | User/Service Principal、Actor、属性、认证方式和认证强度 | `authn`、根包 |
+| 认证主体 | User/Service Principal、Actor、属性；认证方式和强度位于 Evidence | `authn`、根包 |
 | 认证编排 | First/Any/All、多凭证冲突、防认证降级、租户边界 | `authn.Manager` |
 | 扩展认证 | HMAC canonical request/nonce、OIDC Callback、TOTP、WebAuthn、短信验证适配 | `authn` |
 | 安全上下文 | Principal、凭证 Scope/Audience、过期时间、认证证据和会话副作用 | `authn.SecurityContext` |
@@ -80,7 +80,7 @@ SDK 不执行以下动作：
 | Refresh Token | 不透明 Token Family、单次轮换、旧 Token 重用整族撤销 | `credential/refresh` |
 | mTLS | 只接受 Go `VerifiedChains` 中已验证的客户端证书 | `authn` |
 | M2M | Client、Audience、Scope 降权、Client Credentials | 根包 |
-| 委托调用 | Token Exchange、Subject/Actor、DelegationValidator、范围交集 | 根包、`appreg` |
+| 委托调用 | Token Exchange、Subject/Actor、DelegationValidator、范围交集 | 根包、`delegation` |
 | 统一安全授权 | Scope、租户、Subject/Actor、Selector、ReBAC、委托和约束的固定 AND 交集 | `AuthorizationPipeline` |
 | 权限注册 | Capability、Permission、API、Module、Feature | 根包 Registry |
 | 权限依赖 | DAG、闭包、拓扑排序、级联撤销分析 | `dep`、Registry |
@@ -201,7 +201,7 @@ SDK 会执行：
 
 ### 5.6 第三方应用安装
 
-使用 `appreg` 管理应用注册、发布、租户安装、Scope、Audience 和 Delegation。安装记录可投影为现有 M2M Client、租户角色和授权绑定。
+使用 `appreg` 管理应用注册、发布、租户安装、Scope、Audience 和 AppGrant；委托独立使用 `delegation.Grant`。安装记录可投影为现有 M2M Client、租户角色和授权绑定。
 
 应用凭证通过 `credential/apikey` 生成 Client Secret；应用状态本身不保存明文 Secret。宿主负责一次性交付和持久化摘要记录。
 
@@ -334,7 +334,7 @@ result := manager.Authenticate(ctx, request)
 
 ### 6.7 安全上下文与增强认证
 
-普通请求可以继续读取兼容的 `Principal`；新接入应使用完整安全上下文：
+认证结果只包含完整 `SecurityContext`；通过 `result.SecurityContext.Principal` 读取身份，强度和方式从 Credential.Evidence 派生：
 
 ```go
 security := result.SecurityContext
@@ -346,7 +346,7 @@ err := authn.EvaluateStepUp(security, authn.StepUpRequirement{
 }, time.Now())
 ```
 
-JWT 可携带 `auth_time`、`amr`、`assurance`、`app_id`、`client_id`、`nonce`、`delegation_id` 和 `app_grant_id`。旧 Token 仍可做普通验签，但因缺少认证证据，不能满足需要时效、强度或指定方式的 Step-up。
+JWT 可携带 `auth_time`、`amr`、`assurance`、`app_id`、`client_id`、`nonce`、`delegation_id` 和 `app_grant_id`。Access Token 必须包含非零 auth_time、非空 amr 与正数 assurance；缺少这些字段时签发和验证均拒绝，不再接受旧格式 Token。
 
 ### 6.8 Refresh 策略
 
@@ -416,19 +416,19 @@ state, _, err = machine.CreateProject(state, tenant.Project{ID: "p1", TenantID: 
 evaluator, _ := tenant.NewEvaluator(registry)
 decision, err := evaluator.Authorize(
 	state,
-	authz.Subject{Type: authz.SubjectUser, ID: "alice", TenantID: "acme"},
+	authn.Principal{Type: authn.PrincipalUser, ID: "alice", TenantID: "acme"},
 	"order:read",
-	authz.Resource{
-		Type:      "order",
+	resource.Resource{
+		Kind:      "order",
 		ID:        "o-1",
 		TenantID:  "acme",
 		ProjectID: "p1",
-		Attributes: map[string]string{"owner": "alice"},
+		Attributes: map[string]any{"owner": "alice"},
 	},
 )
 ```
 
-业务代码应使用 `decision.IsAllowed()`，并处理 `Constraints`。无匹配授权、未知租户、租户不一致或状态异常都默认拒绝。
+业务代码应使用 `decision.Allowed()`，并处理 `Constraints`。无匹配授权、未知租户、租户不一致或状态异常都默认拒绝。
 
 ### 7.5 请求链路
 
@@ -439,7 +439,6 @@ Request
   -> middleware 提取 Cookie/Bearer/API Key/mTLS
   -> authn.Manager
   -> Principal
-  -> PrincipalToSubject
   -> Authorizer
   -> Handler
 ```
@@ -531,7 +530,7 @@ COMMIT
 - Snapshot 使用切片查找，超大规模数据应由宿主构建索引；
 - JWT 使用严格 Claim 配置，面向宽松第三方 OIDC Token 时可实现独立 `TokenVerifier`；
 - 多状态机之间的跨聚合事务由宿主协调。
-- 旧 API Key 记录若未设置 `ScopeBound`/`AudienceBound`，按兼容语义视为该维度不受限；新记录建议显式绑定最小 Scope 和 Audience；
+- API Key 边界零值为受限空集合，不能使用任何权限或 Audience；只有显式设置 ScopeUnrestricted/AudienceUnrestricted=true 才取消对应限制；
 - 已实现 Account、IdentityBinding、PasswordAuthenticator、Federation 模型和 RunAs 子 Session；OIDC/SAML 协议 Endpoint、外部断言密码学验证和 IdP 网络调用仍由宿主实现。
 
 ## 13. 接入顺序建议

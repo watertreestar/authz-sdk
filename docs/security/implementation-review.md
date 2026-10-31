@@ -1,6 +1,6 @@
 # 凭证与 Token 实现审查
 
-> 最终复审（2026-10-28）：IAM 设计剩余差异已经按纯 SDK 边界闭环。在中期路线图基础上补齐 MFA/恢复证明、OAuth Authorization Code/PKCE/Consent 纯核心、Federation 信任与账号合并、统一资源选择器、完整 ReBAC 和合规状态机；网络 Endpoint、持久化、KMS/Vault 和交互流程仍由宿主负责。完整状态见 `docs/review/IAM-SDK-设计方案剩余差异实施清单.md`。全仓语句覆盖率为 84.2%。
+> 最终复审（2026-10-28）：IAM 设计剩余差异已经按纯 SDK 边界闭环。在中期路线图基础上补齐 MFA/恢复证明、OAuth Authorization Code/PKCE/Consent 纯核心、Federation 信任与账号合并、统一资源选择器、完整 ReBAC 和合规状态机；网络 Endpoint、持久化、KMS/Vault 和交互流程仍由宿主负责。完整状态见 `docs/review/IAM-SDK-设计方案剩余差异实施清单.md`。当前覆盖率以 CI 和本地重新生成结果为准。
 
 新增验证覆盖应用策略防降级与必需证据、密码认证投影、Session 创建/轮换/撤销/效果应用、委托审批与资源/Scope 越界、约束冲突、HTTP 错误映射以及审计事件合法性。最终命令与最新覆盖率以本次提交的验收记录为准。
 
@@ -24,9 +24,9 @@
 | Refresh Token 单次轮换 | `refresh.Machine.Rotate` 消费当前 Token | 连续轮换和状态版本测试 |
 | Refresh 重用撤销 Family | `OutcomeReuseDetected` 返回已撤销状态 | 已消费 Token 重用测试 |
 | 完整安全上下文 | `SecurityContext` 分离 Principal 与凭证边界 | 克隆隔离、多凭证 Scope/Audience 交集和最早过期测试 |
-| Step-up 失败关闭 | 强度、时效和必需方式联合判断 | 过旧、未来时间、缺失方式、旧 Token 和成功路径测试 |
+| Step-up 失败关闭 | 强度、时效和必需方式联合判断 | 过旧、未来时间、缺失方式、缺认证证据 Token 拒绝和成功路径测试 |
 | 统一安全授权 | `AuthorizationPipeline` 固定顺序执行边界与双重授权 | 空 Scope、越权 Scope、Actor、委托和约束合并测试 |
-| Session 无写动作 | `EvaluateSession` 只返回 `SessionEffect` | Touch/超额撤销意图及旧写接口不调用测试 |
+| Session 无写动作 | `EvaluateSession` 只返回 `SessionEffect` | Touch/超额撤销意图与深拷贝测试 |
 | Refresh 默认最小化 | M2M、委托默认拒绝并受生命周期策略约束 | 默认拒绝、显式 Service 开放和策略 TTL 测试 |
 | 宿主拥有全部 I/O | Store、Resolver、Provider 均为接口 | 导入和调用点审查 |
 | 外部身份不直接提权 | Federation 使用 Issuer+Subject，ClaimMapping 只生成属性 | 错误 Issuer、JIT、审批、邀请和停用测试 |
@@ -34,22 +34,22 @@
 | 跨租户授权显式化 | Provider/Consumer 双边界和 AppGrant 状态机 | 越界申请、权限收窄、撤销和过期测试 |
 | 运营协调无外部写入 | Risk、Logout、Rotation 只返回决策或效果 | 部分登出、风险分级、迁移和保留窗口测试 |
 | OAuth 授权码不落明文 | `oauthflow` 状态仅保存摘要，Public Client 强制 PKCE S256 | 错 Client/回调/Verifier、过期、撤销、重放和版本冲突测试 |
-| MFA/恢复必须有证明 | 注册和凭证替换分阶段，旧无证明入口失败关闭 | 错 RP、无效 Attestation、错租户/账号/版本和重复完成测试 |
+| MFA/恢复必须有证明 | 注册和凭证替换分阶段，无证明入口已删除 | 错 RP、无效 Attestation、错租户/账号/版本和重复完成测试 |
 | Federation 证据绑定 | SDK 复核 Provider、Issuer、算法、Audience、Nonce/InResponseTo 和重放证据 | 未验证邮箱、错误算法/Audience、账号链接和合并证明测试 |
 | ReBAC 失败关闭 | Schema、Rewrite、Caveat、租户、深度和循环保护 | 并/交/差、Subject Set、缺失 Context、循环与越租户测试 |
 | 合规动作只返回效果 | Retention、Deletion、Export 均要求宿主执行，完成需证明 | 法律保留、失败重试、错误证明、过期和脱敏聚合测试 |
 
-## 现有接口兼容性
+## 当前协议（无旧 API 兼容层）
 
 - `jose.Issuer` 实现根包 `TokenIssuer`；
 - `jose.Verifier` 实现根包 `TokenVerifier`；
 - `apikey.APIKeyVerifier` 实现 `authn.APIKeyVerifier`；
 - `apikey.ClientCredentialVerifier` 实现根包 `ClientCredentialVerifier`；
-- `TokenIdentity` 只增加 `IssuedAt`、`NotBefore` 和 `AuthenticationVersion` 字段，旧复合字面量仍可编译；
+- 身份、资源、决策统一为 authn.Principal / resource.Resource / authz.Decision，根包无旧模型及桥接器；
 - Client Credentials 和 Token Exchange 保留自身计算的主体、Scope、Audience 和最大过期时间，同时接收 Issuer 产生的 issuer、`jti`、时间与版本元数据。
-- `AuthResult.Principal`、旧 `Authorizer`、`PrincipalFromContext` 和 `Require` 保持兼容；新代码优先使用 `SecurityContext`、`SecurityAuthorizer` 和 `RequireSecurity`；
-- 旧 JWT 可继续普通验证，但没有 `auth_time`、`amr`、`assurance` 时不能满足对应 Step-up；
-- 旧 API Key 未声明边界时保持兼容的不受限语义，新记录应显式设置 `ScopeBound` 和 `AudienceBound`。
+- AuthResult 只通过 SecurityContext 返回身份/凭证事实；Principal-only 中间件、上下文和旧字段已删除；
+- JWT 没有 auth_time、amr、正数 assurance 时直接拒绝；
+- 凭证边界零值为受限空集合，只有显式 Unrestricted=true 才不限制。详见 [统一模型契约](canonical-api.md)。
 
 ## 边界审查
 
@@ -75,28 +75,7 @@ go vet ./...
 go test '-coverprofile=coverage.out' ./...
 ```
 
-语句覆盖率：
-
-| 包 | 覆盖率 |
-|---|---:|
-| 全模块 | 84.2% |
-| `authn` | 85.7% |
-| 根包（含统一安全授权） | 82.6% |
-| `credential` | 85.9% |
-| `credential/apikey` | 86.0% |
-| `credential/password` | 81.6% |
-| `credential/refresh` | 83.5% |
-| `jose` | 83.3% |
-| `keyring` | 80.3% |
-| `federation` | 84.8% |
-| `mfa` | 85.7% |
-| `oauthflow` | 87.5% |
-| `compliance` | 89.5% |
-| `relationship` | 82.3% |
-| `resource` | 80.6% |
-| `rotation` | 84.5% |
-| `middleware/gin` | 62.8% |
-| `middleware/httpauth` | 76.5% |
+覆盖率通过 `go test -count=1 -coverprofile=coverage.out ./...` 与 `go tool cover -func=coverage.out` 动态生成，不维护手工包级数字。
 
 `coverage.out` 是生成的合并覆盖率文件，不作为源码提交。密码校验值、Opaque Key、JWT 和 Refresh Token 解析器的 Fuzz Seed 会随普通 `go test` 执行。
 

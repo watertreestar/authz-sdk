@@ -21,6 +21,14 @@ API Key 认证使用 `credential/apikey` 适配器，再传入 `authn.NewAPIKeyA
 
 Token Exchange 使用同一组 JWT Verifier 和 Issuer，并传入现有 `NewTokenExchangeService`。委托策略、源 Token 寿命、请求 Scope 和签名策略分别校验。
 
+## 安全授权入口迁移
+
+- `AuthorizationPipeline.Authorize` 已删除，管线仅实现 `SecurityAuthorizer`；不能通过 Subject 恢复凭证 Scope、Audience、过期及 Delegation 事实。非 HTTP 调用必须使用 `AuthorizeSecurity`。
+- HTTP/Gin 管线调用必须使用 `RequireSecurity` / `RequireSecurityWithConstraints`，缺少完整 SecurityContext 返回 401。`Require` / `RequireWithConstraints` 已删除，不再提供 Principal-only 路由授权。
+- `WithPrincipal` / `PrincipalFromContext` 已删除。使用 WithSecurityContext / SecurityContextFromContext；完整上下文必须来自可信认证器，不能构造只有 Principal、没有证据和凭证边界的结果。
+- ABAC 内置 `subject.id/type` 和 `resource.id/type/tenant_id/project_id/app_id/namespace/name` 不允许扩展 Attributes 覆盖；普通 `subject.department`、`resource.region` 等字符串属性仍用于 ABAC。宿主仍须校验扩展属性来源。
+- private_key_jwt 的 `ReplayValidator` 必须对 `(clientID, jti)` 原子检查并占用到传入截止时间（已包含 ClockSkew），并在存储不可用时失败关闭；多节点不能只使用进程内 map。
+
 ## 事务边界
 
 - 凭证注册/轮换：原子保存凭证快照和事件；
@@ -28,9 +36,11 @@ Token Exchange 使用同一组 JWT Verifier 和 Issuer，并传入现有 `NewTok
 - 签名密钥轮换：先保存密钥元数据，再协调切换 Provider，同时保证新旧公钥均可解析；
 - Token 撤销/版本检查：实现 `TokenStatusValidator`，SDK 不保存撤销列表。
 
+可执行的并发提交示例见 `example/transaction_cas_e2e_test.go`：两次轮换从同一版本计算，CAS 只允许一个结果与事件批次提交；失败方不能返回候选明文，必须重载并按重用检测保存撤销状态。真实宿主应在数据库事务内比较版本、更新快照并追加事件/Outbox；外部效果通过幂等消费者重试，不能把内存示例视为分布式持久化实现。
+
 ## 运行要求
 
-宿主应脱敏 Authorization Header 和所有凭证输入，限制认证尝试频率，强制 TLS，保护 Provider 访问，保持时钟同步，发布公钥并保存审计事件。
+宿主应脱敏 Authorization Header 和所有凭证输入，限制认证尝试频率，强制 TLS，保护 Provider 访问，保持时钟同步，发布公钥并保存审计事件。依赖最低 Go 版本为 1.26，生产应使用已修复安全公告的最新补丁（本轮扫描至少要求 1.26.10），并持续运行 `govulncheck`。
 
 Provider 失败应视为认证基础设施不可用，不能回退到更弱的凭证。
 
@@ -72,7 +82,7 @@ Provider 失败应视为认证基础设施不可用，不能回退到更弱的�
 
 ## MFA 与账户恢复安全迁移
 
-旧的 `mfa.Machine.Activate` 与 `recovery.Machine.Complete` 已失败关闭，保留符号仅用于给旧调用方返回稳定的 Proof Required 错误。宿主必须迁移：
+`mfa.Machine.Activate` 与 `recovery.Machine.Complete` 已删除，不保留拒绝桩。调用：
 
 - TOTP 注册改用 `ActivateTOTP`，传入首次验证码与临时 Secret Provider；
 - Passkey 注册改用 `ActivateWebAuthn`，传入包含验证编号和时间的 `AttestationEvidence`；
@@ -84,3 +94,11 @@ Provider 失败应视为认证基础设施不可用，不能回退到更弱的�
 - Federation Adapter 必须完成密码学验证，再提交签名、算法、Audience、Nonce/InResponseTo 和重放验证证据；账号链接/合并效果执行后必须回传证明。
 - ReBAC 可使用内置 `relationship.Snapshot`，大规模关系图可实现 `Checker/BatchChecker`；Caveat Context 由宿主按请求提供。
 - `compliance` 只规划归档、匿名化、删除和导出效果。宿主负责法律保留判断的数据来源、任务执行、导出对象存储、访问控制与证明回传。
+
+## 统一模型与委托所有权
+
+所有授权后端直接实现根 Authorizer，参数为 authn.Principal / resource.Resource，返回 authz.Decision。Ladon 可直接传给 AuthorizationPipeline，不使用 LegacyAdapter。Decision 只看 Effect，通过 Allowed() 判断。
+
+委托只存于 delegation.State.Grants；appreg 不再持有 Delegation。宿主在激活委托前验证应用安装有效、Scope/Audience 不超出安装批准范围，并在应用停用/卸载时原子撤销相关 Grant/RunAs Session。状态机不会自动跨聚合写入。
+
+API Key/Password/Session 快照字段使用 ScopeUnrestricted/AudienceUnrestricted；零值拒绝空集合，旧 JSON 不自动迁移。上线前通过离线受审迁移或重建凭证/会话，禁止在 SDK 加旧格式回退。

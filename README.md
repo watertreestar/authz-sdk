@@ -50,6 +50,10 @@ SDK 负责：
 - 事务、乐观锁、限流、防爆破、TLS、可信代理边界、Session/CSRF Token 生成与保存；
 - 将客户端请求转换为 SDK 的命令、`Subject` 和 `Resource`。
 
+## 当前 API 契约
+
+身份、资源和决策仅使用 `authn.Principal`、`resource.Resource`、`authorization.Decision`（`authz-sdk/authz`）。完整契约与导入示例见 [无兼容层 API 契约](docs/security/canonical-api.md)。认证强度和方法仅来自 Evidence；凭证边界零值拒绝空集合，不自动接受旧格式。
+
 ## 核心包
 
 | 包 | 能力 |
@@ -121,9 +125,9 @@ state, events, err := machine.CreateTenant(state, tenant.Tenant{
 evaluator, _ := tenant.NewEvaluator(registry)
 decision, err := evaluator.Authorize(
 	state,
-	authz.Subject{Type: authz.SubjectUser, ID: "alice", TenantID: "acme"},
+	authn.Principal{Type: authn.PrincipalUser, ID: "alice", TenantID: "acme"},
 	"order:read",
-	authz.Resource{Type: "order", ID: "o-1", TenantID: "acme"},
+	resource.Resource{Kind: "order", ID: "o-1", TenantID: "acme"},
 )
 
 // state 和 events 是否持久化、如何原子提交，由宿主决定。
@@ -167,6 +171,7 @@ JWT 默认只支持非对称 EdDSA 和 RS256，不实现或接受 `none`、HS256
 - [安全上下文与增强认证任务清单](docs/tasks/security-context-step-up/README.md)
 - [IAM SDK 最终闭环说明](docs/security/iam-final-closure.md)
 - [IAM SDK 剩余差异实施清单](docs/review/IAM-SDK-设计方案剩余差异实施清单.md)
+- [安全边界复审与修复验收](docs/review/安全边界复审与修复验收.md)
 
 ## 验证
 
@@ -178,4 +183,8 @@ go vet ./...
 go test '-coverprofile=coverage.out' ./...
 ```
 
-最近一次全仓语句覆盖率为 84.2%。新增核心包覆盖率：`oauthflow` 87.5%、`compliance` 89.5%、`relationship` 82.3%、`resource` 80.6%。
+当前覆盖率以 CI 的 Coverage summary 和 coverage artifact 为准；本地执行 `go tool cover -func=coverage.out` 查看，避免手工数字与代码漂移。
+
+安全迁移：`AuthorizationPipeline.Authorize` 已删除，管线仅实现 `SecurityAuthorizer`，必须调用 `AuthorizeSecurity` 或 `RequireSecurity` / `RequireSecurityWithConstraints`；HTTP 安全路由必须接收可信认证结果的完整 `SecurityContext`，已删除 Principal-only 中间件与上下文 API。详见[宿主接入指南](docs/security/host-integration.md)。
+
+依赖最低 Go 版本为 1.26；生产构建必须使用受支持且已修复安全公告的最新补丁版本（本轮扫描要求至少 Go 1.26.10）。统一模型见 [无兼容层 API 契约](docs/security/canonical-api.md)。正式发布前需由维护者确定真实 module 地址及版本策略，当前保留 `authz-sdk`，不臆造发布路径。

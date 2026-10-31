@@ -6,14 +6,14 @@
 
 ## 2. 本轮完成能力
 
-- MFA：TOTP 首次证明激活、WebAuthn 注册证明、SignCount 防回退，旧无证明入口失败关闭。
+- MFA：TOTP 首次证明激活、WebAuthn 注册证明、SignCount 防回退，无证明入口已删除。
 - 恢复：审批与凭证替换拆分，宿主提交版本化完成证明后才撤销 Session、恢复凭证并提升认证版本。
 - OAuth：Client 生命周期、Authorization Request、Consent、Authorization Code 摘要状态、PKCE S256、单次兑换和 `TokenIssueIntent`。
 - OAuth 端到端边界：Confidential Client 可信认证证明、ClientID/Nonce/AuthTime Claims、Refresh Family 客户端绑定与重放撤销。
 - Web Session：安全 Cookie Policy、Session-aware CSRF、Origin/Fetch Metadata 与重复 Header/Cookie 拒绝。
 - 认证适配：HTTP HMAC 绑定真实 Method/Path/Query/Body Digest 并执行 nonce 防重放，以及 OIDC/TOTP/WebAuthn/SMS 的可信 Proof Adapter。
 - Federation：OIDC/SAML 信任元数据、验证证据绑定、多值 Claim、Strict/VerifiedEmail/ManualApproval 链接策略、账号合并效果与完成证明。
-- 资源范围：Tenant/App/Kind/Namespace/Project/ID 集合、类型化 Predicate、Match/Contains/Intersect 和 Delegation 兼容适配。
+- 资源范围：Tenant/App/Kind/Namespace/Project/ID 集合、类型化 Predicate、Match/Contains/Intersect ，Delegation 直接使用相同 Selector 模型。
 - ReBAC：Schema、Subject Set、Union/Intersection/Exclusion/Computed Userset、Tuple 状态机、Caveat Context、证明路径及外部 Checker 契约。
 - 统一授权：基础 RBAC/ABAC、Selector、ReBAC、Delegation 与 Constraint 固定 AND 组合，Subject/Actor 分别校验。
 - AppGrant：Provider/Consumer/Client/Permission/Audience 绑定的短期发证和运行时状态复核。

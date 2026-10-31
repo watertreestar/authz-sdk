@@ -8,7 +8,7 @@
 
 模型收敛决策：稳定业务标识使用 `Account.ID`，外部 OpenID 使用 `IdentityBinding`；不增加语义重复的 `ParentID`。静态成员关系使用 Role，动态/嵌套组使用 ReBAC Tuple/Rewrite，因此不再引入独立 Group 聚合。RunAs 保持同租户，跨租户应用访问必须使用双方显式批准的 AppGrant。Gin 可选 `middleware/gin.Router` 同步注册路由、授权中间件和 API 权限元数据，也保留宿主手动注册方式。
 
-闭环采用兼容扩展：保留原有 `Principal`、`AuthResult`、`Authorizer`、`SessionStore`、`appreg.Delegation` 和 sentinel error；新能力通过状态机、投影器、可选验证接口、审计返回值和稳定错误码叠加。
+当前实现不保留历史兼容层：身份统一 authn.Principal，资源统一 resource.Resource，决策统一 authz.Decision；AuthResult 只携带 SecurityContext、状态、审计与错误，委托统一 delegation.Grant。详见 docs/security/canonical-api.md。
 
 > 本文包含长期 IAM 蓝图和当前 SDK 设计。当前已经实现的功能、适用场景和接入方式以[SDK 功能总览与场景指南](SDK-功能总览与场景指南.md)为准。
 
@@ -40,7 +40,7 @@
 Request
   -> Credential Extraction
   -> Authentication
-  -> Principal
+  -> SecurityContext
   -> Delegation / RunAs
   -> Authorization
   -> Resource Constraints
@@ -169,41 +169,15 @@ var Permissions = []PermissionDef{
 	},
 }
 
-func RegisterOrderRoutes(r *gin.RouterGroup, authz *AuthzMiddleware) {
-	r.GET("/orders", authz.Require("order:read"), ListOrders)
-	r.GET("/orders/:id", authz.Require("order:read"), GetOrder)
-	r.POST("/orders", authz.Require("order:create"), CreateOrder)
-	r.POST("/orders/:id/cancel", authz.Require("order:cancel"), CancelOrder)
+// 当前 SDK 使用 middleware/gin.Router，在注册路由的同时登记权限。
+// sdkgin 是 import "authz-sdk/middleware/gin" 的别名。
+requirePermission := func(permission string) gin.HandlerFunc {
+    return sdkgin.RequireSecurity(pipeline, permission, resolveResource, authn.StepUpRequirement{})
 }
-```
-更加优化的方式
-```go
-type Router struct {
-	group    *gin.RouterGroup
-	authz   *AuthzMiddleware
-	permReg *PermissionRegistry
-}
-
-func (r *Router) GET(path string, permission string, handlers ...gin.HandlerFunc) {
-	r.permReg.RegisterAPI("GET", r.group.BasePath()+path, permission)
-
-	all := append([]gin.HandlerFunc{r.authz.Require(permission)}, handlers...)
-	r.group.GET(path, all...)
-}
-
-func (r *Router) POST(path string, permission string, handlers ...gin.HandlerFunc) {
-	r.permReg.RegisterAPI("POST", r.group.BasePath()+path, permission)
-
-	all := append([]gin.HandlerFunc{r.authz.Require(permission)}, handlers...)
-	r.group.POST(path, all...)
-}
-
-func RegisterOrderRoutes(r *Router) {
-    r.GET("/orders", "order:read", ListOrders)
-    r.GET("/orders/:id", "order:read", GetOrder)
-    r.POST("/orders", "order:create", CreateOrder)
-    r.POST("/orders/:id/cancel", "order:cancel", CancelOrder)
-}
+router, err := sdkgin.NewRouter(group, registry, requirePermission)
+if err != nil { return err }
+if err := router.GET("/orders", "order:read", ListOrders); err != nil { return err }
+if err := router.POST("/orders/:id/cancel", "order:cancel", CancelOrder); err != nil { return err }
 ```
 - API 和权限点强绑定在代码里
 - 启动时可以自动收集 API 权限关系
@@ -434,7 +408,7 @@ type AuthMethodPolicy struct {
 
 ### 5.5 安全上下文与增强认证
 
-当前 SDK 使用兼容 V2 模型：`Principal` 只表达“是谁”，`SecurityContext` 同时表达主体、凭证边界、认证证据和需要宿主提交的会话副作用。
+当前 SDK 使用统一模型：`Principal` 只表达“是谁”，`SecurityContext` 同时表达主体、凭证边界、认证证据和需要宿主提交的会话副作用。
 
 ```go
 type SecurityContext struct {
@@ -450,16 +424,16 @@ type CredentialContext struct {
 	CredentialID string
 	TokenID      string
 	DelegationID string
-	ScopeBound   bool
+	ScopeUnrestricted   bool
 	Scopes       []string
-	AudienceBound bool
+	AudienceUnrestricted bool
 	Audience     []string
 	ExpiresAt    time.Time
 	Evidence     []AuthenticationEvidence
 }
 ```
 
-`ScopeBound` 和 `AudienceBound` 用于区分“不受该维度限制”和“被限制为空集合”。被限制为空集合必须默认拒绝，不能解释为无限权限。多凭证认证时，Scope、Audience 和过期时间分别取交集、交集和最早时间。
+`ScopeUnrestricted` 和 `AudienceUnrestricted` 只有显式 true 才表示不受该维度限制，false（包括零值）表示使用集合限制。被限制为空集合必须默认拒绝，不能解释为无限权限。多凭证认证时，Scope、Audience 和过期时间分别取交集、交集和最早时间。
 
 敏感操作通过 `StepUpRequirement` 声明最低强度、最长认证时效和必需认证方式：
 
@@ -484,8 +458,6 @@ type Principal struct {
 	TenantID   string
 	Actor      *Principal
 	Attributes map[string]any
-	Methods    []AuthMethod
-	Assurance  int
 }
 ```
 
@@ -689,7 +661,7 @@ type Permission struct {
 路由只声明权限，不判断角色：
 
 ```go
-Require("order:cancel")
+RequireSecurity(pipeline, "order:cancel", resolveResource, authn.StepUpRequirement{})
 ```
 
 ### 10.2 权限依赖
