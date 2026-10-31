@@ -83,6 +83,9 @@ func (m *Machine) RevokeClient(state State, id, actor string) (State, []audit.Ev
 
 func (m *Machine) ValidateAuthorizationRequest(state State, request AuthorizationRequest) (ClientDefinition, error) {
 	request = normalizeAuthorizationRequest(request)
+	if err := ValidateInteractionRequest(request); err != nil {
+		return ClientDefinition{}, err
+	}
 	i := clientIndex(state, request.ClientID)
 	if i < 0 {
 		return ClientDefinition{}, ErrClientInvalid
@@ -189,6 +192,10 @@ func (m *Machine) IssueAuthorizationCode(state State, plaintextCode string, issu
 	if consent.Status != ConsentApproved || !m.now().Before(consent.ExpiresAt) || issue.ExpiresAt.After(consent.ExpiresAt) || consent.TenantID != request.TenantID || consent.ClientID != request.ClientID || consent.SubjectID != issue.SubjectID || !subsetStrings(request.Scopes, consent.GrantedScopes) || !subsetStrings(request.Audiences, consent.GrantedAudiences) {
 		return state, []audit.Event{m.denied("oauth.code_issue", request.TenantID, issue.ID, actor, ErrConsentRequired)}, ErrConsentRequired
 	}
+	decision, err := DecideInteraction(request, InteractionEvidence{Authentication: issue.Authentication, ConsentApprovedAt: consent.UpdatedAt, AccountSelectedAt: issue.AccountSelectedAt}, m.now())
+	if err != nil || decision.Action != "continue" {
+		return state, nil, ErrInvalid
+	}
 	now := m.now()
 	code := AuthorizationCode{ID: issue.ID, TenantID: request.TenantID, ClientID: request.ClientID, SubjectID: issue.SubjectID, ConsentID: consent.ID, RedirectURI: request.RedirectURI, Scopes: request.Scopes, Audiences: request.Audiences, CodeDigest: digest(plaintextCode), CodeChallenge: request.CodeChallenge, CodeChallengeMethod: request.CodeChallengeMethod, Nonce: request.Nonce, AuthenticatedAt: issue.Authentication.AuthenticatedAt, AuthenticationMethods: issue.Authentication.Methods, AuthenticationAssurance: issue.Authentication.Assurance, Status: CodeIssued, ExpiresAt: issue.ExpiresAt, CreatedAt: now, UpdatedAt: now, Version: 1}
 	next := state.Clone()
@@ -250,6 +257,14 @@ func (m *Machine) exchangeAuthorizationCode(state State, request CodeExchangeReq
 	}
 	if code.Status != CodeIssued || !m.now().Before(code.ExpiresAt) || code.TenantID != request.TenantID || code.ClientID != request.ClientID || code.RedirectURI != request.RedirectURI || !verifyPKCE(code, request.CodeVerifier) {
 		return state, TokenIssueIntent{}, []audit.Event{m.denied("oauth.code_exchange", code.TenantID, code.ID, actor, ErrInvalid)}, ErrInvalid
+	}
+	consentPosition := consentIndex(state, code.ConsentID)
+	if consentPosition < 0 {
+		return state, TokenIssueIntent{}, nil, ErrConsentRequired
+	}
+	consent := state.Consents[consentPosition]
+	if consent.Status != ConsentApproved || !m.now().Before(consent.ExpiresAt) || consent.TenantID != code.TenantID || consent.ClientID != code.ClientID || consent.SubjectID != code.SubjectID || !subsetStrings(code.Scopes, consent.GrantedScopes) || !subsetStrings(code.Audiences, consent.GrantedAudiences) {
+		return state, TokenIssueIntent{}, nil, ErrConsentRequired
 	}
 	next := state.Clone()
 	next.Version++
@@ -405,7 +420,7 @@ func validRedirectURI(raw string) bool {
 }
 
 func normalizeAuthorizationRequest(request AuthorizationRequest) AuthorizationRequest {
-	request.TenantID, request.ClientID, request.RedirectURI, request.ResponseType, request.State, request.Nonce = trim(request.TenantID), trim(request.ClientID), trim(request.RedirectURI), trim(request.ResponseType), trim(request.State), trim(request.Nonce)
+	request.TenantID, request.ClientID, request.RedirectURI, request.ResponseType = trim(request.TenantID), trim(request.ClientID), trim(request.RedirectURI), trim(request.ResponseType)
 	request.CodeChallenge, request.CodeChallengeMethod = trim(request.CodeChallenge), trim(request.CodeChallengeMethod)
 	request.Scopes = uniqueSorted(request.Scopes)
 	request.Audiences = uniqueSorted(request.Audiences)

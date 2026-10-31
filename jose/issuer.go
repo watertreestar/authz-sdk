@@ -170,7 +170,7 @@ func validateSigner(signer crypto.Signer, algorithm keyring.Algorithm) error {
 			return ErrKeyUnavailable
 		}
 	case *rsa.PublicKey:
-		if algorithm != keyring.AlgorithmRS256 || public.N.BitLen() < 2048 || public.E < 3 {
+		if algorithm != keyring.AlgorithmRS256 || public == nil || public.N == nil || public.N.BitLen() < 2048 || public.E < 3 || public.E%2 == 0 {
 			return ErrKeyUnavailable
 		}
 	default:

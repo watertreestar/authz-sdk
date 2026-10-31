@@ -49,6 +49,13 @@ func TestPublicClientAuthorizationCodePKCEFlow(t *testing.T) {
 		t.Fatal("authorization code plaintext entered state")
 	}
 	issuedState := state
+	revokedConsent, _, revokeErr := machine.RevokeConsent(state, "consent-1", "user-1")
+	if revokeErr != nil {
+		t.Fatal(revokeErr)
+	}
+	if _, _, _, exchangeErr := machine.ExchangeAuthorizationCode(revokedConsent, CodeExchangeRequest{ExpectedStateVersion: revokedConsent.Version, TenantID: "tenant-1", ClientID: "mobile", RedirectURI: request.RedirectURI, Code: plaintext, CodeVerifier: verifier, AuthenticationMethod: AuthMethodNone}, "mobile"); !errors.Is(exchangeErr, ErrConsentRequired) {
+		t.Fatalf("revoked consent accepted: %v", exchangeErr)
+	}
 	state, intent, events, err := machine.ExchangeAuthorizationCode(state, CodeExchangeRequest{ExpectedStateVersion: state.Version, TenantID: "tenant-1", ClientID: "mobile", RedirectURI: "com.example.app:/oauth/callback", Code: plaintext, CodeVerifier: verifier, AuthenticationMethod: AuthMethodNone}, "mobile")
 	if err != nil || intent.SubjectID != "user-1" || len(events) != 1 || state.Codes[0].Status != CodeConsumed {
 		t.Fatalf("state=%+v intent=%+v events=%+v err=%v", state, intent, events, err)

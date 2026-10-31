@@ -11,6 +11,7 @@
 - `sdkerr`：稳定错误码和错误分类；
 - `authz`：类型化 Constraints、规范化与 AND 合并。
 - `oauthflow`：OAuth Client、Consent、Authorization Code 和 PKCE S256 纯协议核心；
+- `oidc`：Discovery、ID Token 意图投影、UserInfo、RP-Initiated Logout、撤销与内省的传输无关核心；
 - `authn`：HMAC、OIDC Callback、TOTP、WebAuthn、短信等可信认证适配器；
 - `federation`：OIDC/SAML 信任证据、身份供应、账号链接与合并；
 - `mfa`、`recovery`：TOTP/Passkey 注册证明、恢复码和账户恢复证明闭环；
@@ -20,14 +21,15 @@
 
 `authz-sdk` 是一个面向 Go 宿主系统的认证与授权领域 SDK。它提供凭证密码学、认证编排、Token、权限注册、多租户授权、应用安装与委托等模型和状态机，但不启动 HTTP 服务，也不直接访问数据库、Redis、文件系统或远程服务。
 
-完整能力、使用场景和接入示例请阅读：[SDK 功能总览与场景指南](SDK-功能总览与场景指南.md)。
+完整能力、使用场景和接入示例请阅读：[SDK 功能总览与场景指南](SDK-功能总览与场景指南.md)。OIDC 的支持子集、可信接口契约和宿主接入边界见 [OIDC 协议核心](docs/security/oidc.md)。
 
 ## 设计边界
 
 SDK 负责：
 
 - 密码、API Key、Client Secret 和 Refresh Token 的纯计算与状态转换；
-- JWT 签发、验签以及签名密钥元数据轮换；
+- JWT/独立 OIDC ID Token 签发验签、公钥 JWK/JWKS 编解码及签名密钥元数据轮换；
+- OIDC Discovery 元数据、UserInfo scope 过滤、退出规划和撤销/内省接口编排；
 - Session、Bearer、API Key、mTLS 等认证结果的统一编排；
 - 完整安全上下文、凭证 Scope/Audience 交集和增强认证判断；
 - Capability、Permission、Module、Feature 和依赖关系注册；
@@ -66,13 +68,14 @@ SDK 负责：
 | `credential/apikey` | API Key、Client Secret、HMAC 摘要和接口适配器 |
 | `credential/refresh` | Refresh Token Family、单次轮换和重用检测 |
 | `keyring` | 不含私钥的签名密钥元数据状态机 |
-| `jose` | Ed25519/EdDSA、RSA/RS256 JWT 签发与验签 |
+| `jose` | Ed25519/EdDSA、RSA/RS256 JWT、独立 ID Token、公钥 JWK/JWKS |
 | `tenant` | 多租户、项目、角色、策略、授权计算和状态机 |
 | `appreg` | 应用注册、安装、范围、委托和 AppGrant 约束发证 |
 | `identity` | Account、IdentityBinding、密码身份投影和生命周期状态机 |
 | `authn/session` | Session 创建、轮换、撤销和效果应用纯状态机 |
 | `delegation` | Delegation、RunAs、资源范围和逐请求校验 |
 | `oauthflow` | Client、Consent、Authorization Code、PKCE 和 TokenIssueIntent |
+| `oidc` | Discovery、ID Token 投影、UserInfo、退出、RFC 7009/7662 核心 |
 | `federation` | OIDC/SAML 信任、ClaimMapping、供应、账号链接与合并 |
 | `mfa`、`recovery` | TOTP/Passkey、恢复码和账户恢复证明状态机 |
 | `resource` | 统一 Selector、类型化 Predicate、Match/Contains/Intersect |

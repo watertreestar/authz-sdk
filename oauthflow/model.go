@@ -80,6 +80,11 @@ type AuthorizationRequest struct {
 	Nonce               string   `json:"nonce,omitempty"`
 	CodeChallenge       string   `json:"code_challenge,omitempty"`
 	CodeChallengeMethod string   `json:"code_challenge_method,omitempty"`
+	Prompt              []string `json:"prompt,omitempty"`
+	MaxAgeSeconds       *int64   `json:"max_age,omitempty"`
+	// RequestedAt is the trusted time the host bound this authorization request.
+	// Never accept this timestamp directly from client input.
+	RequestedAt time.Time `json:"-"`
 }
 
 type Consent struct {
@@ -163,7 +168,9 @@ type CodeIssueRequest struct {
 	SubjectID      string
 	Authorization  AuthorizationRequest
 	Authentication SubjectAuthenticationEvidence
-	ExpiresAt      time.Time
+	// AccountSelectedAt is trusted evidence from the account-selection UI.
+	AccountSelectedAt time.Time
+	ExpiresAt         time.Time
 }
 
 // SubjectAuthenticationEvidence is the non-secret result of authenticating

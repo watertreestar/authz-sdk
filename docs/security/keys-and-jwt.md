@@ -40,4 +40,6 @@ JWT 使用紧凑 JWS 格式。支持 Ed25519/EdDSA 和至少 2048 位的 RSA/RS2
 4. 在旧 Token 验签窗口结束前继续解析旧公钥；
 5. 确认没有有效 Token 引用旧 `kid` 后，再撤销元数据并删除密钥材料。
 
-JWKS 序列化和发布属于宿主。公钥可以来自本地、缓存或远程服务，不改变 SDK 的 Token 验证协议。
+`jose.PublicJWK`、`jose.JWKS`、`jose.ParseJWKS` 提供公钥 JWK/JWKS 的严格编解码；公钥枚举、HTTP 发布、可信远程获取和缓存仍属于宿主。公钥可以来自本地、缓存或远程服务，不改变 SDK 的 Token 验证协议。
+
+OIDC 使用独立的 ID Token Claims 和签发/验证入口，不与 SDK Access Token profile 混用。详情见 [OIDC 协议核心](oidc.md)。

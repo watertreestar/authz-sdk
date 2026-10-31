@@ -90,7 +90,7 @@ func (p *Planner) Plan(r Request, actor string) (Result, error) {
 		if r.AppID == "" || r.SessionID == "" {
 			return Result{}, ErrInvalid
 		}
-		result.Effects = []Effect{{Type: EffectRevokeSession, TenantID: r.TenantID, AppID: r.AppID, AccountID: r.AccountID, SessionID: r.SessionID}, {Type: EffectRevokeTokens, TenantID: r.TenantID, AppID: r.AppID, AccountID: r.AccountID}}
+		result.Effects = []Effect{{Type: EffectRevokeSession, TenantID: r.TenantID, AppID: r.AppID, AccountID: r.AccountID, SessionID: r.SessionID}, {Type: EffectRevokeTokens, TenantID: r.TenantID, AppID: r.AppID, AccountID: r.AccountID, SessionID: r.SessionID}}
 	case ScopeTenant:
 		result.Effects = []Effect{{Type: EffectRevokeTenantSessions, TenantID: r.TenantID, AccountID: r.AccountID}, {Type: EffectRevokeTokens, TenantID: r.TenantID, AccountID: r.AccountID}}
 	case ScopeGlobal:

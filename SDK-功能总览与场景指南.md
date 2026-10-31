@@ -522,10 +522,10 @@ COMMIT
 
 ## 12. 当前限制
 
-- SDK 提供 Authorization Code、PKCE、Client 和 Consent 的纯协议核心，但不提供 OAuth2/OIDC、SAML 或社交登录 HTTP Endpoint；
+- SDK 提供 Authorization Code、PKCE、Client、Consent 及 OIDC Discovery/ID Token/UserInfo/退出/撤销/内省的纯协议核心，但不提供 OAuth2/OIDC、SAML 或社交登录 HTTP Endpoint；支持子集和宿主契约见 [OIDC 协议核心](docs/security/oidc.md)；
 - 提供 TOTP 核心验证、Passkey 元数据和认证器计数器状态机，但不生成或持久化 WebAuthn ceremony Challenge，也不提供交互 UI；
 - Step-up 评估证据并生成结构化 Challenge，实际认证交互和 Challenge 持久化由宿主完成；
-- 不发布 JWKS，只提供公私钥 Provider 协议；
+- 提供公钥 JWK/JWKS 严格编解码及公私钥 Provider 协议，但不执行 HTTP 发布、远程获取和缓存；
 - 不保存 Session、账号、凭证、状态快照或事件；
 - Snapshot 使用切片查找，超大规模数据应由宿主构建索引；
 - JWT 使用严格 Claim 配置，面向宽松第三方 OIDC Token 时可实现独立 `TokenVerifier`；

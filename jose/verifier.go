@@ -168,7 +168,7 @@ func verifySignature(publicKey any, algorithm keyring.Algorithm, input, signatur
 		}
 	case keyring.AlgorithmRS256:
 		key, ok := publicKey.(*rsa.PublicKey)
-		if !ok || key.N.BitLen() < 2048 || key.E < 3 {
+		if !ok || key == nil || key.N == nil || key.N.BitLen() < 2048 || key.E < 3 || key.E%2 == 0 {
 			return ErrKeyUnavailable
 		}
 		digest := sha256.Sum256(input)
