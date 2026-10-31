@@ -3,8 +3,10 @@ package httpauth
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -100,5 +102,103 @@ func TestCSRFRejectionExposesAuditEventToHostResponder(t *testing.T) {
 	events, ok := AuditEventsFromContext(captured.Context())
 	if !ok || len(events) != 1 || events[0].Action != "csrf.validate" || events[0].Code != "auth.csrf_rejected" {
 		t.Fatalf("events=%#v", events)
+	}
+}
+
+func TestCSRFFormTokenExtractorRestoresBody(t *testing.T) {
+	body := "name=report&_csrf=form-token"
+	request := httptest.NewRequest(http.MethodPost, "https://app.test/reports", strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.Header.Set("Origin", "https://app.test")
+	request.AddCookie(&http.Cookie{Name: "sid", Value: "session-1"})
+	verified := false
+	config := CSRFConfig{
+		SessionCookieName: "sid",
+		TokenExtractor:    FormCSRFTokenExtractor{FieldName: "_csrf", MaxBodyBytes: 1024},
+		Verifier: CSRFTokenVerifierFunc(func(_ context.Context, sessionID, token string) error {
+			verified = sessionID == "session-1" && token == "form-token"
+			return nil
+		}),
+	}
+	var handlerBody string
+	response := httptest.NewRecorder()
+	CSRF(config)(http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
+		value, _ := io.ReadAll(request.Body)
+		handlerBody = string(value)
+	})).ServeHTTP(response, request)
+	if response.Code != http.StatusOK || !verified || handlerBody != body {
+		t.Fatalf("status=%d verified=%v body=%q", response.Code, verified, handlerBody)
+	}
+}
+
+func TestCSRFFormTokenExtractorRejectsOversizeAndAmbiguousInput(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		body      string
+		header    string
+		extractor CSRFTokenExtractor
+	}{
+		{name: "oversize", body: "_csrf=token&padding=0123456789", extractor: FormCSRFTokenExtractor{MaxBodyBytes: 8}},
+		{name: "duplicate form field", body: "_csrf=one&_csrf=two", extractor: FormCSRFTokenExtractor{}},
+		{name: "header and form", body: "_csrf=form", header: "header", extractor: HeaderOrFormCSRFTokenExtractor{}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodPost, "https://app.test/update", strings.NewReader(test.body))
+			request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			request.Header.Set("Origin", "https://app.test")
+			if test.header != "" {
+				request.Header.Set("X-CSRF-Token", test.header)
+			}
+			request.AddCookie(&http.Cookie{Name: "sid", Value: "session-1"})
+			called := false
+			response := httptest.NewRecorder()
+			CSRF(CSRFConfig{SessionCookieName: "sid", TokenExtractor: test.extractor, Verifier: CSRFTokenVerifierFunc(func(context.Context, string, string) error { return nil })})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				called = true
+			})).ServeHTTP(response, request)
+			if called || response.Code != http.StatusForbidden {
+				t.Fatalf("called=%v status=%d", called, response.Code)
+			}
+		})
+	}
+}
+
+func TestCSRFUsesTrustedExternalOriginResolver(t *testing.T) {
+	request := httptest.NewRequest(http.MethodPost, "http://internal.service/update", nil)
+	request.Host = "internal.service"
+	request.Header.Set("Origin", "https://admin.example.com")
+	request.Header.Set("X-CSRF-Token", "token")
+	request.AddCookie(&http.Cookie{Name: "sid", Value: "session"})
+	called := false
+	config := CSRFConfig{
+		SessionCookieName: "sid",
+		ExternalOriginResolver: ExternalOriginResolverFunc(func(*http.Request) (string, error) {
+			return "https://admin.example.com", nil
+		}),
+		Verifier: CSRFTokenVerifierFunc(func(context.Context, string, string) error { return nil }),
+	}
+	response := httptest.NewRecorder()
+	CSRF(config)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true })).ServeHTTP(response, request)
+	if !called || response.Code != http.StatusOK {
+		t.Fatalf("called=%v status=%d", called, response.Code)
+	}
+}
+
+func TestCSRFRejectsUntrustedExternalOriginResolution(t *testing.T) {
+	request := httptest.NewRequest(http.MethodPost, "http://internal.service/update", nil)
+	request.Header.Set("Origin", "https://admin.example.com")
+	request.Header.Set("X-CSRF-Token", "token")
+	request.AddCookie(&http.Cookie{Name: "sid", Value: "session"})
+	config := CSRFConfig{
+		SessionCookieName: "sid",
+		ExternalOriginResolver: ExternalOriginResolverFunc(func(*http.Request) (string, error) {
+			return "", errors.New("untrusted proxy")
+		}),
+		Verifier: CSRFTokenVerifierFunc(func(context.Context, string, string) error { return nil }),
+	}
+	called := false
+	response := httptest.NewRecorder()
+	CSRF(config)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true })).ServeHTTP(response, request)
+	if called || response.Code != http.StatusForbidden {
+		t.Fatalf("called=%v status=%d", called, response.Code)
 	}
 }

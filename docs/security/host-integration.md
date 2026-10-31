@@ -1,5 +1,7 @@
 # 宿主接入指南
 
+SDK、宿主与明确非目标的长期职责划分见 [`sdk-host-boundary.md`](sdk-host-boundary.md)。
+
 ## 接线规则
 
 宿主负责实现全部 Provider。Provider 可以从数据库或 KMS 加载数据，但 SDK 只调用注入接口，不选择或配置基础设施。
@@ -20,6 +22,8 @@ Bearer 认证接入：
 API Key 认证使用 `credential/apikey` 适配器，再传入 `authn.NewAPIKeyAuthenticator`。
 
 Token Exchange 使用同一组 JWT Verifier 和 Issuer，并传入现有 `NewTokenExchangeService`。委托策略、源 Token 寿命、请求 Scope 和签名策略分别校验。
+
+`private_key_jwt` 的 Header、Claims、Replay 和 Provider 接入详见 [`private-key-jwt.md`](private-key-jwt.md)。
 
 ## 安全授权入口迁移
 
@@ -62,6 +66,8 @@ Provider 失败应视为认证基础设施不可用，不能回退到更弱的�
 - 使用 `httpauth.DefaultSessionCookiePolicy`、`NewSessionCookie` 和 `ExpireSessionCookie`，不要绕过 Secure、HttpOnly、SameSite 与 `__Host-` 校验；
 - 只要浏览器通过 Cookie 自动携带 Session，就在状态变更路由前安装 `httpauth.CSRF` 或 Gin 适配器；纯 Header Bearer/API Key/mTLS 请求不会被误判；
 - 宿主实现 `CSRFTokenVerifier`，将 CSRF Token 与 Session 绑定，并负责 Token 的生成、保存和轮换；
+- 默认 `HeaderCSRFTokenExtractor` 读取唯一的 `X-CSRF-Token`；传统表单可注入 `FormCSRFTokenExtractor`，它只接受有大小上限的 `application/x-www-form-urlencoded`，不解析可能写临时文件的 multipart；同时兼容两者时使用 `HeaderOrFormCSRFTokenExtractor`，Header 与 Form 同时出现会失败关闭；
+- TLS 在可信反向代理终止时，可以注入 `ExternalOriginResolver` 返回外部 Origin；Resolver 必须先验证直接上游，SDK不会自行信任 `Forwarded` 或 `X-Forwarded-*`。也可直接配置固定 `AllowedOrigins`；
 - CSRF 拒绝事件通过传给中间件的自定义 `ErrorResponder` 请求上下文中的 `AuditEventsFromContext` 交给宿主；
 - 只有宿主已建立可信代理边界时，才可使用代理转发的 Host/Scheme 信息。
 

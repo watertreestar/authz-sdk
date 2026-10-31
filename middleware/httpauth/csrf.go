@@ -28,11 +28,38 @@ func (f CSRFTokenVerifierFunc) VerifyCSRFToken(ctx context.Context, sessionID, t
 	return f(ctx, sessionID, token)
 }
 
+// CSRFTokenExtractor obtains one unambiguous CSRF token from a request.
+// Implementations must reject duplicates instead of choosing one value.
+type CSRFTokenExtractor interface {
+	ExtractCSRFToken(*http.Request) (string, error)
+}
+
+type CSRFTokenExtractorFunc func(*http.Request) (string, error)
+
+func (f CSRFTokenExtractorFunc) ExtractCSRFToken(request *http.Request) (string, error) {
+	return f(request)
+}
+
+// ExternalOriginResolver returns the externally visible origin for a request.
+// It exists for deployments behind a trusted reverse proxy. Implementations
+// must validate the immediate peer before using Forwarded or X-Forwarded-*.
+type ExternalOriginResolver interface {
+	ResolveExternalOrigin(*http.Request) (string, error)
+}
+
+type ExternalOriginResolverFunc func(*http.Request) (string, error)
+
+func (f ExternalOriginResolverFunc) ResolveExternalOrigin(request *http.Request) (string, error) {
+	return f(request)
+}
+
 type CSRFConfig struct {
-	SessionCookieName string
-	HeaderName        string
-	AllowedOrigins    []string
-	Verifier          CSRFTokenVerifier
+	SessionCookieName      string
+	HeaderName             string // Used by the default HeaderCSRFTokenExtractor.
+	AllowedOrigins         []string
+	TokenExtractor         CSRFTokenExtractor
+	ExternalOriginResolver ExternalOriginResolver
+	Verifier               CSRFTokenVerifier
 }
 
 // CSRF protects state-changing requests authenticated by an automatically
@@ -58,20 +85,20 @@ func CSRF(config CSRFConfig, responders ...ErrorResponder) func(http.Handler) ht
 				rejectCSRF(writer, request, responder, ErrCSRFUnavailable)
 				return
 			}
-			if !validFetchMetadata(request) || !validOrigin(request, config.AllowedOrigins) {
+			if !validFetchMetadata(request) || !validOrigin(request, config.AllowedOrigins, config.ExternalOriginResolver) {
 				rejectCSRF(writer, request, responder, ErrCSRFRejected)
 				return
 			}
-			headerName := strings.TrimSpace(config.HeaderName)
-			if headerName == "" {
-				headerName = "X-CSRF-Token"
+			extractor := config.TokenExtractor
+			if extractor == nil {
+				extractor = HeaderCSRFTokenExtractor{HeaderName: config.HeaderName}
 			}
-			values := request.Header.Values(headerName)
-			if len(values) != 1 || strings.TrimSpace(values[0]) == "" {
+			token, err := extractor.ExtractCSRFToken(request)
+			if err != nil || strings.TrimSpace(token) == "" {
 				rejectCSRF(writer, request, responder, ErrCSRFRejected)
 				return
 			}
-			if err := config.Verifier.VerifyCSRFToken(request.Context(), sessionID, strings.TrimSpace(values[0])); err != nil {
+			if err := config.Verifier.VerifyCSRFToken(request.Context(), sessionID, strings.TrimSpace(token)); err != nil {
 				if errors.Is(err, ErrCSRFUnavailable) || sdkerr.ClassOf(err) == sdkerr.ClassUnavailable {
 					rejectCSRF(writer, request, responder, ErrCSRFUnavailable)
 					return
@@ -131,7 +158,7 @@ func validFetchMetadata(request *http.Request) bool {
 	}
 }
 
-func validOrigin(request *http.Request, allowed []string) bool {
+func validOrigin(request *http.Request, allowed []string, resolver ExternalOriginResolver) bool {
 	values := request.Header.Values("Origin")
 	if len(values) != 1 {
 		return false
@@ -141,11 +168,22 @@ func validOrigin(request *http.Request, allowed []string) bool {
 		return false
 	}
 	if len(allowed) == 0 {
-		scheme := "http"
-		if request.TLS != nil {
-			scheme = "https"
+		expected := ""
+		if resolver != nil {
+			resolved, err := resolver.ResolveExternalOrigin(request)
+			if err != nil {
+				return false
+			}
+			expected = resolved
+		} else {
+			scheme := "http"
+			if request.TLS != nil {
+				scheme = "https"
+			}
+			expected = scheme + "://" + request.Host
 		}
-		return origin == scheme+"://"+strings.ToLower(request.Host)
+		normalized, valid := canonicalOrigin(expected)
+		return valid && origin == normalized
 	}
 	for _, candidate := range allowed {
 		if normalized, valid := canonicalOrigin(candidate); valid && origin == normalized {
