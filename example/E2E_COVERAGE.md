@@ -50,6 +50,16 @@ bun run example/client/run.ts
 - 密钥窗口使用隔离、管理级虚拟时钟测试，不能由普通业务请求影响生产时钟。
 - 管理路由输入 Principal/Proof 只允许 demo admin；不应开放给普通用户。固定凭证和简化 UI 不适合生产。
 
+## 新增移动端生命周期 SDK 集成（非 HTTP E2E）
+
+`loginflow/lifecycle_integration_test.go: TestMobileLifecycleIntegration` 覆盖登录、真实 EdDSA Bearer 在线校验、活动续活、Public Client 刷新、MFA 新鲜度、Provider 故障、踢出后 API/刷新拒绝。可运行：
+
+```bash
+go test -count=1 ./loginflow -run TestMobileLifecycleIntegration -v
+```
+
+该旅程与上面的 Bun/Go 网络验收分开统计；没有将 example/server 自动改造成新模式，也不将内存事务声称为生产多节点验证。当前待办及迁移边界见 [移动端发布检查](../loginflow/RELEASE.md)。
+
 ## 其他回归命令
 
 ```bash

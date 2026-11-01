@@ -2,6 +2,7 @@ package authz
 
 import (
 	authn "authz-sdk/authn"
+	"authz-sdk/authn/loginstate"
 	"authz-sdk/sdkerr"
 	"fmt"
 	"slices"
@@ -36,6 +37,10 @@ type Client struct {
 
 // TokenIdentity is the normalized result of successful token verification.
 type TokenIdentity struct {
+	CredentialProfile       string
+	SessionID               string
+	RefreshFamilyID         string
+	Lifecycle               *loginstate.Evaluation
 	Subject                 authn.Principal
 	Scopes                  []string
 	Audience                []string

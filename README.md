@@ -159,6 +159,12 @@ verifier, err := jose.NewVerifier(jose.VerifierConfig{
 
 JWT 默认只支持非对称 EdDSA 和 RS256，不实现或接受 `none`、HS256 和算法自动降级。
 
+## 移动端严格登录生命周期
+
+需要空闲超时、立即踢下线或多端限额时，不应只使用上面的离线 JWT 配置。启用 `RequireUserSession` 与权威 `LifecycleResolver`，通过 `loginflow` 的登录、Public Client 刷新、撤销和条件 Touch 计划接入宿主原子事务。SDK 不提供生产仓储或自动注册 Endpoint。
+
+完整内存集成旅程：`go test -count=1 ./loginflow -run TestMobileLifecycleIntegration -v`。它使用真实 JWT，但不是网络 E2E。Confidential Client 刷新、Refresh 内省和直接 OAuth Code 原子建链见 [适配接入](loginflow/ADAPTERS.md)。接入入口见 [loginflow](loginflow/README.md)，上线与迁移见 [发布检查](loginflow/RELEASE.md)。
+
 ## 文档索引
 
 - [SDK 功能总览与场景指南](SDK-功能总览与场景指南.md)
@@ -168,6 +174,8 @@ JWT 默认只支持非对称 EdDSA 和 RS256，不实现或接受 `none`、HS256
 - [凭证设计](docs/security/credentials.md)
 - [签名密钥与 JWT](docs/security/keys-and-jwt.md)
 - [宿主接入指南](docs/security/host-integration.md)
+- [移动端生命周期实现任务](docs/tasks/mobile-session-lifecycle/README.md)
+- [移动端迁移与发布检查](loginflow/RELEASE.md)
 - [凭证与 Token 实现审查](docs/security/implementation-review.md)
 - [凭证与 Token 任务清单](docs/tasks/credential-token/README.md)
 - [安全上下文与增强认证设计](docs/security/step-up-and-security-context.md)

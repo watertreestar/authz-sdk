@@ -1,6 +1,6 @@
 # 移动端登录生命周期：实现设计
 
-> 状态：待实现。文中新增名称均为候选 API，不是当前可调用接口。安全约束以 [边界定义](mobile-session-boundary.md) 为准；实施顺序见 [任务清单](../tasks/mobile-session-lifecycle/README.md)。
+> 状态：部分实现。T01/T02 及 T03 的 Access 在线校验已落地，实际 API、接入限制和测试路径见 [实现说明](../../loginflow/README.md)。本文其余命令/规划接口仍为设计候选，T04 的本地单次授权记录登录路径已落地（见 [接入说明](../../loginflow/LOGIN.md)），T05 的 Public Client 刷新/重用撤销已落地（见 [刷新接入](../../loginflow/REFRESH.md)），Confidential Client 刷新证明、Refresh 内省及直接 OAuth Code 原子适配已补齐（见 [适配说明](../../loginflow/ADAPTERS.md)）；T06 本地退出/踢出/Subject 版本屏障已落地（见 [撤销接入](../../loginflow/REVOKE.md)）；T07 条件 Touch 已落地（见 [活动续活接入](../../loginflow/TOUCH.md)）；T08 SDK 内存集成/迁移及本地发布检查已完成（见 [发布检查](../../loginflow/RELEASE.md)），不代表宿主生产验收或其余待办关闭；以 [任务清单](../tasks/mobile-session-lifecycle/README.md) 的勾选为准。安全约束以 [边界定义](mobile-session-boundary.md) 为准。
 
 ## 1. 总体方案
 

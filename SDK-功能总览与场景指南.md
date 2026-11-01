@@ -119,19 +119,23 @@ SDK 不执行以下动作：
 
 ### 5.1 移动端 App
 
-推荐组合：短期 Access Token + 可轮换的 Refresh Token。
+推荐组合：短期 Access Token + 可轮换 Refresh Family + 稳定服务端 Session。需要立即撤销/空闲超时时启用严格用户模式，而非仅验签。
 
 ```text
 移动端提交账号凭证
   -> 宿主登录 Endpoint
   -> password.Verify
   -> 宿主加载账号状态和认证策略
-  -> jose.Issuer 签发短期 Access Token
-  -> refresh.Machine 签发 Refresh Token Family
-  -> 移动端安全存储
+  -> 可信内部 LoginProof
+  -> loginflow.PlanLogin（多平台准入与版本守卫）
+  -> 签名与 FinalizeLogin
+  -> 宿主原子提交 Session / Family / Token / Proof / 审计
+  -> 提交成功后返回，移动端安全存储
 ```
 
-后续请求携带 Bearer Token。业务服务通过 `jose.Verifier` 验签，再通过 `tenant.Evaluator` 授权。
+后续请求携带 Bearer Token。业务服务通过 `jose.Verifier{RequireUserSession:true}` 验签并经权威 Resolver 检查在线生命周期，再通过授权管线授权。前台合格交互可显式条件 Touch；后台/Refresh 不保活。Public Client 刷新、踢出、全端版本屏障均有 `loginflow` 计划，事务由宿主实现。Confidential Client 新模式刷新证明适配、Refresh 内省及 OAuth Code 原子建链已补齐，见 [适配接入](loginflow/ADAPTERS.md)。
+
+完整 SDK 内存旅程见 `loginflow/lifecycle_integration_test.go`（真实 JWT，非网络 E2E）；迁移及宿主多节点验收见 [发布检查](loginflow/RELEASE.md)。
 
 移动端职责：
 

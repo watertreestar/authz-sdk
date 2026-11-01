@@ -4,6 +4,7 @@
 package oauthflow
 
 import (
+	"authz-sdk/authn/loginstate"
 	"context"
 	"time"
 )
@@ -104,6 +105,7 @@ type Consent struct {
 }
 
 type AuthorizationCode struct {
+	AuthenticationVersion   uint64                  `json:"auth_version,omitempty"`
 	ID                      string                  `json:"id"`
 	TenantID                string                  `json:"tenant_id"`
 	ClientID                string                  `json:"client_id"`
@@ -177,11 +179,12 @@ type CodeIssueRequest struct {
 // the resource owner before issuing an authorization code. It must be derived
 // from a trusted SecurityContext, never directly from OAuth request input.
 type SubjectAuthenticationEvidence struct {
-	TenantID        string
-	SubjectID       string
-	AuthenticatedAt time.Time
-	Methods         []string
-	Assurance       int
+	AuthenticationVersion uint64
+	TenantID              string
+	SubjectID             string
+	AuthenticatedAt       time.Time
+	Methods               []string
+	Assurance             int
 }
 
 type CodeExchangeRequest struct {
@@ -227,6 +230,8 @@ func (f ClientAuthenticationVerifierFunc) VerifyClientAuthentication(ctx context
 // TokenIssueIntent is a validated instruction for a host token issuer. It is
 // not a token and contains no signing key, secret or HTTP response data.
 type TokenIssueIntent struct {
+	// LoginBinding is set only by a trusted lifecycle planner, never request input.
+	LoginBinding            *loginstate.Binding
 	TenantID                string
 	ClientID                string
 	SubjectID               string

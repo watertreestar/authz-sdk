@@ -5,6 +5,7 @@ import (
 
 	core "authz-sdk"
 	"authz-sdk/authn"
+	"authz-sdk/authn/loginstate"
 )
 
 // SubjectAuthenticationFromSecurityContext projects trusted authentication
@@ -51,10 +52,25 @@ func AccessTokenIdentity(intent TokenIssueIntent, appID string, expiresAt time.T
 	if intent.TenantID == "" || intent.ClientID == "" || intent.SubjectID == "" || len(intent.Scopes) == 0 || len(intent.Audiences) == 0 || intent.AuthenticatedAt.IsZero() || !expiresAt.After(intent.AuthenticatedAt) || len(methods) == 0 || intent.AuthenticationAssurance <= 0 {
 		return core.TokenIdentity{}, ErrInvalid
 	}
-	return core.TokenIdentity{
+	var binding loginstate.Binding
+	if intent.LoginBinding != nil {
+		binding = *intent.LoginBinding
+		if binding.Validate() != nil || binding.TenantID != intent.TenantID || binding.SubjectID != intent.SubjectID || binding.AppID != appID || binding.ClientID != intent.ClientID {
+			return core.TokenIdentity{}, ErrInvalid
+		}
+	}
+	result := core.TokenIdentity{
 		Subject: authn.Principal{Type: authn.PrincipalUser, ID: intent.SubjectID, TenantID: intent.TenantID},
 		Scopes:  append([]string(nil), intent.Scopes...), Audience: append([]string(nil), intent.Audiences...),
 		AppID: appID, ClientID: intent.ClientID, Nonce: intent.Nonce, ExpiresAt: expiresAt,
 		AuthenticatedAt: intent.AuthenticatedAt, AuthenticationMethods: methods, AuthenticationAssurance: intent.AuthenticationAssurance,
-	}, nil
+	}
+	if intent.LoginBinding != nil {
+		result.Issuer = binding.Issuer
+		result.CredentialProfile = loginstate.UserSessionProfile
+		result.SessionID = binding.SessionID
+		result.RefreshFamilyID = binding.FamilyID
+		result.AuthenticationVersion = binding.AuthVersion
+	}
+	return result, nil
 }

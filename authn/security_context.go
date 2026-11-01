@@ -1,6 +1,7 @@
 package authn
 
 import (
+	"authz-sdk/authn/loginstate"
 	"sort"
 	"strings"
 	"time"
@@ -34,15 +35,18 @@ type CredentialEffect struct {
 // ScopeUnrestricted and AudienceUnrestricted explicitly opt out of a boundary.
 // The zero value is restricted: an empty set denies every permission/audience.
 type CredentialContext struct {
-	Kind         string
-	AppID        string
-	ClientID     string
-	SessionID    string
-	CredentialID string
-	TokenID      string
-	DelegationID string
-	AppGrantID   string
-	Issuer       string
+	CredentialProfile string
+	RefreshFamilyID   string
+	Lifecycle         *loginstate.Evaluation
+	Kind              string
+	AppID             string
+	ClientID          string
+	SessionID         string
+	CredentialID      string
+	TokenID           string
+	DelegationID      string
+	AppGrantID        string
+	Issuer            string
 
 	ScopeUnrestricted bool
 	Scopes            []string
@@ -84,6 +88,10 @@ type SecurityContext struct {
 // Clone returns an isolated copy suitable for request contexts.
 func (s SecurityContext) Clone() SecurityContext {
 	out := s
+	if s.Credential.Lifecycle != nil {
+		value := *s.Credential.Lifecycle
+		out.Credential.Lifecycle = &value
+	}
 	out.Principal = s.Principal.Clone()
 	out.Credential.Scopes = append([]string(nil), s.Credential.Scopes...)
 	out.Credential.Audience = append([]string(nil), s.Credential.Audience...)
@@ -139,6 +147,10 @@ func mergeSecurityContexts(left, right SecurityContext) SecurityContext {
 	out.Credential.AppID = sameOrEmpty(left.Credential.AppID, right.Credential.AppID)
 	out.Credential.ClientID = sameOrEmpty(left.Credential.ClientID, right.Credential.ClientID)
 	out.Credential.SessionID = sameOrEmpty(left.Credential.SessionID, right.Credential.SessionID)
+	out.Credential.CredentialProfile = sameOrEmpty(left.Credential.CredentialProfile, right.Credential.CredentialProfile)
+	out.Credential.RefreshFamilyID = sameOrEmpty(left.Credential.RefreshFamilyID, right.Credential.RefreshFamilyID)
+	// A fence belongs to one exact credential, not an arbitrary merged proof.
+	out.Credential.Lifecycle = nil
 	out.Credential.CredentialID = sameOrEmpty(left.Credential.CredentialID, right.Credential.CredentialID)
 	out.Credential.TokenID = sameOrEmpty(left.Credential.TokenID, right.Credential.TokenID)
 	out.Credential.DelegationID = sameOrEmpty(left.Credential.DelegationID, right.Credential.DelegationID)

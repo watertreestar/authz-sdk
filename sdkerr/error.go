@@ -51,6 +51,16 @@ const (
 	CodeSessionExpired  Code = "session.expired"
 	CodeSessionRevoked  Code = "session.revoked"
 
+	CodeLoginBindingInvalid         Code = "login.binding_invalid"
+	CodeLoginStateInvalid           Code = "login.state_invalid"
+	CodeLoginSessionInactive        Code = "login.session_inactive"
+	CodeLoginVersionStale           Code = "login.version_stale"
+	CodeLoginAdmissionDenied        Code = "login.admission_denied"
+	CodeLoginCommitConflict         Code = "login.commit_conflict"
+	CodeLoginUnavailable            Code = "login.unavailable"
+	CodeLoginCommitUnknown          Code = "login.commit_unknown"
+	CodeLoginReauthenticationNeeded Code = "login.reauthentication_required"
+
 	CodeDelegationInvalid        Code = "delegation.invalid"
 	CodeDelegationNotFound       Code = "delegation.not_found"
 	CodeDelegationExpired        Code = "delegation.expired"

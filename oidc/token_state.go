@@ -31,6 +31,7 @@ type TokenRecord struct {
 	Scopes, Audience                                                        []string
 	IssuedAt, NotBefore, ExpiresAt                                          time.Time
 	Revoked                                                                 bool
+	Consumed                                                                bool // refresh rotation: inactive without revoking the whole family
 }
 type TokenState struct {
 	Version uint64
@@ -87,7 +88,7 @@ func findToken(s TokenState, raw string) int {
 	return -1
 }
 func tokenActive(r TokenRecord, now time.Time) bool {
-	return !r.Revoked && !now.Before(r.NotBefore) && now.Before(r.ExpiresAt)
+	return !r.Revoked && !r.Consumed && !now.Before(r.NotBefore) && now.Before(r.ExpiresAt)
 }
 
 // IntrospectToken enforces tenant isolation. A resource-server caller must also

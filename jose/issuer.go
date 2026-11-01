@@ -20,12 +20,13 @@ import (
 )
 
 type IssuerConfig struct {
-	Issuer      string
-	Algorithm   keyring.Algorithm
-	Keys        keyring.SigningKeyProvider
-	MaxTokenTTL time.Duration
-	Clock       func() time.Time
-	IDGenerator func() (string, error)
+	RequireUserSession bool
+	Issuer             string
+	Algorithm          keyring.Algorithm
+	Keys               keyring.SigningKeyProvider
+	MaxTokenTTL        time.Duration
+	Clock              func() time.Time
+	IDGenerator        func() (string, error)
 }
 
 type Issuer struct {
@@ -55,6 +56,8 @@ func (i *Issuer) IssueToken(ctx context.Context, request root.TokenIssueRequest)
 		return root.IssuedToken{}, fmt.Errorf("%w: invalid token lifetime", ErrInvalidClaims)
 	}
 	identity := request.Identity
+	// Online evaluations are request-local verification results, never issuance input.
+	identity.Lifecycle = nil
 	if identity.Issuer != "" && identity.Issuer != i.config.Issuer {
 		return root.IssuedToken{}, fmt.Errorf("%w: issuer mismatch", ErrInvalidClaims)
 	}
@@ -70,6 +73,9 @@ func (i *Issuer) IssueToken(ctx context.Context, request root.TokenIssueRequest)
 		identity.ExpiresAt = requestedExpiry
 	} else {
 		identity.ExpiresAt = identity.ExpiresAt.UTC().Truncate(time.Second)
+	}
+	if err := validateUserProfile(identity, i.config.RequireUserSession); err != nil {
+		return root.IssuedToken{}, err
 	}
 	if err := validateIdentity(identity, now, i.config.MaxTokenTTL); err != nil {
 		return root.IssuedToken{}, err
@@ -193,6 +199,7 @@ func sign(signer crypto.Signer, algorithm keyring.Algorithm, input []byte) ([]by
 
 func wireFromIdentity(identity root.TokenIdentity) wireClaims {
 	wire := wireClaims{
+		CredentialProfile: identity.CredentialProfile, SessionID: identity.SessionID, RefreshFamilyID: identity.RefreshFamilyID,
 		Issuer:                  identity.Issuer,
 		SubjectID:               identity.Subject.ID,
 		Audience:                append(audienceClaim(nil), identity.Audience...),

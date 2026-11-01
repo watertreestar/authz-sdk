@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"authz-sdk/authn/lifetime"
+	"authz-sdk/authn/loginstate"
 	"authz-sdk/credential"
 	"authz-sdk/credential/apikey"
 	"authz-sdk/sdkerr"
@@ -54,6 +55,8 @@ type Token struct {
 }
 
 type Family struct {
+	// LoginBinding is immutable strict-mode ownership metadata; nil is legacy.
+	LoginBinding            *loginstate.Binding   `json:"login_binding,omitempty"`
 	ID                      string                `json:"id"`
 	ClientID                string                `json:"client_id,omitempty"`
 	Subject                 credential.SubjectRef `json:"subject"`
@@ -80,6 +83,10 @@ func (s State) Clone() State {
 	out.Families = make([]Family, len(s.Families))
 	for index, family := range s.Families {
 		out.Families[index] = family
+		if family.LoginBinding != nil {
+			b := *family.LoginBinding
+			out.Families[index].LoginBinding = &b
+		}
 		out.Families[index].Audience = append([]string(nil), family.Audience...)
 		out.Families[index].Scopes = append([]string(nil), family.Scopes...)
 		out.Families[index].AuthenticationMethods = append([]string(nil), family.AuthenticationMethods...)
@@ -124,6 +131,9 @@ type Transition struct {
 }
 
 type IssueRequest struct {
+	// LoginBinding is a trusted template with empty FamilyID. Issue fills the
+	// generated ID and validates ownership; never bind an existing family later.
+	LoginBinding            *loginstate.Binding
 	Subject                 credential.SubjectRef
 	ClientID                string
 	Audience                []string
@@ -169,6 +179,16 @@ func (m *Machine) Issue(ctx context.Context, state State, request IssueRequest) 
 	if err := validateIssueRequest(request, m.config.MaxFamilyTTL); err != nil {
 		return Transition{State: state}, err
 	}
+	if request.LoginBinding != nil {
+		b := *request.LoginBinding
+		if b.FamilyID != "" {
+			return Transition{State: state}, ErrInvalidRequest
+		}
+		b.FamilyID = "pending"
+		if b.Validate() != nil || request.Subject.Type != credential.SubjectUser || b.SubjectID != request.Subject.ID || b.TenantID != request.Subject.TenantID || b.ClientID != request.ClientID {
+			return Transition{State: state}, ErrInvalidRequest
+		}
+	}
 	now := m.config.Clock().UTC()
 	key, err := m.config.Keys.ActiveDigestKey(ctx)
 	if err := validateKey(key, err); err != nil {
@@ -188,6 +208,11 @@ func (m *Machine) Issue(ctx context.Context, state State, request IssueRequest) 
 	family := Family{
 		ID: familyID, ClientID: strings.TrimSpace(request.ClientID), Subject: request.Subject, Audience: append([]string(nil), request.Audience...), Scopes: append([]string(nil), request.Scopes...),
 		Status: FamilyActive, Version: 1, CreatedAt: now, UpdatedAt: now, AuthenticatedAt: request.AuthenticatedAt, AuthenticationMethods: append([]string(nil), request.AuthenticationMethods...), AuthenticationAssurance: request.AuthenticationAssurance, ExpiresAt: now.Add(request.TTL), Tokens: []Token{token},
+	}
+	if request.LoginBinding != nil {
+		b := *request.LoginBinding
+		b.FamilyID = familyID
+		family.LoginBinding = &b
 	}
 	if family.AuthenticatedAt.IsZero() {
 		family.AuthenticatedAt = now
@@ -212,16 +237,25 @@ func (m *Machine) IssueWithPolicy(ctx context.Context, state State, request Issu
 }
 
 func (m *Machine) Rotate(ctx context.Context, state State, raw, actor string) (Transition, error) {
-	return m.rotate(ctx, state, raw, "", actor, false)
+	return m.rotate(ctx, state, raw, "", actor, false, nil)
 }
 
 // RotateForClient enforces OAuth client binding before returning a rotated
 // refresh token. Bound families cannot be rotated through another client.
 func (m *Machine) RotateForClient(ctx context.Context, state State, raw, clientID, actor string) (Transition, error) {
-	return m.rotate(ctx, state, raw, strings.TrimSpace(clientID), actor, true)
+	return m.rotate(ctx, state, raw, strings.TrimSpace(clientID), actor, true, nil)
 }
 
-func (m *Machine) rotate(ctx context.Context, state State, raw, clientID, actor string, enforceClient bool) (Transition, error) {
+// RotateForLogin is reserved for trusted lifecycle orchestration after online
+// session/account checks. Legacy Rotate/OAuth entry points reject bound families.
+func (m *Machine) RotateForLogin(ctx context.Context, state State, raw string, binding loginstate.Binding, actor string) (Transition, error) {
+	if binding.Validate() != nil {
+		return Transition{State: state}, ErrInvalidRequest
+	}
+	return m.rotate(ctx, state, raw, binding.ClientID, actor, true, &binding)
+}
+
+func (m *Machine) rotate(ctx context.Context, state State, raw, clientID, actor string, enforceClient bool, binding *loginstate.Binding) (Transition, error) {
 	familyID, tokenID, err := parse(raw)
 	if err != nil {
 		return Transition{State: state}, err
@@ -231,6 +265,13 @@ func (m *Machine) rotate(ctx context.Context, state State, raw, clientID, actor 
 		return Transition{State: state}, ErrInvalidToken
 	}
 	family := state.Families[familyAt]
+	if family.LoginBinding != nil {
+		if binding == nil || family.LoginBinding.Match(*binding) != nil || binding.FamilyID != family.ID || binding.SubjectID != family.Subject.ID || binding.TenantID != family.Subject.TenantID || binding.ClientID != family.ClientID {
+			return Transition{State: state}, ErrInvalidToken
+		}
+	} else if binding != nil {
+		return Transition{State: state}, ErrInvalidToken
+	}
 	if enforceClient && (clientID == "" || family.ClientID == "" || family.ClientID != clientID) {
 		return Transition{State: state}, ErrInvalidToken
 	}

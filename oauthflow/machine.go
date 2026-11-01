@@ -197,7 +197,7 @@ func (m *Machine) IssueAuthorizationCode(state State, plaintextCode string, issu
 		return state, nil, ErrInvalid
 	}
 	now := m.now()
-	code := AuthorizationCode{ID: issue.ID, TenantID: request.TenantID, ClientID: request.ClientID, SubjectID: issue.SubjectID, ConsentID: consent.ID, RedirectURI: request.RedirectURI, Scopes: request.Scopes, Audiences: request.Audiences, CodeDigest: digest(plaintextCode), CodeChallenge: request.CodeChallenge, CodeChallengeMethod: request.CodeChallengeMethod, Nonce: request.Nonce, AuthenticatedAt: issue.Authentication.AuthenticatedAt, AuthenticationMethods: issue.Authentication.Methods, AuthenticationAssurance: issue.Authentication.Assurance, Status: CodeIssued, ExpiresAt: issue.ExpiresAt, CreatedAt: now, UpdatedAt: now, Version: 1}
+	code := AuthorizationCode{AuthenticationVersion: issue.Authentication.AuthenticationVersion, ID: issue.ID, TenantID: request.TenantID, ClientID: request.ClientID, SubjectID: issue.SubjectID, ConsentID: consent.ID, RedirectURI: request.RedirectURI, Scopes: request.Scopes, Audiences: request.Audiences, CodeDigest: digest(plaintextCode), CodeChallenge: request.CodeChallenge, CodeChallengeMethod: request.CodeChallengeMethod, Nonce: request.Nonce, AuthenticatedAt: issue.Authentication.AuthenticatedAt, AuthenticationMethods: issue.Authentication.Methods, AuthenticationAssurance: issue.Authentication.Assurance, Status: CodeIssued, ExpiresAt: issue.ExpiresAt, CreatedAt: now, UpdatedAt: now, Version: 1}
 	next := state.Clone()
 	next.Version++
 	next.Codes = append(next.Codes, code)

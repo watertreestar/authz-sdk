@@ -40,7 +40,16 @@ Token Exchange 使用同一组 JWT Verifier 和 Issuer，并传入现有 `NewTok
 - 签名密钥轮换：先保存密钥元数据，再协调切换 Provider，同时保证新旧公钥均可解析；
 - Token 撤销/版本检查：实现 `TokenStatusValidator`，SDK 不保存撤销列表。
 
-可执行的并发提交示例见 `example/transaction_cas_e2e_test.go`：两次轮换从同一版本计算，CAS 只允许一个结果与事件批次提交；失败方不能返回候选明文，必须重载并按重用检测保存撤销状态。真实宿主应在数据库事务内比较版本、更新快照并追加事件/Outbox；外部效果通过幂等消费者重试，不能把内存示例视为分布式持久化实现。
+移动端严格模式的完整跨聚合内存宿主契约示例见 `loginflow/login_test.go`；完整旅程见 `loginflow/lifecycle_integration_test.go`。旧单 Family CAS 示例已移除，不再引用 `example/transaction_cas_e2e_test.go`。这些示例验证：两次轮换从同一版本计算，CAS 只允许一个结果与事件批次提交；失败方不能返回候选明文，必须重载并按重用检测保存撤销状态。真实宿主应在数据库事务内比较版本、更新快照并追加事件/Outbox；外部效果通过幂等消费者重试，不能把内存示例视为分布式持久化实现。
+
+## 移动端严格模式接线与迁移
+
+- 构造 `jose.Issuer/Verifier` 时显式 `RequireUserSession=true`；Verifier 必须注入权威一致的 `loginstate.Resolver`。不存在“缺 profile 就按普通 JWT 放行”的兼容路径。
+- 登录使用可信本地 LoginProof → PlanLogin → 签名 → FinalizeLogin → 原子 Committer；旧数据没有可信绑定时重新登录，不拼接客户端 sid/family。
+- 绑定 Family 的 Public Client 使用 `loginflow.Refresh`，不能继续调用旧 OAuth Refresh 入口；Confidential Client 使用 RefreshWithClientVerifier，Refresh 内省使用 RefreshIntrospector；直接 code 原子接入使用 PlanOAuthLogin，见 [适配说明](../../loginflow/ADAPTERS.md)。
+- 撤销使用 Session/Group/Subject 显式计划，实际 Family、Token、账号版本与事件共同提交；OIDC 本地退出可使用 LocalLogoutAdapter。
+- 前台合格交互通过 PlanTouch/CommitTouch 续活，提交成功后再进入不可逆业务；后台和刷新不保活。
+- 当前 example/server 的已有 HTTP 场景不等于已切换此模式。完整接入、故障矩阵、旧数据迁移和多节点阻断清单见 [RELEASE.md](../../loginflow/RELEASE.md)。
 
 ## 运行要求
 

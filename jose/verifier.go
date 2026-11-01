@@ -2,6 +2,7 @@ package jose
 
 import (
 	authn "authz-sdk/authn"
+	"authz-sdk/authn/loginstate"
 	"authz-sdk/sdkerr"
 	"context"
 	"crypto"
@@ -18,14 +19,16 @@ import (
 )
 
 type VerifierConfig struct {
-	Issuer            string
-	AllowedAlgorithms []keyring.Algorithm
-	Keys              keyring.VerificationKeyResolver
-	MaxTokenTTL       time.Duration
-	ClockSkew         time.Duration
-	MaxTokenSize      int
-	Clock             func() time.Time
-	StatusValidator   TokenStatusValidator
+	RequireUserSession bool
+	LifecycleResolver  loginstate.Resolver
+	Issuer             string
+	AllowedAlgorithms  []keyring.Algorithm
+	Keys               keyring.VerificationKeyResolver
+	MaxTokenTTL        time.Duration
+	ClockSkew          time.Duration
+	MaxTokenSize       int
+	Clock              func() time.Time
+	StatusValidator    TokenStatusValidator
 }
 
 type Verifier struct {
@@ -35,6 +38,9 @@ type Verifier struct {
 
 func NewVerifier(config VerifierConfig) (*Verifier, error) {
 	config.Issuer = strings.TrimSpace(config.Issuer)
+	if config.RequireUserSession && config.LifecycleResolver == nil {
+		return nil, sdkerr.ErrInvalidConfiguration
+	}
 	if config.Issuer == "" || config.Keys == nil || config.MaxTokenTTL <= 0 || config.ClockSkew < 0 || config.ClockSkew > 5*time.Minute {
 		return nil, sdkerr.ErrInvalidConfiguration
 	}
@@ -103,6 +109,29 @@ func (v *Verifier) VerifyToken(ctx context.Context, rawToken, expectedAudience s
 	identity := identityFromWire(wire)
 	if err := v.validateClaims(identity, expectedAudience, key, now); err != nil {
 		return root.TokenIdentity{}, err
+	}
+	if err := validateUserProfile(identity, v.config.RequireUserSession); err != nil {
+		return root.TokenIdentity{}, err
+	}
+	if identity.CredentialProfile != "" {
+		if v.config.LifecycleResolver == nil {
+			return root.TokenIdentity{}, ErrTokenRejected
+		}
+		access := userAccess(identity)
+		snapshot, err := v.config.LifecycleResolver.ResolveLifecycle(ctx, access.Clone())
+		if err != nil {
+			if sdkerr.ClassOf(err) == sdkerr.ClassUnauthenticated {
+				return root.TokenIdentity{}, ErrTokenRejected
+			}
+			// Unclassified host failures are outages, not evidence that a
+			// credential is invalid. Never disguise a broken store as 401.
+			return root.TokenIdentity{}, ErrTokenStatusUnavailable
+		}
+		evaluation, err := loginstate.EvaluateLifecycle(access, snapshot, now)
+		if err != nil {
+			return root.TokenIdentity{}, ErrTokenRejected
+		}
+		identity.Lifecycle = &evaluation
 	}
 	claims := claimsFromIdentity(identity)
 	if claims.AppGrantID != "" {

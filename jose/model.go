@@ -23,6 +23,9 @@ var (
 )
 
 type Claims struct {
+	CredentialProfile       string
+	SessionID               string
+	RefreshFamilyID         string
 	Issuer                  string
 	Subject                 authn.Principal
 	Audience                []string
@@ -74,6 +77,9 @@ type actorClaim struct {
 }
 
 type wireClaims struct {
+	CredentialProfile       string         `json:"credential_profile,omitempty"`
+	SessionID               string         `json:"sid,omitempty"`
+	RefreshFamilyID         string         `json:"refresh_family_id,omitempty"`
 	Issuer                  string         `json:"iss"`
 	SubjectID               string         `json:"sub"`
 	Audience                audienceClaim  `json:"aud"`
@@ -99,6 +105,7 @@ type wireClaims struct {
 
 func claimsFromIdentity(identity root.TokenIdentity) Claims {
 	return Claims{
+		CredentialProfile: identity.CredentialProfile, SessionID: identity.SessionID, RefreshFamilyID: identity.RefreshFamilyID,
 		Issuer:                  identity.Issuer,
 		Subject:                 identity.Subject,
 		Audience:                append([]string(nil), identity.Audience...),
@@ -135,6 +142,7 @@ func identityFromWire(wire wireClaims) root.TokenIdentity {
 		}
 	}
 	identity := root.TokenIdentity{
+		CredentialProfile: wire.CredentialProfile, SessionID: wire.SessionID, RefreshFamilyID: wire.RefreshFamilyID,
 		Subject:                 subject,
 		Scopes:                  append([]string(nil), wire.Scopes...),
 		Audience:                append([]string(nil), wire.Audience...),
