@@ -1,6 +1,7 @@
 package rotation
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
@@ -63,5 +64,26 @@ func TestCancelAndEmergencyRevoke(t *testing.T) {
 	_, effects, events, err := m.EmergencyRevoke(s, "rotate", []string{"old"}, "a")
 	if err != nil || effects[0].Type != EffectEmergencyRevoke || len(events) != 1 {
 		t.Fatalf("effects=%+v events=%+v err=%v", effects, events, err)
+	}
+}
+
+func TestVersionedEffectProof(t *testing.T) {
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	machine := NewMachine(WithClock(func() time.Time { return now }))
+	state, _, err := machine.Schedule(State{}, Plan{ID: "rotation-1", Kind: MaterialSigningKey, ScheduledAt: now, RetainUntil: now.Add(time.Hour)}, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, effects, _, err := machine.Begin(state, "rotation-1", "admin")
+	if err != nil || len(effects) != 1 || effects[0].Validate() != nil {
+		t.Fatalf("effects=%#v err=%v", effects, err)
+	}
+	proof, err := NewEffectProof(effects[0], "execution-1", "host-kms", "v2", now.Add(time.Second))
+	if err != nil || ValidateEffectProof(effects[0], proof) != nil {
+		t.Fatalf("proof=%#v err=%v", proof, err)
+	}
+	proof.PlanVersion++
+	if err := ValidateEffectProof(effects[0], proof); !errors.Is(err, ErrInvalidProof) {
+		t.Fatalf("tampered proof err=%v", err)
 	}
 }

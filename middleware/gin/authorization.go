@@ -32,6 +32,11 @@ func RequireSecurityWithConstraints(authorizer authz.SecurityAuthorizer, permiss
 	return adaptAuthorization(core)
 }
 
+func RequireSecurityWithEnforcementPlan(authorizer authz.SecurityAuthorizer, permission string, resolve httpauth.ResourceResolver, requirement authn.StepUpRequirement, applier authz.EnforcementPlanApplier, responders ...httpauth.ErrorResponder) ginframework.HandlerFunc {
+	core := httpauth.RequireSecurityWithEnforcementPlan(authorizer, permission, resolve, requirement, applier, responders...)
+	return adaptAuthorization(core)
+}
+
 func adaptAuthorization(core func(http.Handler) http.Handler) ginframework.HandlerFunc {
 	return func(ctx *ginframework.Context) {
 		passed := false

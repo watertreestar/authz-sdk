@@ -25,7 +25,8 @@ func authenticationAudit(request AuthRequest, result AuthResult, at time.Time) a
 		methods = append(methods, string(evidence.Method))
 	}
 	return audit.Event{
-		Category: audit.CategoryAuthentication, Action: "authenticate", Outcome: outcome, Code: code,
+		SchemaVersion: audit.SchemaVersion,
+		Category:      audit.CategoryAuthentication, Action: "authenticate", Outcome: outcome, Code: code,
 		TenantID: request.TenantID, AppID: request.AppID,
 		Subject:               audit.Identity{Type: string(principal.Type), ID: principal.ID, TenantID: principal.TenantID},
 		CredentialID:          result.SecurityContext.Credential.CredentialID,

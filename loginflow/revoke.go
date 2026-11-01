@@ -215,7 +215,7 @@ func planRevoke(s LoginSnapshot, r RevokeRequest, a RevocationAuthority, intent 
 			return Plan{}, loginstate.ErrStateInvalid
 		}
 		security = &AccountSecurityChange{Scope: s.Scope, Version: s.Security.AccountVersion + 1, AuthVersion: version, Enabled: s.Security.AccountEnabled && !intent.Freeze}
-		events = append(events, audit.Event{Category: audit.CategorySession, Action: "login.subject_barrier_advanced", Outcome: audit.OutcomeSuccess, TenantID: s.Scope.TenantID, Actor: audit.Identity{ID: a.Actor.SubjectID, TenantID: a.Actor.TenantID}, Subject: audit.Identity{Type: "user", ID: s.Scope.SubjectID, TenantID: s.Scope.TenantID}, StateVersion: security.Version, At: now})
+		events = append(events, audit.Event{SchemaVersion: audit.SchemaVersion, Category: audit.CategorySession, Action: "login.subject_barrier_advanced", Outcome: audit.OutcomeSuccess, TenantID: s.Scope.TenantID, Actor: audit.Identity{ID: a.Actor.SubjectID, TenantID: a.Actor.TenantID}, Subject: audit.Identity{Type: "user", ID: s.Scope.SubjectID, TenantID: s.Scope.TenantID}, StateVersion: security.Version, At: now})
 	}
 	for i := range events {
 		events[i].CorrelationID = r.OperationID

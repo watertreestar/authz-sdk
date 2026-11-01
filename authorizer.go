@@ -53,6 +53,13 @@ type ConstraintApplier interface {
 	ApplyConstraints(ctx context.Context, resource resourcecore.Resource, constraints []authorization.Constraint) (resourcecore.Resource, error)
 }
 
+// EnforcementPlanApplier is the preferred host boundary for EffectModify.
+// Implementations must enforce every populated plan field and fail closed for
+// unsupported extension constraints.
+type EnforcementPlanApplier interface {
+	ApplyEnforcementPlan(ctx context.Context, resource resourcecore.Resource, plan authorization.EnforcementPlan) (resourcecore.Resource, error)
+}
+
 // TokenVerifier authenticates an access token and returns its normalized identity.
 // Implementations may verify JWTs locally or call an authorization server.
 type TokenVerifier interface {

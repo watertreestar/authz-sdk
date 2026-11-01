@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"authz-sdk/audit"
+	"authz-sdk/challenge"
 	"authz-sdk/sdkerr"
 )
 
@@ -80,7 +81,14 @@ func (m *Machine) SetProviderEnabled(state State, providerID string, enabled boo
 }
 
 func MapClaims(provider Provider, assertion ValidatedAssertion) (MappedIdentity, error) {
-	if !provider.Enabled || !validAssertionTrust(provider, assertion) {
+	return MapClaimsAt(provider, assertion, assertion.VerifiedAt)
+}
+
+// MapClaimsAt additionally checks that the one-time challenge proof is still
+// live at the caller's trusted time. State-machine methods always use their
+// configured clock; MapClaims is retained for immediate pure projection.
+func MapClaimsAt(provider Provider, assertion ValidatedAssertion, now time.Time) (MappedIdentity, error) {
+	if !provider.Enabled || !validAssertionTrust(provider, assertion, now) {
 		return MappedIdentity{}, ErrDenied
 	}
 	get := func(name string) string {
@@ -180,7 +188,7 @@ func (m *Machine) BeginProvisioning(state State, input BeginInput, actor string)
 	if !ok {
 		return state, ProvisioningRequest{}, nil, nil, ErrNotFound
 	}
-	mapped, err := MapClaims(provider, input.Assertion)
+	mapped, err := MapClaimsAt(provider, input.Assertion, m.now())
 	if err != nil {
 		return state, ProvisioningRequest{}, nil, nil, err
 	}
@@ -319,7 +327,7 @@ func (m *Machine) BeginAccountLink(state State, input BeginLinkInput, actor stri
 	if !ok {
 		return state, AccountMutationRequest{}, nil, ErrNotFound
 	}
-	mapped, err := MapClaims(provider, input.Assertion)
+	mapped, err := MapClaimsAt(provider, input.Assertion, m.now())
 	if err != nil || input.Assertion.AuthenticatedAt.After(m.now()) {
 		return state, AccountMutationRequest{}, nil, ErrLinkInvalid
 	}
@@ -486,14 +494,17 @@ func validProviderTrust(provider Provider) bool {
 	return provider.SAML != nil && provider.OIDC == nil && provider.SAML.EntityID != "" && len(provider.SAML.Audiences) != 0 && provider.SAML.CallbackID != "" && len(provider.SAML.AllowedAlgorithms) != 0
 }
 
-func validAssertionTrust(provider Provider, assertion ValidatedAssertion) bool {
-	if assertion.ProviderID != provider.ID || trim(assertion.Issuer) != provider.Issuer || !assertion.SignatureVerified || !assertion.ReplayVerified || trim(assertion.ReplayID) == "" || trim(assertion.VerificationID) == "" || assertion.AuthenticatedAt.IsZero() {
+func validAssertionTrust(provider Provider, assertion ValidatedAssertion, now time.Time) bool {
+	if assertion.ProviderID != provider.ID || trim(assertion.Issuer) != provider.Issuer || !assertion.SignatureVerified || !assertion.ReplayVerified || trim(assertion.ReplayID) == "" || trim(assertion.VerificationID) == "" || assertion.AuthenticatedAt.IsZero() || assertion.VerifiedAt.IsZero() || assertion.VerifiedAt.Before(assertion.AuthenticatedAt) {
+		return false
+	}
+	if challenge.ValidateProof(assertion.ChallengeProof, now) != nil || assertion.ChallengeProof.TenantID != provider.TenantID || assertion.ChallengeProof.BindingID != provider.ID || assertion.ChallengeProof.ChallengeID != assertion.ReplayID {
 		return false
 	}
 	if provider.Kind == ProviderOIDC {
-		return provider.OIDC != nil && slices.Contains(provider.OIDC.AllowedAlgorithms, trim(assertion.Algorithm)) && intersects(assertion.Audiences, provider.OIDC.ExpectedAudiences) && trim(assertion.Nonce) != ""
+		return assertion.ChallengeProof.Purpose == challenge.PurposeOIDCNonce && provider.OIDC != nil && slices.Contains(provider.OIDC.AllowedAlgorithms, trim(assertion.Algorithm)) && intersects(assertion.Audiences, provider.OIDC.ExpectedAudiences) && trim(assertion.Nonce) != ""
 	}
-	return provider.SAML != nil && slices.Contains(provider.SAML.AllowedAlgorithms, trim(assertion.Algorithm)) && intersects(assertion.Audiences, provider.SAML.Audiences) && trim(assertion.InResponseTo) != ""
+	return assertion.ChallengeProof.Purpose == challenge.PurposeSAMLRequest && provider.SAML != nil && slices.Contains(provider.SAML.AllowedAlgorithms, trim(assertion.Algorithm)) && intersects(assertion.Audiences, provider.SAML.Audiences) && trim(assertion.InResponseTo) != ""
 }
 
 func validClaimMapping(mapping ClaimMapping) bool {
@@ -599,5 +610,5 @@ func identityByKey(s State, tenantID, appID, issuer, subject string) (FederatedI
 	return FederatedIdentity{}, false
 }
 func event(action, tenantID, appID, actor, resourceID string, at time.Time, version uint64) audit.Event {
-	return audit.Event{Category: audit.CategoryFederation, Action: action, Outcome: audit.OutcomeSuccess, TenantID: tenantID, AppID: appID, Actor: audit.Identity{ID: actor, TenantID: tenantID}, Resource: audit.Resource{Type: "federation", ID: resourceID, TenantID: tenantID, AppID: appID}, At: at, StateVersion: version}
+	return audit.Event{SchemaVersion: audit.SchemaVersion, Category: audit.CategoryFederation, Action: action, Outcome: audit.OutcomeSuccess, TenantID: tenantID, AppID: appID, Actor: audit.Identity{ID: actor, TenantID: tenantID}, Resource: audit.Resource{Type: "federation", ID: resourceID, TenantID: tenantID, AppID: appID}, At: at, StateVersion: version}
 }

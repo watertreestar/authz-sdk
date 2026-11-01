@@ -297,7 +297,7 @@ func (m *Machine) setExportStatus(state State, id string, from, to Status, actio
 	return next, []audit.Event{m.event(action, request.TenantID, id, actor, next.Version)}, nil
 }
 func (m *Machine) event(action, tenantID, id, actor string, version uint64) audit.Event {
-	return audit.Event{Category: audit.CategoryCompliance, Action: action, Outcome: audit.OutcomeSuccess, TenantID: tenantID, Actor: audit.Identity{ID: actor, TenantID: tenantID}, Resource: audit.Resource{Type: "compliance", ID: id, TenantID: tenantID}, StateVersion: version, At: m.now()}
+	return audit.Event{SchemaVersion: audit.SchemaVersion, Category: audit.CategoryCompliance, Action: action, Outcome: audit.OutcomeSuccess, TenantID: tenantID, Actor: audit.Identity{ID: actor, TenantID: tenantID}, Resource: audit.Resource{Type: "compliance", ID: id, TenantID: tenantID}, StateVersion: version, At: m.now()}
 }
 func (m *Machine) denied(action, tenantID, id, actor string, err error) audit.Event {
 	value := m.event(action, tenantID, id, actor, 0)

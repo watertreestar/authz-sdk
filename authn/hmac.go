@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"authz-sdk/replay"
 	"authz-sdk/sdkerr"
 )
 
@@ -43,7 +44,7 @@ type HMACReplayProtector interface {
 
 type HMACAuthenticator struct {
 	verifier HMACVerifier
-	replay   HMACReplayProtector
+	reserve  func(context.Context, string, string, time.Time) (bool, error)
 	maxSkew  time.Duration
 	now      func() time.Time
 }
@@ -66,7 +67,32 @@ func NewHMACAuthenticator(verifier HMACVerifier, replay HMACReplayProtector, opt
 	if verifier == nil || replay == nil {
 		return nil, sdkerr.ErrInvalidConfiguration
 	}
-	authenticator := &HMACAuthenticator{verifier: verifier, replay: replay, maxSkew: 5 * time.Minute, now: time.Now}
+	authenticator := &HMACAuthenticator{verifier: verifier, reserve: replay.UseHMACNonce, maxSkew: 5 * time.Minute, now: time.Now}
+	for _, option := range options {
+		if option != nil {
+			option(authenticator)
+		}
+	}
+	if authenticator.maxSkew <= 0 {
+		return nil, sdkerr.ErrInvalidConfiguration
+	}
+	return authenticator, nil
+}
+
+// NewHMACAuthenticatorWithReplayProtector uses the unified atomic replay
+// boundary. New integrations should prefer this constructor.
+func NewHMACAuthenticatorWithReplayProtector(verifier HMACVerifier, protector replay.Protector, options ...HMACOption) (*HMACAuthenticator, error) {
+	if verifier == nil || protector == nil {
+		return nil, sdkerr.ErrInvalidConfiguration
+	}
+	reserve := func(ctx context.Context, keyID, nonce string, expiresAt time.Time) (bool, error) {
+		key, err := replay.Key(keyID, nonce)
+		if err != nil {
+			return false, err
+		}
+		return protector.Reserve(ctx, replay.NamespaceHMACNonce, key, expiresAt)
+	}
+	authenticator := &HMACAuthenticator{verifier: verifier, reserve: reserve, maxSkew: 5 * time.Minute, now: time.Now}
 	for _, option := range options {
 		if option != nil {
 			option(authenticator)
@@ -112,7 +138,7 @@ func (a *HMACAuthenticator) Authenticate(ctx context.Context, request AuthReques
 	if identity.Principal.ID == "" || (identity.Principal.Type != PrincipalUser && identity.Principal.Type != PrincipalService) || identity.Principal.TenantID != request.TenantID || identity.CredentialID == "" || identity.Assurance <= 0 {
 		return Rejected(ErrInvalidCredentials)
 	}
-	used, err := a.replay.UseHMACNonce(ctx, envelope.KeyID, envelope.Nonce, signedAt.UTC().Add(a.maxSkew))
+	used, err := a.reserve(ctx, envelope.KeyID, envelope.Nonce, signedAt.UTC().Add(a.maxSkew))
 	if err != nil {
 		return Rejected(fmt.Errorf("%w: hmac replay protection unavailable", ErrAuthenticationUnavailable))
 	}

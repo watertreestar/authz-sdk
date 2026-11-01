@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"authz-sdk/challenge"
 	"authz-sdk/sdkerr"
 )
 
@@ -32,6 +33,7 @@ type VerifiedProof struct {
 	VerifiedAt      time.Time
 	Assurance       int
 	UserVerified    bool
+	ChallengeProof  challenge.Proof
 }
 
 // ProofVerifier performs protocol/secret verification owned by the host.
@@ -140,5 +142,19 @@ func validVerifiedProof(proof VerifiedProof, method AuthMethod, request AuthRequ
 	if method == MethodOIDC && (proof.Provider == "" || proof.Issuer == "") {
 		return false
 	}
+	if challenge.ValidateProof(proof.ChallengeProof, now) != nil || proof.ChallengeProof.TenantID != request.TenantID || proof.ChallengeProof.BindingID != request.AppID || proof.ChallengeProof.ChallengeID != proof.VerificationID || proof.ChallengeProof.Purpose != proofPurpose(method) {
+		return false
+	}
 	return method != MethodWebAuthn || proof.UserVerified
+}
+
+func proofPurpose(method AuthMethod) challenge.Purpose {
+	switch method {
+	case MethodOIDC:
+		return challenge.PurposeOIDCNonce
+	case MethodWebAuthn:
+		return challenge.PurposeWebAuthn
+	default:
+		return challenge.PurposeOneTimeCode
+	}
 }

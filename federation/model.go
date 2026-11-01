@@ -3,6 +3,7 @@
 package federation
 
 import (
+	"authz-sdk/challenge"
 	"maps"
 	"slices"
 	"time"
@@ -105,6 +106,8 @@ type ValidatedAssertion struct {
 	EmailVerified     bool                `json:"email_verified"`
 	Claims            map[string][]string `json:"claims"`
 	AuthenticatedAt   time.Time           `json:"authenticated_at"`
+	VerifiedAt        time.Time           `json:"verified_at"`
+	ChallengeProof    challenge.Proof     `json:"challenge_proof"`
 }
 
 type MappedIdentity struct {

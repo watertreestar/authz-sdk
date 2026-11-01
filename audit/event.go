@@ -2,11 +2,19 @@
 package audit
 
 import (
+	"fmt"
 	"maps"
 	"strings"
 	"time"
 
 	"authz-sdk/sdkerr"
+)
+
+const SchemaVersion uint32 = 1
+
+var (
+	ErrInvalidEvent      = sdkerr.New(sdkerr.CodeAuditEventInvalid, sdkerr.ClassInvalidArgument, "invalid audit event")
+	ErrUnsupportedSchema = sdkerr.New(sdkerr.CodeAuditSchemaUnsupported, sdkerr.ClassFailedPrecondition, "unsupported audit event schema version")
 )
 
 type Category string
@@ -48,6 +56,7 @@ type Resource struct {
 }
 
 type Event struct {
+	SchemaVersion         uint32            `json:"schema_version"`
 	EventID               string            `json:"event_id,omitempty"`
 	RequestID             string            `json:"request_id,omitempty"`
 	CorrelationID         string            `json:"correlation_id,omitempty"`
@@ -139,5 +148,30 @@ func Clone(values []Event) []Event {
 }
 
 func (e Event) Valid() bool {
-	return e.Category != "" && strings.TrimSpace(e.Action) != "" && e.Outcome != "" && !e.At.IsZero()
+	return e.Validate() == nil
+}
+
+// Validate rejects missing/future event formats before persistence or publish.
+func (e Event) Validate() error {
+	if e.SchemaVersion != SchemaVersion {
+		return fmt.Errorf("%w: got %d, support %d", ErrUnsupportedSchema, e.SchemaVersion, SchemaVersion)
+	}
+	if !validCategory(e.Category) || strings.TrimSpace(e.Action) == "" || !validOutcome(e.Outcome) || e.At.IsZero() {
+		return ErrInvalidEvent
+	}
+	return nil
+}
+
+func validCategory(value Category) bool {
+	switch value {
+	case CategoryIdentity, CategoryAuthentication, CategoryAuthorization, CategoryCredential, CategorySession, CategoryDelegation,
+		CategoryApplication, CategoryTenant, CategoryKey, CategoryFederation, CategoryMFA, CategoryRecovery, CategoryRisk, CategoryCompliance:
+		return true
+	default:
+		return false
+	}
+}
+
+func validOutcome(value Outcome) bool {
+	return value == OutcomeSuccess || value == OutcomeDenied || value == OutcomeFailure
 }

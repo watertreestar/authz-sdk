@@ -3,6 +3,7 @@ package clientassertion
 import (
 	root "authz-sdk"
 	"authz-sdk/keyring"
+	"authz-sdk/replay"
 	"context"
 	"crypto"
 	"crypto/ed25519"
@@ -20,6 +21,31 @@ type keys struct{ key crypto.PublicKey }
 
 func (k keys) ResolveClientKey(context.Context, string, string, keyring.Algorithm) (crypto.PublicKey, error) {
 	return k.key, nil
+}
+
+func TestVerifyPrivateKeyJWTWithUnifiedReplayProtector(t *testing.T) {
+	public, private, _ := ed25519.GenerateKey(rand.Reader)
+	now := time.Unix(1700000000, 0)
+	reserved := true
+	protector := replay.ProtectorFunc(func(_ context.Context, namespace, key string, expiresAt time.Time) (bool, error) {
+		if namespace != replay.NamespacePrivateKeyJWT || key == "" || !expiresAt.Equal(now.Add(30*time.Second)) {
+			t.Fatalf("namespace=%q key=%q expiresAt=%v", namespace, key, expiresAt)
+		}
+		return reserved, nil
+	})
+	verifier, err := NewVerifier(Config{Audience: "aud", AllowedAlgorithms: []keyring.Algorithm{keyring.AlgorithmEdDSA}, Keys: keys{public}, Clients: clients{root.Client{ID: "c", Enabled: true}}, ReplayProtector: protector, MaxTTL: time.Minute, Clock: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := assertion(t, private, claims{Issuer: "c", Subject: "c", Audience: audience{"aud"}, IssuedAt: now.Unix(), ExpiresAt: now.Add(30 * time.Second).Unix(), TokenID: "j"})
+	input := root.ClientCredential{ClientID: "c", Type: CredentialType, Value: raw}
+	if _, err = verifier.VerifyClientCredential(context.Background(), input); err != nil {
+		t.Fatal(err)
+	}
+	reserved = false
+	if _, err = verifier.VerifyClientCredential(context.Background(), input); !errors.Is(err, ErrReplay) {
+		t.Fatalf("err=%v", err)
+	}
 }
 
 type clients struct{ client root.Client }

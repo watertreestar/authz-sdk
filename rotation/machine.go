@@ -4,10 +4,14 @@ package rotation
 
 import (
 	"authz-sdk/audit"
+	"authz-sdk/replay"
 	"authz-sdk/sdkerr"
+	"fmt"
 	"strings"
 	"time"
 )
+
+const SchemaVersion uint32 = 1
 
 type MaterialKind string
 type Phase string
@@ -70,17 +74,36 @@ func (s State) Clone() State {
 }
 
 type Effect struct {
-	Type      EffectType   `json:"type"`
-	PlanID    string       `json:"plan_id"`
-	Kind      MaterialKind `json:"kind"`
-	NewKeyID  string       `json:"new_key_id,omitempty"`
-	OldKeyIDs []string     `json:"old_key_ids,omitempty"`
-	BatchSize uint64       `json:"batch_size,omitempty"`
+	SchemaVersion uint32       `json:"schema_version"`
+	EffectID      string       `json:"effect_id"`
+	Type          EffectType   `json:"type"`
+	PlanID        string       `json:"plan_id"`
+	PlanVersion   uint64       `json:"plan_version"`
+	StateVersion  uint64       `json:"state_version"`
+	Kind          MaterialKind `json:"kind"`
+	NewKeyID      string       `json:"new_key_id,omitempty"`
+	OldKeyIDs     []string     `json:"old_key_ids,omitempty"`
+	BatchSize     uint64       `json:"batch_size,omitempty"`
+}
+
+type EffectProof struct {
+	SchemaVersion   uint32       `json:"schema_version"`
+	EffectID        string       `json:"effect_id"`
+	Type            EffectType   `json:"type"`
+	PlanID          string       `json:"plan_id"`
+	PlanVersion     uint64       `json:"plan_version"`
+	StateVersion    uint64       `json:"state_version"`
+	Kind            MaterialKind `json:"kind"`
+	ExecutionID     string       `json:"execution_id"`
+	ProviderID      string       `json:"provider_id"`
+	ProviderVersion string       `json:"provider_version"`
+	CompletedAt     time.Time    `json:"completed_at"`
 }
 
 var (
-	ErrInvalid  = sdkerr.New(sdkerr.CodeRotationInvalid, sdkerr.ClassInvalidArgument, "invalid rotation operation")
-	ErrNotFound = sdkerr.New(sdkerr.CodeRotationInvalid, sdkerr.ClassNotFound, "rotation plan not found")
+	ErrInvalid      = sdkerr.New(sdkerr.CodeRotationInvalid, sdkerr.ClassInvalidArgument, "invalid rotation operation")
+	ErrNotFound     = sdkerr.New(sdkerr.CodeRotationInvalid, sdkerr.ClassNotFound, "rotation plan not found")
+	ErrInvalidProof = sdkerr.New(sdkerr.CodeEffectProofInvalid, sdkerr.ClassFailedPrecondition, "invalid rotation effect proof")
 )
 
 type Machine struct{ now func() time.Time }
@@ -128,7 +151,7 @@ func (m *Machine) Begin(s State, id, actor string) (State, []Effect, []audit.Eve
 		return s, nil, nil, ErrInvalid
 	}
 	n, e, _ := m.set(s, i, PhasePreparing, "rotation.preparation_started", actor)
-	return n, []Effect{{Type: EffectPrepareMaterial, PlanID: id, Kind: n.Plans[i].Kind}}, e, nil
+	return n, []Effect{bindEffect(n, n.Plans[i], Effect{Type: EffectPrepareMaterial})}, e, nil
 }
 func (m *Machine) Prepared(s State, id, newKeyID string, oldKeyIDs []string, actor string) (State, []Effect, []audit.Event, error) {
 	i := index(s, id)
@@ -143,7 +166,7 @@ func (m *Machine) Prepared(s State, id, newKeyID string, oldKeyIDs []string, act
 	n, e, _ := m.set(s, i, PhaseActivating, "rotation.material_prepared", actor)
 	n.Plans[i].NewKeyID = newKeyID
 	n.Plans[i].OldKeyIDs = oldKeyIDs
-	return n, []Effect{{Type: EffectActivateMaterial, PlanID: id, Kind: n.Plans[i].Kind, NewKeyID: newKeyID, OldKeyIDs: append([]string(nil), oldKeyIDs...)}}, e, nil
+	return n, []Effect{bindEffect(n, n.Plans[i], Effect{Type: EffectActivateMaterial, NewKeyID: newKeyID, OldKeyIDs: append([]string(nil), oldKeyIDs...)})}, e, nil
 }
 func (m *Machine) Activated(s State, id, actor string) (State, []Effect, []audit.Event, error) {
 	i := index(s, id)
@@ -158,9 +181,9 @@ func (m *Machine) Activated(s State, id, actor string) (State, []Effect, []audit
 		phase = PhaseRetaining
 	}
 	n, e, _ := m.set(s, i, phase, "rotation.material_activated", actor)
-	effects := []Effect{{Type: EffectRetainOldMaterial, PlanID: id, Kind: n.Plans[i].Kind, NewKeyID: n.Plans[i].NewKeyID, OldKeyIDs: append([]string(nil), n.Plans[i].OldKeyIDs...)}}
+	effects := []Effect{bindEffect(n, n.Plans[i], Effect{Type: EffectRetainOldMaterial, NewKeyID: n.Plans[i].NewKeyID, OldKeyIDs: append([]string(nil), n.Plans[i].OldKeyIDs...)})}
 	if phase == PhaseMigrating {
-		effects = append(effects, Effect{Type: EffectMigrateBatch, PlanID: id, Kind: n.Plans[i].Kind, NewKeyID: n.Plans[i].NewKeyID})
+		effects = append(effects, bindEffect(n, n.Plans[i], Effect{Type: EffectMigrateBatch, NewKeyID: n.Plans[i].NewKeyID}))
 	}
 	return n, effects, e, nil
 }
@@ -185,7 +208,7 @@ func (m *Machine) RecordMigration(s State, id string, migrated, failed uint64, n
 		n.Plans[i].Phase = PhaseRetaining
 		action = "rotation.migration_finished"
 	} else {
-		effects = []Effect{{Type: EffectMigrateBatch, PlanID: id, Kind: p.Kind, NewKeyID: p.NewKeyID, BatchSize: nextBatch}}
+		effects = []Effect{bindEffect(n, n.Plans[i], Effect{Type: EffectMigrateBatch, NewKeyID: p.NewKeyID, BatchSize: nextBatch})}
 	}
 	return n, effects, []audit.Event{m.event(action, n.Plans[i], actor, n.Version)}, nil
 }
@@ -199,7 +222,7 @@ func (m *Machine) Complete(s State, id, actor string) (State, []Effect, []audit.
 		return s, nil, nil, ErrInvalid
 	}
 	n, e, _ := m.set(s, i, PhaseCompleted, "rotation.completed", actor)
-	return n, []Effect{{Type: EffectRetireOldMaterial, PlanID: id, Kind: p.Kind, OldKeyIDs: append([]string(nil), p.OldKeyIDs...)}}, e, nil
+	return n, []Effect{bindEffect(n, n.Plans[i], Effect{Type: EffectRetireOldMaterial, OldKeyIDs: append([]string(nil), p.OldKeyIDs...)})}, e, nil
 }
 func (m *Machine) Fail(s State, id, reason, actor string) (State, []audit.Event, error) {
 	i := index(s, id)
@@ -224,7 +247,7 @@ func (m *Machine) Retry(s State, id, actor string) (State, []Effect, []audit.Eve
 	n, e, _ := m.set(s, i, PhasePreparing, "rotation.retry_started", actor)
 	n.Plans[i].RetryCount++
 	n.Plans[i].FailureReason = ""
-	return n, []Effect{{Type: EffectPrepareMaterial, PlanID: id, Kind: n.Plans[i].Kind}}, e, nil
+	return n, []Effect{bindEffect(n, n.Plans[i], Effect{Type: EffectPrepareMaterial})}, e, nil
 }
 func (m *Machine) Cancel(s State, id, actor string) (State, []audit.Event, error) {
 	i := index(s, id)
@@ -246,7 +269,44 @@ func (m *Machine) EmergencyRevoke(s State, id string, oldIDs []string, actor str
 		return s, nil, nil, ErrInvalid
 	}
 	p := s.Plans[i]
-	return s, []Effect{{Type: EffectEmergencyRevoke, PlanID: id, Kind: p.Kind, OldKeyIDs: oldIDs}}, []audit.Event{m.event("rotation.emergency_revoke_planned", p, actor, s.Version)}, nil
+	return s, []Effect{bindEffect(s, p, Effect{Type: EffectEmergencyRevoke, OldKeyIDs: oldIDs})}, []audit.Event{m.event("rotation.emergency_revoke_planned", p, actor, s.Version)}, nil
+}
+
+func bindEffect(state State, plan Plan, effect Effect) Effect {
+	effect.SchemaVersion = SchemaVersion
+	effect.PlanID = plan.ID
+	effect.PlanVersion = plan.Version
+	effect.StateVersion = state.Version
+	effect.Kind = plan.Kind
+	key, _ := replay.Key(plan.ID, fmt.Sprintf("%d", plan.Version), fmt.Sprintf("%d", state.Version), string(effect.Type))
+	effect.EffectID = "rotation_" + key
+	return effect
+}
+
+func (effect Effect) Validate() error {
+	if effect.SchemaVersion != SchemaVersion || !validText(effect.EffectID) || !validText(effect.PlanID) || effect.PlanVersion == 0 || effect.StateVersion == 0 || !validKind(effect.Kind) || !validEffectType(effect.Type) {
+		return ErrInvalid
+	}
+	key, err := replay.Key(effect.PlanID, fmt.Sprintf("%d", effect.PlanVersion), fmt.Sprintf("%d", effect.StateVersion), string(effect.Type))
+	if err != nil || effect.EffectID != "rotation_"+key {
+		return ErrInvalid
+	}
+	return nil
+}
+
+func NewEffectProof(effect Effect, executionID, providerID, providerVersion string, completedAt time.Time) (EffectProof, error) {
+	proof := EffectProof{SchemaVersion: SchemaVersion, EffectID: effect.EffectID, Type: effect.Type, PlanID: effect.PlanID, PlanVersion: effect.PlanVersion, StateVersion: effect.StateVersion, Kind: effect.Kind, ExecutionID: executionID, ProviderID: providerID, ProviderVersion: providerVersion, CompletedAt: completedAt}
+	if err := ValidateEffectProof(effect, proof); err != nil {
+		return EffectProof{}, err
+	}
+	return proof, nil
+}
+
+func ValidateEffectProof(effect Effect, proof EffectProof) error {
+	if effect.Validate() != nil || proof.SchemaVersion != SchemaVersion || effect.EffectID != proof.EffectID || effect.Type != proof.Type || effect.PlanID != proof.PlanID || effect.PlanVersion != proof.PlanVersion || effect.StateVersion != proof.StateVersion || effect.Kind != proof.Kind || !validText(proof.ExecutionID) || !validText(proof.ProviderID) || !validText(proof.ProviderVersion) || proof.CompletedAt.IsZero() {
+		return ErrInvalidProof
+	}
+	return nil
 }
 func (m *Machine) set(s State, i int, phase Phase, action, actor string) (State, []audit.Event, error) {
 	n := s.Clone()
@@ -257,10 +317,22 @@ func (m *Machine) set(s State, i int, phase Phase, action, actor string) (State,
 	return n, []audit.Event{m.event(action, n.Plans[i], actor, n.Version)}, nil
 }
 func (m *Machine) event(action string, p Plan, actor string, v uint64) audit.Event {
-	return audit.Event{Category: audit.CategoryKey, Action: action, Outcome: audit.OutcomeSuccess, TenantID: p.TenantID, Actor: audit.Identity{ID: actor, TenantID: p.TenantID}, Resource: audit.Resource{Type: string(p.Kind), ID: p.ID, TenantID: p.TenantID}, StateVersion: v, At: m.now()}
+	return audit.Event{SchemaVersion: audit.SchemaVersion, Category: audit.CategoryKey, Action: action, Outcome: audit.OutcomeSuccess, TenantID: p.TenantID, Actor: audit.Identity{ID: actor, TenantID: p.TenantID}, Resource: audit.Resource{Type: string(p.Kind), ID: p.ID, TenantID: p.TenantID}, StateVersion: v, At: m.now()}
 }
 func validKind(k MaterialKind) bool {
 	return k == MaterialSigningKey || k == MaterialPepper || k == MaterialDigestKey
+}
+func validEffectType(value EffectType) bool {
+	switch value {
+	case EffectPrepareMaterial, EffectActivateMaterial, EffectMigrateBatch, EffectRetainOldMaterial, EffectRetireOldMaterial, EffectEmergencyRevoke:
+		return true
+	default:
+		return false
+	}
+}
+func validText(value string) bool {
+	trimmed := strings.TrimSpace(value)
+	return value == trimmed && value != "" && len(value) <= 256 && !strings.ContainsAny(value, "\x00\r\n")
 }
 func index(s State, id string) int {
 	for i := range s.Plans {

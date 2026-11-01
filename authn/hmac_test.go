@@ -1,6 +1,7 @@
 package authn
 
 import (
+	"authz-sdk/replay"
 	"context"
 	"errors"
 	"testing"
@@ -76,5 +77,31 @@ func TestHMACAuthenticatorRejectsStaleAndReplayedRequests(t *testing.T) {
 	replay.err = errors.New("store down")
 	if result := authenticator.Authenticate(context.Background(), request(now)); result.Status != AuthRejected || !errors.Is(result.Err, ErrAuthenticationUnavailable) {
 		t.Fatalf("unavailable result=%#v", result)
+	}
+}
+
+func TestHMACAuthenticatorUnifiedReplayProtector(t *testing.T) {
+	now := time.Date(2026, 10, 29, 14, 0, 0, 0, time.UTC)
+	verifier := &hmacVerifierStub{identity: HMACIdentity{Principal: Principal{Type: PrincipalService, ID: "service-1", TenantID: "tenant-1"}, CredentialID: "key-1", Assurance: 1}}
+	var namespace, key string
+	protector := replay.ProtectorFunc(func(_ context.Context, n, k string, expiresAt time.Time) (bool, error) {
+		namespace, key = n, k
+		if !expiresAt.Equal(now.Add(5 * time.Minute)) {
+			t.Fatalf("expiresAt=%v", expiresAt)
+		}
+		return true, nil
+	})
+	authenticator, err := NewHMACAuthenticatorWithReplayProtector(verifier, protector, WithHMACClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := AuthRequest{TenantID: "tenant-1", Credentials: []Credential{{Kind: CredentialHMAC, Value: "signature", Attributes: map[string]string{
+		"key_id": "key-1", "nonce": "nonce-1", "signed_at": now.Format(time.RFC3339Nano), "method": "GET", "path": "/", "body_digest": "sha256:empty",
+	}}}}
+	if result := authenticator.Authenticate(context.Background(), request); result.Status != AuthAuthenticated {
+		t.Fatalf("result=%#v", result)
+	}
+	if namespace != replay.NamespaceHMACNonce || key == "" || key == "nonce-1" {
+		t.Fatalf("namespace=%q key=%q", namespace, key)
 	}
 }

@@ -112,7 +112,7 @@ func (m *ApplicationPolicyMachine) Put(state ApplicationPolicyState, policy Appl
 	sort.Slice(next.Policies, func(i, j int) bool {
 		return next.Policies[i].TenantID+"\x00"+next.Policies[i].AppID < next.Policies[j].TenantID+"\x00"+next.Policies[j].AppID
 	})
-	return next, []audit.Event{{Category: audit.CategoryApplication, Action: "authentication_policy.put", Outcome: audit.OutcomeSuccess, TenantID: policy.TenantID, AppID: policy.AppID, Actor: audit.Identity{ID: actor, TenantID: policy.TenantID}, StateVersion: next.Version, At: policy.UpdatedAt}}, nil
+	return next, []audit.Event{{SchemaVersion: audit.SchemaVersion, Category: audit.CategoryApplication, Action: "authentication_policy.put", Outcome: audit.OutcomeSuccess, TenantID: policy.TenantID, AppID: policy.AppID, Actor: audit.Identity{ID: actor, TenantID: policy.TenantID}, StateVersion: next.Version, At: policy.UpdatedAt}}, nil
 }
 
 func (m *ApplicationPolicyMachine) SetStatus(state ApplicationPolicyState, tenantID, appID string, status ApplicationPolicyStatus, actor string) (ApplicationPolicyState, []audit.Event, error) {
@@ -138,7 +138,7 @@ func (m *ApplicationPolicyMachine) SetStatus(state ApplicationPolicyState, tenan
 	next.Policies[index].Status = status
 	next.Policies[index].Version++
 	next.Policies[index].UpdatedAt = now
-	return next, []audit.Event{{Category: audit.CategoryApplication, Action: "authentication_policy.status_changed", Outcome: audit.OutcomeSuccess, TenantID: tenantID, AppID: appID, Actor: audit.Identity{ID: actor, TenantID: tenantID}, StateVersion: next.Version, At: now}}, nil
+	return next, []audit.Event{{SchemaVersion: audit.SchemaVersion, Category: audit.CategoryApplication, Action: "authentication_policy.status_changed", Outcome: audit.OutcomeSuccess, TenantID: tenantID, AppID: appID, Actor: audit.Identity{ID: actor, TenantID: tenantID}, StateVersion: next.Version, At: now}}, nil
 }
 
 func (m *ApplicationPolicyMachine) Remove(state ApplicationPolicyState, tenantID, appID, actor string) (ApplicationPolicyState, []audit.Event, error) {
@@ -156,7 +156,7 @@ func (m *ApplicationPolicyMachine) Remove(state ApplicationPolicyState, tenantID
 	now := m.now()
 	next.Version++
 	next.Policies = append(next.Policies[:index], next.Policies[index+1:]...)
-	return next, []audit.Event{{Category: audit.CategoryApplication, Action: "authentication_policy.removed", Outcome: audit.OutcomeSuccess, TenantID: tenantID, AppID: appID, Actor: audit.Identity{ID: actor, TenantID: tenantID}, StateVersion: next.Version, At: now}}, nil
+	return next, []audit.Event{{SchemaVersion: audit.SchemaVersion, Category: audit.CategoryApplication, Action: "authentication_policy.removed", Outcome: audit.OutcomeSuccess, TenantID: tenantID, AppID: appID, Actor: audit.Identity{ID: actor, TenantID: tenantID}, StateVersion: next.Version, At: now}}, nil
 }
 
 func validateApplicationPolicy(p ApplicationAuthPolicy) error {

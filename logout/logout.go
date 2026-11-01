@@ -109,7 +109,7 @@ func (p *Planner) Plan(r Request, actor string) (Result, error) {
 	default:
 		return Result{}, ErrInvalid
 	}
-	result.AuditEvents = []audit.Event{{Category: audit.CategorySession, Action: "session.logout_planned", Outcome: audit.OutcomeSuccess, TenantID: r.TenantID, AppID: r.AppID, Actor: audit.Identity{ID: actor, TenantID: r.TenantID}, Subject: audit.Identity{Type: "user", ID: r.AccountID, TenantID: r.TenantID}, SessionID: r.SessionID, At: p.now(), Details: map[string]string{"scope": string(r.Scope), "complete": boolString(result.Complete)}}}
+	result.AuditEvents = []audit.Event{{SchemaVersion: audit.SchemaVersion, Category: audit.CategorySession, Action: "session.logout_planned", Outcome: audit.OutcomeSuccess, TenantID: r.TenantID, AppID: r.AppID, Actor: audit.Identity{ID: actor, TenantID: r.TenantID}, Subject: audit.Identity{Type: "user", ID: r.AccountID, TenantID: r.TenantID}, SessionID: r.SessionID, At: p.now(), Details: map[string]string{"scope": string(r.Scope), "complete": boolString(result.Complete)}}}
 	return result, nil
 }
 func boolString(v bool) string {

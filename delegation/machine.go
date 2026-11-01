@@ -457,14 +457,14 @@ func earliest(values ...time.Time) time.Time {
 	return result
 }
 func grantEvent(action string, g Grant, actor string, at time.Time, version uint64) audit.Event {
-	return audit.Event{Category: audit.CategoryDelegation, Action: action, Outcome: audit.OutcomeSuccess, TenantID: g.TenantID, AppID: g.AppID, Actor: audit.Identity{ID: actor, TenantID: g.TenantID}, Subject: audit.Identity{Type: string(g.Subject.Type), ID: g.Subject.ID, TenantID: g.TenantID}, DelegationID: g.ID, StateVersion: version, At: at}
+	return audit.Event{SchemaVersion: audit.SchemaVersion, Category: audit.CategoryDelegation, Action: action, Outcome: audit.OutcomeSuccess, TenantID: g.TenantID, AppID: g.AppID, Actor: audit.Identity{ID: actor, TenantID: g.TenantID}, Subject: audit.Identity{Type: string(g.Subject.Type), ID: g.Subject.ID, TenantID: g.TenantID}, DelegationID: g.ID, StateVersion: version, At: at}
 }
 func sessionEvent(action string, s RunAsSession, actor string, at time.Time, version uint64) audit.Event {
-	return audit.Event{Category: audit.CategoryDelegation, Action: action, Outcome: audit.OutcomeSuccess, TenantID: s.TenantID, Actor: audit.Identity{ID: actor, TenantID: s.TenantID}, Subject: audit.Identity{Type: string(s.Subject.Type), ID: s.Subject.ID, TenantID: s.TenantID}, SessionID: s.ID, DelegationID: s.DelegationID, StateVersion: version, At: at}
+	return audit.Event{SchemaVersion: audit.SchemaVersion, Category: audit.CategoryDelegation, Action: action, Outcome: audit.OutcomeSuccess, TenantID: s.TenantID, Actor: audit.Identity{ID: actor, TenantID: s.TenantID}, Subject: audit.Identity{Type: string(s.Subject.Type), ID: s.Subject.ID, TenantID: s.TenantID}, SessionID: s.ID, DelegationID: s.DelegationID, StateVersion: version, At: at}
 }
 
 func runAsFailureEvent(s RunAsSession, actor string, at time.Time, err error) audit.Event {
-	return audit.Event{Category: audit.CategoryDelegation, Action: "run_as.start", Outcome: audit.OutcomeDenied, Code: sdkerr.CodeOf(err), TenantID: s.TenantID, Actor: audit.Identity{ID: actor, TenantID: s.TenantID}, Subject: audit.Identity{Type: string(s.Subject.Type), ID: s.Subject.ID, TenantID: s.TenantID}, SessionID: s.ID, DelegationID: s.DelegationID, Reason: err.Error(), At: at}
+	return audit.Event{SchemaVersion: audit.SchemaVersion, Category: audit.CategoryDelegation, Action: "run_as.start", Outcome: audit.OutcomeDenied, Code: sdkerr.CodeOf(err), TenantID: s.TenantID, Actor: audit.Identity{ID: actor, TenantID: s.TenantID}, Subject: audit.Identity{Type: string(s.Subject.Type), ID: s.Subject.ID, TenantID: s.TenantID}, SessionID: s.ID, DelegationID: s.DelegationID, Reason: err.Error(), At: at}
 }
 
 type StateProvider interface {

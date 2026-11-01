@@ -56,3 +56,34 @@ func TestSecureModifyEnforcement(t *testing.T) {
 		})
 	}
 }
+
+type fakePlanApplier struct{ received authorization.EnforcementPlan }
+
+func (a *fakePlanApplier) ApplyEnforcementPlan(_ context.Context, value resource.Resource, plan authorization.EnforcementPlan) (resource.Resource, error) {
+	a.received = plan.Clone()
+	value.Attributes = map[string]any{"plan_applied": "true"}
+	return value, nil
+}
+
+func TestSecureModifyTypedEnforcementPlan(t *testing.T) {
+	authorizer := &fakeSecurityAuthorizer{decision: authorization.Decision{Effect: authorization.EffectModify, Constraints: []authorization.Constraint{
+		authorization.TenantConstraint("acme"), authorization.FieldDeny("secret"), authorization.Limit(10),
+	}}}
+	applier := &fakePlanApplier{}
+	resolve := func(*http.Request) (resource.Resource, error) {
+		return resource.Resource{Kind: "report", ID: "1", TenantID: "acme"}, nil
+	}
+	handler := RequireSecurityWithEnforcementPlan(authorizer, "read", resolve, authn.StepUpRequirement{}, applier)(http.HandlerFunc(func(_ http.ResponseWriter, request *http.Request) {
+		plan, ok := EnforcementPlanFromContext(request.Context())
+		if !ok || plan.TenantID != "acme" || plan.Limit != 10 || len(plan.FieldDeny) != 1 {
+			t.Fatalf("context plan=%#v ok=%v", plan, ok)
+		}
+		plan.FieldDeny[0] = "changed"
+	}))
+	request := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(WithSecurityContext(context.Background(), authn.SecurityContext{Principal: authn.Principal{ID: "alice", TenantID: "acme"}}))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || applier.received.TenantID != "acme" || applier.received.FieldDeny[0] != "secret" {
+		t.Fatalf("status=%d plan=%#v", response.Code, applier.received)
+	}
+}

@@ -18,10 +18,12 @@ import (
 	"time"
 
 	core "authz-sdk"
+	"authz-sdk/challenge"
 	"authz-sdk/jose"
 	"authz-sdk/keyring"
 	"authz-sdk/oauthflow"
 	"authz-sdk/oidc"
+	"authz-sdk/replay"
 )
 
 const ClientID = "example-client"
@@ -38,9 +40,25 @@ type Database struct {
 	tokens         oidc.TokenState
 	sessions       map[string]session
 	codes          map[string]string
+	replay         map[string]time.Time
 	domains        domainDatabase
 	FailNextCommit bool // fault injection, set using FailCommit for concurrent tests
 }
+
+func (db *Database) Reserve(_ context.Context, namespace, key string, expiresAt time.Time) (bool, error) {
+	if err := replay.ValidateReservation(namespace, key, expiresAt); err != nil {
+		return false, err
+	}
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	composite := namespace + "\x00" + key
+	if current, exists := db.replay[composite]; exists && current.After(time.Now()) {
+		return false, nil
+	}
+	db.replay[composite] = expiresAt
+	return true, nil
+}
+
 type session struct {
 	binding         oidc.SessionBinding
 	nonce           string
@@ -117,20 +135,22 @@ func (clientAuthentication) VerifyClientAuthentication(_ context.Context, c oaut
 
 // Host is configured before serving; exported Database supports failure testing.
 type Host struct {
-	DB        *Database
-	issuerURL string
-	machine   *oauthflow.Machine
-	issuer    *jose.Issuer
-	verifier  *jose.Verifier
-	backend   oidc.StatefulBackend
-	metadata  oidc.Metadata
-	jwks      jose.JWKS
-	mux       *http.ServeMux
+	DB         *Database
+	issuerURL  string
+	machine    *oauthflow.Machine
+	issuer     *jose.Issuer
+	verifier   *jose.Verifier
+	backend    oidc.StatefulBackend
+	metadata   oidc.Metadata
+	jwks       jose.JWKS
+	challenges challenge.Consumer
+	mux        *http.ServeMux
 }
 
 func New(issuerURL string) (*Host, error) {
-	db := &Database{sessions: map[string]session{}, codes: map[string]string{}}
+	db := &Database{sessions: map[string]session{}, codes: map[string]string{}, replay: map[string]time.Time{}}
 	h := &Host{DB: db, issuerURL: issuerURL, machine: oauthflow.NewMachine(), mux: http.NewServeMux()}
+	h.challenges, _ = challenge.NewReplayConsumer(db, time.Now)
 	private, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		return nil, err

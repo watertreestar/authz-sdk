@@ -19,14 +19,16 @@ import (
 
 	root "authz-sdk"
 	"authz-sdk/keyring"
+	"authz-sdk/replay"
 	"authz-sdk/sdkerr"
 )
 
 const CredentialType = "private_key_jwt"
 
 var (
-	ErrInvalid = sdkerr.New(sdkerr.CodeClientAssertionInvalid, sdkerr.ClassUnauthenticated, "invalid private_key_jwt assertion")
-	ErrReplay  = sdkerr.New(sdkerr.CodeClientAssertionReplay, sdkerr.ClassUnauthenticated, "private_key_jwt assertion replayed")
+	ErrInvalid           = sdkerr.New(sdkerr.CodeClientAssertionInvalid, sdkerr.ClassUnauthenticated, "invalid private_key_jwt assertion")
+	ErrReplay            = sdkerr.New(sdkerr.CodeClientAssertionReplay, sdkerr.ClassUnauthenticated, "private_key_jwt assertion replayed")
+	ErrReplayUnavailable = sdkerr.New(sdkerr.CodeReplayUnavailable, sdkerr.ClassUnavailable, "private_key_jwt replay protection unavailable")
 )
 
 type KeyResolver interface {
@@ -54,6 +56,7 @@ type Config struct {
 	Keys              KeyResolver
 	Clients           ClientResolver
 	Replay            ReplayValidator
+	ReplayProtector   replay.Protector
 	MaxTTL            time.Duration
 	ClockSkew         time.Duration
 	MaxSize           int
@@ -96,7 +99,7 @@ type claims struct {
 
 func NewVerifier(c Config) (*Verifier, error) {
 	c.Audience = strings.TrimSpace(c.Audience)
-	if c.Audience == "" || c.Keys == nil || c.Clients == nil || c.Replay == nil || c.MaxTTL <= 0 {
+	if c.Audience == "" || c.Keys == nil || c.Clients == nil || (c.Replay == nil && c.ReplayProtector == nil) || (c.Replay != nil && c.ReplayProtector != nil) || c.MaxTTL <= 0 {
 		return nil, sdkerr.ErrInvalidConfiguration
 	}
 	if c.MaxSize == 0 {
@@ -147,7 +150,20 @@ func (v *Verifier) VerifyClientCredential(ctx context.Context, input root.Client
 	if err != nil || verify(key, alg, signing, sig) != nil {
 		return root.Client{}, ErrInvalid
 	}
-	if err := v.config.Replay.ValidateAssertionID(ctx, input.ClientID, c.TokenID, exp.Add(v.config.ClockSkew)); err != nil {
+	retainUntil := exp.Add(v.config.ClockSkew)
+	if v.config.ReplayProtector != nil {
+		key, keyErr := replay.Key(input.ClientID, c.TokenID)
+		if keyErr != nil {
+			return root.Client{}, ErrInvalid
+		}
+		reserved, reserveErr := v.config.ReplayProtector.Reserve(ctx, replay.NamespacePrivateKeyJWT, key, retainUntil)
+		if reserveErr != nil {
+			return root.Client{}, fmt.Errorf("%w: %v", ErrReplayUnavailable, reserveErr)
+		}
+		if !reserved {
+			return root.Client{}, ErrReplay
+		}
+	} else if err := v.config.Replay.ValidateAssertionID(ctx, input.ClientID, c.TokenID, retainUntil); err != nil {
 		return root.Client{}, fmt.Errorf("%w: %v", ErrReplay, err)
 	}
 	client, err := v.config.Clients.ResolveClient(ctx, input.ClientID)

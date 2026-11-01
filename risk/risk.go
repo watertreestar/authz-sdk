@@ -81,7 +81,8 @@ func (d Decision) AuditEvent(signals Signals, actor string, at time.Time) audit.
 		outcome, code = audit.OutcomeDenied, sdkerr.CodeAuthorizationDenied
 	}
 	return audit.Event{
-		Category: audit.CategoryRisk, Action: "risk.evaluated", Outcome: outcome, Code: code,
+		SchemaVersion: audit.SchemaVersion,
+		Category:      audit.CategoryRisk, Action: "risk.evaluated", Outcome: outcome, Code: code,
 		TenantID: signals.TenantID, Actor: audit.Identity{ID: actor, TenantID: signals.TenantID},
 		Subject: audit.Identity{Type: "user", ID: signals.AccountID, TenantID: signals.TenantID},
 		At:      at, Reason: strings.Join(d.Reasons, ","),

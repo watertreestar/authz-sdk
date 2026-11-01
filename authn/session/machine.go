@@ -311,7 +311,7 @@ func find(state State, id string) (Record, int) {
 	return Record{}, -1
 }
 func event(action string, r Record, actor string, at time.Time, version uint64) audit.Event {
-	return audit.Event{Category: audit.CategorySession, Action: action, Outcome: audit.OutcomeSuccess, TenantID: r.TenantID, AppID: r.AppID, Actor: audit.Identity{ID: actor, TenantID: r.TenantID}, Subject: audit.Identity{Type: string(r.Principal.Type), ID: r.Principal.ID, TenantID: r.TenantID}, SessionID: r.ID, DelegationID: r.DelegationID, StateVersion: version, At: at}
+	return audit.Event{SchemaVersion: audit.SchemaVersion, Category: audit.CategorySession, Action: action, Outcome: audit.OutcomeSuccess, TenantID: r.TenantID, AppID: r.AppID, Actor: audit.Identity{ID: actor, TenantID: r.TenantID}, Subject: audit.Identity{Type: string(r.Principal.Type), ID: r.Principal.ID, TenantID: r.TenantID}, SessionID: r.ID, DelegationID: r.DelegationID, StateVersion: version, At: at}
 }
 
 // SnapshotStore adapts an already-loaded state to authn.SessionStore without I/O.

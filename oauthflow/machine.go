@@ -351,11 +351,11 @@ func (m *Machine) updateCodeStatus(state State, i int, status AuthorizationCodeS
 }
 
 func (m *Machine) event(action, tenantID, resourceID, actor string, version uint64) audit.Event {
-	return audit.Event{Category: audit.CategoryAuthorization, Action: action, Outcome: audit.OutcomeSuccess, TenantID: tenantID, Actor: audit.Identity{ID: actor, TenantID: tenantID}, Resource: audit.Resource{Type: "oauth", ID: resourceID, TenantID: tenantID}, StateVersion: version, At: m.now()}
+	return audit.Event{SchemaVersion: audit.SchemaVersion, Category: audit.CategoryAuthorization, Action: action, Outcome: audit.OutcomeSuccess, TenantID: tenantID, Actor: audit.Identity{ID: actor, TenantID: tenantID}, Resource: audit.Resource{Type: "oauth", ID: resourceID, TenantID: tenantID}, StateVersion: version, At: m.now()}
 }
 
 func (m *Machine) denied(action, tenantID, resourceID, actor string, err error) audit.Event {
-	return audit.Event{Category: audit.CategoryAuthorization, Action: action, Outcome: audit.OutcomeDenied, Code: sdkerr.CodeOf(err), TenantID: tenantID, Actor: audit.Identity{ID: actor, TenantID: tenantID}, Resource: audit.Resource{Type: "oauth", ID: resourceID, TenantID: tenantID}, At: m.now()}
+	return audit.Event{SchemaVersion: audit.SchemaVersion, Category: audit.CategoryAuthorization, Action: action, Outcome: audit.OutcomeDenied, Code: sdkerr.CodeOf(err), TenantID: tenantID, Actor: audit.Identity{ID: actor, TenantID: tenantID}, Resource: audit.Resource{Type: "oauth", ID: resourceID, TenantID: tenantID}, At: m.now()}
 }
 
 func normalizeClient(client ClientDefinition) ClientDefinition {

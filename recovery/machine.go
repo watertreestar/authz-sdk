@@ -208,7 +208,7 @@ func (m *Machine) set(s State, i int, status Status, action, actor string) (Stat
 	return n, []audit.Event{m.event(action, n.Requests[i], actor, n.Version)}, nil
 }
 func (m *Machine) event(action string, r Request, actor string, v uint64) audit.Event {
-	return audit.Event{Category: audit.CategoryRecovery, Action: action, Outcome: audit.OutcomeSuccess, TenantID: r.TenantID, Actor: audit.Identity{ID: actor, TenantID: r.TenantID}, Subject: audit.Identity{Type: "user", ID: r.AccountID, TenantID: r.TenantID}, Resource: audit.Resource{Type: "account_recovery", ID: r.ID, TenantID: r.TenantID}, StateVersion: v, At: m.now()}
+	return audit.Event{SchemaVersion: audit.SchemaVersion, Category: audit.CategoryRecovery, Action: action, Outcome: audit.OutcomeSuccess, TenantID: r.TenantID, Actor: audit.Identity{ID: actor, TenantID: r.TenantID}, Subject: audit.Identity{Type: "user", ID: r.AccountID, TenantID: r.TenantID}, Resource: audit.Resource{Type: "account_recovery", ID: r.ID, TenantID: r.TenantID}, StateVersion: v, At: m.now()}
 }
 func (m *Machine) denied(action string, r Request, actor string, err error) audit.Event {
 	value := m.event(action, r, actor, 0)

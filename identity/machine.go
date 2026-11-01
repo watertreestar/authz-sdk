@@ -248,7 +248,8 @@ func bindingIndex(state State, id string) int {
 
 func identityEvent(action, tenantID, actor, accountID, bindingID string, at time.Time, version uint64) audit.Event {
 	return audit.Event{
-		Category: audit.CategoryIdentity, Action: action, Outcome: audit.OutcomeSuccess,
+		SchemaVersion: audit.SchemaVersion,
+		Category:      audit.CategoryIdentity, Action: action, Outcome: audit.OutcomeSuccess,
 		TenantID: tenantID, Actor: audit.Identity{ID: actor, TenantID: tenantID},
 		Subject:      audit.Identity{Type: "user", ID: accountID, TenantID: tenantID},
 		Resource:     audit.Resource{Type: "identity_binding", ID: bindingID, TenantID: tenantID},

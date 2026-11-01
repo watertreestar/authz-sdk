@@ -149,7 +149,7 @@ type ReplayProtector interface {
 
 宿主可使用 Redis、数据库或专用安全服务，SDK不提供生产实现。
 
-后续实现候选：统一现有 Replay 接口的命名、截止时间和错误分类。
+实施状态：已统一 `replay.Protector`，并通过 `challenge.Ticket/Proof/ReplayConsumer` 覆盖 OAuth State、OIDC Nonce、SAML Request、WebAuthn Challenge 和一次性验证码的原子消费边界。
 
 ### 4.3 事务、CAS、Outbox 与幂等效果
 
@@ -198,7 +198,7 @@ SDK可以提供：
 
 SDK不得启动 Server 或绑定固定 URL。`net/http` 适配器不等于 SDK拥有 HTTP 服务层。
 
-后续实现候选：补齐通用 Decoder/Writer 接口和协议安全响应辅助，不提供完整 Endpoint。
+实施状态：已提供 OAuth/OIDC 严格 Decoder/Writer、JWKS Writer 和 SAML HTTP Binding Decoder；不提供完整 Endpoint。
 
 ### 4.5 邮件、短信、Push 与 WebAuthn Ceremony
 
@@ -221,7 +221,7 @@ SDK应提供：
 
 SDK不得集成具体短信、邮件、Push 或 WebAuthn SaaS 厂商。
 
-后续实现候选：统一一次性 Challenge 消费接口；不增加 Sender 实现。
+实施状态：已统一一次性 Challenge 消费和版本化 Proof，并强制绑定认证与 Federation 验证结果；未增加 Sender 或 Ceremony 实现。
 
 ### 4.6 KMS、HSM、Vault 与密钥轮换
 
@@ -244,7 +244,7 @@ SDK应提供：
 
 SDK不得保存私钥或依赖具体云厂商 SDK。具体 Provider 可以作为独立扩展模块或宿主代码存在。
 
-后续实现候选：完善 Provider 能力声明和轮换 Proof，不增加厂商实现。
+实施状态：已增加版本化 Provider 能力声明、Rotation Effect 元数据和执行 Proof；未增加厂商实现。
 
 ### 4.7 限流、防爆破、账号锁定与风险
 
@@ -391,6 +391,8 @@ SDK仓库可以选择提供不依赖具体基础设施的契约测试辅助，�
 
 ### 5.1 SDK可继续完善
 
+截至 2026-11-01，以下十项 SDK 范围能力已通过 P0–P3 完成；这里保留清单作为长期边界和回归基线，不表示仍待实现。
+
 1. Snapshot SchemaVersion、校验和纯迁移契约；
 2. 统一 ReplayProtector 的原子占用语义；
 3. Transition、Effect、Proof 和幂等元数据；
@@ -441,7 +443,14 @@ SDK仓库可以选择提供不依赖具体基础设施的契约测试辅助，�
 2. 更多无基础设施依赖的 E2E 示例；
 3. Provider 实现清单和宿主接入模板。
 
-P0/P1/P2 都不得引入具体存储、服务进程或产品 UI。
+### P3：安全契约收尾
+
+1. Replay 全场景与 Challenge 原子消费；
+2. SAML/JWKS HTTP Codec；
+3. VerifiedProof 强绑定；
+4. Provider 能力声明与版本化轮换 Proof。
+
+P0/P1/P2/P3 都不得引入具体存储、服务进程或产品 UI。
 
 ## 7. 设计与评审检查表
 

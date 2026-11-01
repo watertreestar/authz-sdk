@@ -19,14 +19,19 @@ type ResourceResolver func(*http.Request) (resourcecore.Resource, error)
 // RequireSecurity performs Step-up evaluation and V2 authorization using the
 // complete SecurityContext. It is an adapter only and does not start a server.
 func RequireSecurity(authorizer authz.SecurityAuthorizer, permission string, resolve ResourceResolver, requirement authn.StepUpRequirement, responders ...ErrorResponder) func(http.Handler) http.Handler {
-	return requireSecurity(authorizer, permission, resolve, requirement, nil, responders...)
+	return requireSecurity(authorizer, permission, resolve, requirement, nil, nil, responders...)
 }
 
 func RequireSecurityWithConstraints(authorizer authz.SecurityAuthorizer, permission string, resolve ResourceResolver, requirement authn.StepUpRequirement, applier authz.ConstraintApplier, responders ...ErrorResponder) func(http.Handler) http.Handler {
-	return requireSecurity(authorizer, permission, resolve, requirement, applier, responders...)
+	return requireSecurity(authorizer, permission, resolve, requirement, applier, nil, responders...)
 }
 
-func requireSecurity(authorizer authz.SecurityAuthorizer, permission string, resolve ResourceResolver, requirement authn.StepUpRequirement, applier authz.ConstraintApplier, responders ...ErrorResponder) func(http.Handler) http.Handler {
+// RequireSecurityWithEnforcementPlan uses the preferred typed host boundary.
+func RequireSecurityWithEnforcementPlan(authorizer authz.SecurityAuthorizer, permission string, resolve ResourceResolver, requirement authn.StepUpRequirement, applier authz.EnforcementPlanApplier, responders ...ErrorResponder) func(http.Handler) http.Handler {
+	return requireSecurity(authorizer, permission, resolve, requirement, nil, applier, responders...)
+}
+
+func requireSecurity(authorizer authz.SecurityAuthorizer, permission string, resolve ResourceResolver, requirement authn.StepUpRequirement, legacy authz.ConstraintApplier, applier authz.EnforcementPlanApplier, responders ...ErrorResponder) func(http.Handler) http.Handler {
 	responder := chooseResponder(responders)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -63,17 +68,30 @@ func requireSecurity(authorizer authz.SecurityAuthorizer, permission string, res
 				return
 			}
 			if decision.RequiresEnforcement() {
-				if applier == nil {
+				plan, planErr := decision.EnforcementPlan()
+				if planErr != nil {
+					responder(writer, request, http.StatusInternalServerError, planErr)
+					return
+				}
+				if applier == nil && legacy == nil {
 					responder(writer, request, http.StatusPreconditionFailed, authz.ErrConstraintEnforcementRequired)
 					return
 				}
-				resource, err = applier.ApplyConstraints(request.Context(), resource, decision.Constraints)
+				if applier != nil {
+					resource, err = applier.ApplyEnforcementPlan(request.Context(), resource, plan.Clone())
+				} else {
+					resource, err = legacy.ApplyConstraints(request.Context(), resource, decision.Constraints)
+				}
 				if err != nil {
 					responder(writer, request, http.StatusInternalServerError, err)
 					return
 				}
 			}
 			ctx := WithAuthorizedResource(WithDecision(request.Context(), decision), resource)
+			if decision.RequiresEnforcement() {
+				plan, _ := decision.EnforcementPlan()
+				ctx = WithEnforcementPlan(ctx, plan)
+			}
 			next.ServeHTTP(writer, request.WithContext(ctx))
 		})
 	}

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"authz-sdk/challenge"
 	"authz-sdk/sdkerr"
 )
 
@@ -32,6 +33,7 @@ func TestProofAuthenticatorsProduceTrustedEvidence(t *testing.T) {
 				return VerifiedProof{
 					Principal: principal, CredentialID: "credential-1", Provider: "provider-1", Issuer: "https://issuer.example", AppID: "app-1",
 					VerificationID: "verification-1", AuthenticatedAt: now.Add(-time.Minute), VerifiedAt: now, Assurance: 2, UserVerified: true,
+					ChallengeProof: validChallengeProof(test.method, now, "verification-1"),
 				}, nil
 			})
 			authenticator, err := test.new(verifier, WithProofClock(func() time.Time { return now }))
@@ -54,7 +56,7 @@ func TestProofAuthenticatorFailsClosed(t *testing.T) {
 	now := time.Date(2026, 10, 29, 14, 0, 0, 0, time.UTC)
 	base := VerifiedProof{
 		Principal: Principal{Type: PrincipalUser, ID: "user-1", TenantID: "tenant-1"}, CredentialID: "credential-1", Provider: "provider", Issuer: "issuer", AppID: "app-1",
-		VerificationID: "verification", AuthenticatedAt: now, VerifiedAt: now, Assurance: 2, UserVerified: true,
+		VerificationID: "verification", AuthenticatedAt: now, VerifiedAt: now, Assurance: 2, UserVerified: true, ChallengeProof: validChallengeProof(MethodWebAuthn, now, "verification"),
 	}
 	invalid := []VerifiedProof{
 		func() VerifiedProof { value := base; value.VerificationID = ""; return value }(),
@@ -63,6 +65,8 @@ func TestProofAuthenticatorFailsClosed(t *testing.T) {
 		func() VerifiedProof { value := base; value.VerifiedAt = now.Add(-6 * time.Minute); return value }(),
 		func() VerifiedProof { value := base; value.AuthenticatedAt = now.Add(time.Second); return value }(),
 		func() VerifiedProof { value := base; value.UserVerified = false; return value }(),
+		func() VerifiedProof { value := base; value.ChallengeProof = challenge.Proof{}; return value }(),
+		func() VerifiedProof { value := base; value.ChallengeProof.BindingID = "other"; return value }(),
 	}
 	for _, proof := range invalid {
 		verifier := ProofVerifierFunc(func(context.Context, AuthMethod, AuthRequest, Credential) (VerifiedProof, error) { return proof, nil })
@@ -85,7 +89,7 @@ func TestProofAuthenticatorFailsClosed(t *testing.T) {
 func TestProofAuthenticatorParticipatesInPolicyAndStepUp(t *testing.T) {
 	now := time.Date(2026, 10, 29, 14, 0, 0, 0, time.UTC)
 	verifier := ProofVerifierFunc(func(context.Context, AuthMethod, AuthRequest, Credential) (VerifiedProof, error) {
-		return VerifiedProof{Principal: Principal{Type: PrincipalUser, ID: "user-1", TenantID: "tenant-1"}, CredentialID: "totp-1", Provider: "local", AppID: "app-1", VerificationID: "attempt-1", AuthenticatedAt: now, VerifiedAt: now, Assurance: 2}, nil
+		return VerifiedProof{Principal: Principal{Type: PrincipalUser, ID: "user-1", TenantID: "tenant-1"}, CredentialID: "totp-1", Provider: "local", AppID: "app-1", VerificationID: "attempt-1", AuthenticatedAt: now, VerifiedAt: now, Assurance: 2, ChallengeProof: validChallengeProof(MethodTOTP, now, "attempt-1")}, nil
 	})
 	authenticator, _ := NewTOTPAuthenticator(verifier, WithProofClock(func() time.Time { return now }))
 	manager, err := NewManagerWithOptions(ModeFirst, []Authenticator{authenticator}, WithManagerClock(func() time.Time { return now }))
@@ -97,4 +101,8 @@ func TestProofAuthenticatorParticipatesInPolicyAndStepUp(t *testing.T) {
 	if result.Status != AuthAuthenticated {
 		t.Fatalf("result=%#v", result)
 	}
+}
+
+func validChallengeProof(method AuthMethod, now time.Time, id string) challenge.Proof {
+	return challenge.Proof{SchemaVersion: challenge.SchemaVersion, Purpose: proofPurpose(method), TenantID: "tenant-1", BindingID: "app-1", ChallengeID: id, ConsumedAt: now, ExpiresAt: now.Add(time.Minute)}
 }

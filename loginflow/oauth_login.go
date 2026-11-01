@@ -87,6 +87,6 @@ func PlanOAuthLogin(ctx context.Context, s LoginSnapshot, state oauthflow.State,
 	p.Metadata.ExpectedVersions = append(guards, loginstate.VersionGuard{Scope: s.Scope, Kind: loginstate.OAuthAggregate, ID: OAuthGuardID, Exists: state.Version != 0, Version: state.Version})
 	p.Changes.LoginProofs = nil
 	p.Changes.OAuth = &next
-	p.AuditEvents = append(p.AuditEvents, audit.Event{Category: audit.CategoryAuthentication, Action: "oauth.authorization_code_consumed", Outcome: audit.OutcomeSuccess, TenantID: s.Scope.TenantID, AppID: client.AppID, CredentialID: code.ID, CorrelationID: r.Login.OperationID, Actor: audit.Identity{ID: r.Login.ActorID, TenantID: s.Scope.TenantID}, At: now, StateVersion: next.Version})
+	p.AuditEvents = append(p.AuditEvents, audit.Event{SchemaVersion: audit.SchemaVersion, Category: audit.CategoryAuthentication, Action: "oauth.authorization_code_consumed", Outcome: audit.OutcomeSuccess, TenantID: s.Scope.TenantID, AppID: client.AppID, CredentialID: code.ID, CorrelationID: r.Login.OperationID, Actor: audit.Identity{ID: r.Login.ActorID, TenantID: s.Scope.TenantID}, At: now, StateVersion: next.Version})
 	return candidate, nil
 }

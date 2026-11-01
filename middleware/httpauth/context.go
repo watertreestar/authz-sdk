@@ -15,6 +15,7 @@ const (
 	decisionContextKey
 	auditEventsContextKey
 	authorizedResourceContextKey
+	enforcementPlanContextKey
 )
 
 // WithSecurityContext returns a context containing an isolated authentication
@@ -32,6 +33,16 @@ func WithAuthorizedResource(ctx context.Context, resource resourcecore.Resource)
 func AuthorizedResourceFromContext(ctx context.Context) (resourcecore.Resource, bool) {
 	resource, ok := ctx.Value(authorizedResourceContextKey).(resourcecore.Resource)
 	return resource, ok
+}
+
+// WithEnforcementPlan stores an isolated copy of the mandatory repository plan.
+func WithEnforcementPlan(ctx context.Context, plan authorization.EnforcementPlan) context.Context {
+	return context.WithValue(ctx, enforcementPlanContextKey, plan.Clone())
+}
+
+func EnforcementPlanFromContext(ctx context.Context) (authorization.EnforcementPlan, bool) {
+	plan, ok := ctx.Value(enforcementPlanContextKey).(authorization.EnforcementPlan)
+	return plan.Clone(), ok
 }
 
 // SecurityContextFromContext returns an isolated complete authentication

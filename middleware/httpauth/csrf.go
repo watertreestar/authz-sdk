@@ -112,7 +112,7 @@ func CSRF(config CSRFConfig, responders ...ErrorResponder) func(http.Handler) ht
 }
 
 func rejectCSRF(writer http.ResponseWriter, request *http.Request, responder ErrorResponder, err error) {
-	event := audit.Event{Category: audit.CategoryAuthentication, Action: "csrf.validate", Outcome: audit.OutcomeDenied, Code: sdkerr.CodeOf(err), SourceIP: request.RemoteAddr, UserAgent: request.UserAgent(), At: time.Now()}
+	event := audit.Event{SchemaVersion: audit.SchemaVersion, Category: audit.CategoryAuthentication, Action: "csrf.validate", Outcome: audit.OutcomeDenied, Code: sdkerr.CodeOf(err), SourceIP: request.RemoteAddr, UserAgent: request.UserAgent(), At: time.Now()}
 	request = request.WithContext(WithAuditEvents(request.Context(), appendAuditEvents(request.Context(), []audit.Event{event})))
 	status := MapError(err).Status
 	responder(writer, request, status, err)

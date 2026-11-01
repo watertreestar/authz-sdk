@@ -1,8 +1,10 @@
 package server
 
 import (
+	"authz-sdk/challenge"
 	"authz-sdk/federation"
 	"authz-sdk/jose"
+	"authz-sdk/replay"
 	"net/http"
 	"time"
 )
@@ -42,7 +44,16 @@ func (h *Host) registerFederation() {
 		if e != nil {
 			return nil, nil, e
 		}
-		a := federation.ValidatedAssertion{ProviderID: v.ProviderID, Issuer: c.Issuer, Audiences: []string{ClientID}, Algorithm: "RS256", Nonce: c.Nonce, ReplayID: random(), VerificationID: random(), SignatureVerified: true, ReplayVerified: true, AuthenticatedAt: time.Unix(c.AuthTime, 0), Claims: map[string][]string{"sub": {c.Subject}}}
+		now := time.Now()
+		replayID, e := replay.Key(v.ProviderID, v.Nonce)
+		if e != nil {
+			return nil, nil, e
+		}
+		consumption, e := h.challenges.ConsumeChallenge(r.Context(), challenge.Ticket{Purpose: challenge.PurposeOIDCNonce, TenantID: demoTenant, BindingID: v.ProviderID, ChallengeID: replayID, ExpiresAt: now.Add(5 * time.Minute)})
+		if e != nil {
+			return nil, nil, e
+		}
+		a := federation.ValidatedAssertion{ProviderID: v.ProviderID, Issuer: c.Issuer, Audiences: []string{ClientID}, Algorithm: "RS256", Nonce: c.Nonce, ReplayID: replayID, VerificationID: random(), SignatureVerified: true, ReplayVerified: true, AuthenticatedAt: time.Unix(c.AuthTime, 0), VerifiedAt: now, Claims: map[string][]string{"sub": {c.Subject}}, ChallengeProof: consumption}
 		n, req, _, ev, e := m.BeginProvisioning(h.DB.domains.Federation, federation.BeginInput{RequestID: random(), IdentityID: random(), BindingID: random(), ProviderID: v.ProviderID, InviteID: v.InviteID, Assertion: a, ExpiresAt: time.Now().Add(time.Hour)}, "broker")
 		if e != nil {
 			return nil, nil, e

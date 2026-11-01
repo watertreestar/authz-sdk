@@ -204,7 +204,7 @@ func (m *Machine) transition(state State, id string, from, to Status, action, ac
 	return next, []audit.Event{m.event(action, next.Enrollments[i], actor, next.Version)}, nil
 }
 func (m *Machine) event(action string, e Enrollment, actor string, version uint64) audit.Event {
-	return audit.Event{Category: audit.CategoryMFA, Action: action, Outcome: audit.OutcomeSuccess, TenantID: e.TenantID, Actor: audit.Identity{ID: actor, TenantID: e.TenantID}, Subject: audit.Identity{Type: "user", ID: e.AccountID, TenantID: e.TenantID}, Resource: audit.Resource{Type: "mfa_enrollment", ID: e.ID, TenantID: e.TenantID}, StateVersion: version, At: m.now()}
+	return audit.Event{SchemaVersion: audit.SchemaVersion, Category: audit.CategoryMFA, Action: action, Outcome: audit.OutcomeSuccess, TenantID: e.TenantID, Actor: audit.Identity{ID: actor, TenantID: e.TenantID}, Subject: audit.Identity{Type: "user", ID: e.AccountID, TenantID: e.TenantID}, Resource: audit.Resource{Type: "mfa_enrollment", ID: e.ID, TenantID: e.TenantID}, StateVersion: version, At: m.now()}
 }
 func (m *Machine) denied(action string, e Enrollment, actor string, err error) audit.Event {
 	value := m.event(action, e, actor, 0)

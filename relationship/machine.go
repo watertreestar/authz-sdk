@@ -67,7 +67,7 @@ func (machine *Machine) Snapshot(state State, schema Schema, defaultMaxDepth int
 }
 
 func (machine *Machine) event(action string, tuple Tuple, actor string, version uint64) audit.Event {
-	return audit.Event{Category: audit.CategoryAuthorization, Action: action, Outcome: audit.OutcomeSuccess, TenantID: tuple.TenantID, Actor: audit.Identity{ID: actor, TenantID: tuple.TenantID}, Subject: audit.Identity{Type: tuple.Subject.Type, ID: tuple.Subject.ID, TenantID: tuple.TenantID}, Resource: audit.Resource{Type: tuple.Resource.Type, ID: tuple.Resource.ID, TenantID: tuple.TenantID}, Permission: tuple.Relation, StateVersion: version, At: machine.now()}
+	return audit.Event{SchemaVersion: audit.SchemaVersion, Category: audit.CategoryAuthorization, Action: action, Outcome: audit.OutcomeSuccess, TenantID: tuple.TenantID, Actor: audit.Identity{ID: actor, TenantID: tuple.TenantID}, Subject: audit.Identity{Type: tuple.Subject.Type, ID: tuple.Subject.ID, TenantID: tuple.TenantID}, Resource: audit.Resource{Type: tuple.Resource.Type, ID: tuple.Resource.ID, TenantID: tuple.TenantID}, Permission: tuple.Relation, StateVersion: version, At: machine.now()}
 }
 
 func (machine *Machine) denied(action string, tuple Tuple, actor string, err error) audit.Event {

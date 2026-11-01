@@ -1,5 +1,11 @@
 # 宿主接入指南
 
+宿主 Provider 的原子性、失败关闭、轮换和生产验收要求见 [`provider-implementation-guide.md`](provider-implementation-guide.md)。
+
+十二项边界能力的完整可运行接线、风险锁定顺序及生产替换矩阵见 [`twelve-capabilities-e2e.md`](twelve-capabilities-e2e.md)。
+
+一次性 OIDC/SAML、TOTP、WebAuthn、短信验证码及 OAuth State 接入使用 `challenge.Consumer`；成功验证结果必须携带与 Tenant、App/Provider、Purpose 和 Challenge ID 绑定的版本化 `challenge.Proof`。宿主必须先完成密码学验证并从共享状态源原子消费，不能自行构造成功 Proof 或只设置 `ReplayVerified=true`。
+
 SDK、宿主与明确非目标的长期职责划分见 [`sdk-host-boundary.md`](sdk-host-boundary.md)。
 
 ## 接线规则
