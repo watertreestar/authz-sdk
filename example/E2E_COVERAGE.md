@@ -10,7 +10,21 @@ bun run example/client/run.ts
 
 一键入口构建并启动真实 Go 进程，Bun 客户端通过 TCP/TLS 操作宿主内存数据库；随后执行 Go HTTPS 网络测试（真实 mTLS）。没有关闭 TLS 证书验证。
 
-已执行：**Bun 26 tests / 355 assertions；Go HTTPS 3 tests，全部通过**。mTLS 错误 CA 用例会输出预期 TLS handshake error，不是测试失败。
+已执行：**Bun 36 tests / 503 assertions；Go HTTPS 4 顶层 tests，全部通过**。mTLS 错误 CA 用例会输出预期 TLS handshake error，不是测试失败。
+
+## 外部 OIDC 兼容性黑盒链路
+
+`client/run.ts` 自动启动独立 Bun HTTPS 模拟 IdP，并以环境变量将其配置到真实 Go 宿主。开发 CA 通过 `EXTERNAL_OIDC_CA_FILE` 加入信任池，不关闭 TLS 验证。`client/external-oidc.test.ts` 完整执行：
+
+```text
+客户端 → Go /federation/oidc/login → 独立 IdP /authorize
+     → Go callback → IdP /token + /jwks
+     → 联邦身份/本地 Session 原子提交 → Session 查询 → 本地退出
+```
+
+新增 10 项黑盒测试：正常链路使用自定义 Claims/嵌套对象、多 Audience + azp、缺省 use/alg 且包含扩展字段的第三方 JWKS；拒绝错误 nonce/audience/azp、缺少 azp、错误 issuer、过期及错误签名；检查浏览器绑定、state、单次回调、本地身份复用、独立 Session、Cookie 安全属性、退出 Origin 与服务端撤销、提交失败不发布 Cookie。测试 IdP 的模式切换只存在于测试夹具，未加入 SDK 或生产回调。
+
+模拟 IdP 不能替代具体厂商互操作认证，尚未实测 Keycloak/Entra ID 等真实部署。
 
 ## 原场景到 HTTP 验收映射
 

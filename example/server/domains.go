@@ -136,6 +136,7 @@ func (h *Host) registerDomains() error {
 	h.registerLogoutScopes()
 	h.registerPasskey()
 	h.registerFederation()
+	h.registerExternalOIDC()
 	h.registerCompliance()
 	h.registerRotation()
 	h.registerKeyProfiles()

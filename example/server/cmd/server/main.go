@@ -2,8 +2,10 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -17,6 +19,7 @@ import (
 	"time"
 
 	"authz-sdk/example/server"
+	"authz-sdk/federation/oidcclient"
 )
 
 func main() {
@@ -39,6 +42,31 @@ func main() {
 	host, err := server.New(*issuer)
 	if err != nil {
 		log.Fatal(err)
+	}
+	if upstream := os.Getenv("EXTERNAL_OIDC_ISSUER"); upstream != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		var upstreamHTTP *http.Client
+		if caFile := os.Getenv("EXTERNAL_OIDC_CA_FILE"); caFile != "" {
+			pemBytes, readErr := os.ReadFile(caFile)
+			if readErr != nil {
+				log.Fatal(readErr)
+			}
+			pool, poolErr := x509.SystemCertPool()
+			if poolErr != nil {
+				pool = x509.NewCertPool()
+			}
+			if !pool.AppendCertsFromPEM(pemBytes) {
+				log.Fatal("invalid external OIDC CA file")
+			}
+			transport := http.DefaultTransport.(*http.Transport).Clone()
+			transport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+			upstreamHTTP = &http.Client{Transport: transport, Timeout: 15 * time.Second}
+		}
+		err := host.ConfigureExternalOIDC(ctx, oidcclient.Config{HTTPClient: upstreamHTTP, Issuer: upstream, ClientID: os.Getenv("EXTERNAL_OIDC_CLIENT_ID"), ClientSecret: os.Getenv("EXTERNAL_OIDC_CLIENT_SECRET"), RedirectURI: *issuer + "/federation/oidc/callback", Scopes: []string{"profile", "email"}})
+		cancel()
+		if err != nil {
+			log.Fatal(err)
+		}
 	}
 	srv := &http.Server{Addr: *addr, Handler: host, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second}
 	log.Printf("example listening on %s", *issuer)

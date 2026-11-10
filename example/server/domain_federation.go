@@ -40,6 +40,16 @@ func (h *Host) registerFederation() {
 		if e != nil {
 			return nil, nil, e
 		}
+		var provider *federation.Provider
+		for i := range h.DB.domains.Federation.Providers {
+			if h.DB.domains.Federation.Providers[i].ID == v.ProviderID {
+				provider = &h.DB.domains.Federation.Providers[i]
+				break
+			}
+		}
+		if provider == nil || provider.OIDC == nil {
+			return nil, nil, federation.ErrDenied
+		}
 		c, e := h.verifier.VerifyIDToken(r.Context(), v.IDToken, jose.IDTokenValidation{ClientID: ClientID, Nonce: v.Nonce})
 		if e != nil {
 			return nil, nil, e
@@ -49,7 +59,7 @@ func (h *Host) registerFederation() {
 		if e != nil {
 			return nil, nil, e
 		}
-		consumption, e := h.challenges.ConsumeChallenge(r.Context(), challenge.Ticket{Purpose: challenge.PurposeOIDCNonce, TenantID: demoTenant, BindingID: v.ProviderID, ChallengeID: replayID, ExpiresAt: now.Add(5 * time.Minute)})
+		consumption, e := h.challenges.ConsumeChallenge(r.Context(), challenge.Ticket{Purpose: challenge.PurposeOIDCNonce, TenantID: provider.TenantID, BindingID: v.ProviderID, ChallengeID: replayID, ExpiresAt: now.Add(5 * time.Minute)})
 		if e != nil {
 			return nil, nil, e
 		}

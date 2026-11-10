@@ -13,7 +13,7 @@
 - `oauthflow`：OAuth Client、Consent、Authorization Code 和 PKCE S256 纯协议核心；
 - `oidc`：Discovery、ID Token 意图投影、UserInfo、RP-Initiated Logout、撤销与内省的传输无关核心；
 - `authn`：HMAC、OIDC Callback、TOTP、WebAuthn、短信等可信认证适配器；
-- `federation`：OIDC/SAML 信任证据、身份供应、账号链接与合并；
+- `federation`：OIDC/SAML 信任证据、身份供应、账号链接与合并；可选 [`federation/oidcclient`](federation/oidcclient/README.md) 提供外部 OIDC 网络兼容适配；
 - `mfa`、`recovery`：TOTP/Passkey 注册证明、恢复码和账户恢复证明闭环；
 - `resource`：统一资源选择器、类型化 Predicate、匹配、包含和交集；
 - `relationship`：ReBAC Schema、Tuple、Userset Rewrite、Caveat 和证明路径；

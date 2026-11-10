@@ -14,7 +14,7 @@
 | 多租户授权 | `tenant.Machine` + `tenant.Evaluator` + `AuthorizationPipeline` | 原子保存授权快照，把业务资源映射为 Resource |
 | 客服代办/管理员 RunAs | `delegation.Machine` + Validator + RunAs Session | 审批流程、理由采集、父 Session、可靠审计落库 |
 | 数据级授权 | `EffectModify` + Constraints | 在 Repository/查询构造层强制应用约束 |
-| 外部身份登录 | `federation` 信任证据 + 供应/链接状态机 | OIDC/SAML 网络协议、密码学验证、回调和事务提交 |
+| 外部身份登录 | `federation` 信任证据 + 供应/链接状态机；可选 `federation/oidcclient` 外部 OIDC 适配 | 浏览器绑定的单次尝试、回调、会话与事务提交；SAML 网络及密码学验证 |
 | 关系授权 | `relationship.Snapshot` 或外部 Checker | 加载关系快照或接入关系引擎，提供 Caveat Context |
 | 跨租户应用访问 | Active AppGrant + `AppGrantTokenService` + 状态验证器 | 验证 Consumer Client，原子加载 Grant 并在 Token 使用时复核状态 |
 | 隐私与合规 | `compliance.Machine` + 宿主效果执行 | 法律保留数据、删除/导出任务、对象存储和完成证明 |
@@ -535,7 +535,7 @@ COMMIT
 - JWT 使用严格 Claim 配置，面向宽松第三方 OIDC Token 时可实现独立 `TokenVerifier`；
 - 多状态机之间的跨聚合事务由宿主协调。
 - API Key 边界零值为受限空集合，不能使用任何权限或 Audience；只有显式设置 ScopeUnrestricted/AudienceUnrestricted=true 才取消对应限制；
-- 已实现 Account、IdentityBinding、PasswordAuthenticator、Federation 模型和 RunAs 子 Session；OIDC/SAML 协议 Endpoint、外部断言密码学验证和 IdP 网络调用仍由宿主实现。
+- 已实现 Account、IdentityBinding、PasswordAuthenticator、Federation 模型和 RunAs 子 Session；可选 [`federation/oidcclient`](federation/oidcclient/README.md) 封装外部 OIDC Discovery/JWKS、授权码交换和密码学验证，支持第三方额外 Claims 与多 Audience/azp。回调 Endpoint、单次登录尝试、本地会话提交及 SAML 网络/断言验证仍由宿主实现。完整外部 OIDC → 本地 Session 示例见 `example/server/federation_login.go`。
 
 ## 13. 接入顺序建议
 

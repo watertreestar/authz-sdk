@@ -19,6 +19,7 @@ import (
 
 	core "authz-sdk"
 	"authz-sdk/challenge"
+	"authz-sdk/federation/oidcclient"
 	"authz-sdk/jose"
 	"authz-sdk/keyring"
 	"authz-sdk/oauthflow"
@@ -36,6 +37,7 @@ const demoTenant = "example-demoTenant"
 // tracking are committed together; no SDK package owns or accesses this store.
 type Database struct {
 	mu             sync.Mutex
+	replayMu       sync.Mutex // replay reservations may occur inside a domain transaction
 	oauth          oauthflow.State
 	tokens         oidc.TokenState
 	sessions       map[string]session
@@ -49,8 +51,8 @@ func (db *Database) Reserve(_ context.Context, namespace, key string, expiresAt 
 	if err := replay.ValidateReservation(namespace, key, expiresAt); err != nil {
 		return false, err
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
+	db.replayMu.Lock()
+	defer db.replayMu.Unlock()
 	composite := namespace + "\x00" + key
 	if current, exists := db.replay[composite]; exists && current.After(time.Now()) {
 		return false, nil
@@ -135,16 +137,19 @@ func (clientAuthentication) VerifyClientAuthentication(_ context.Context, c oaut
 
 // Host is configured before serving; exported Database supports failure testing.
 type Host struct {
-	DB         *Database
-	issuerURL  string
-	machine    *oauthflow.Machine
-	issuer     *jose.Issuer
-	verifier   *jose.Verifier
-	backend    oidc.StatefulBackend
-	metadata   oidc.Metadata
-	jwks       jose.JWKS
-	challenges challenge.Consumer
-	mux        *http.ServeMux
+	DB                 *Database
+	issuerURL          string
+	machine            *oauthflow.Machine
+	issuer             *jose.Issuer
+	verifier           *jose.Verifier
+	backend            oidc.StatefulBackend
+	metadata           oidc.Metadata
+	jwks               jose.JWKS
+	challenges         challenge.Consumer
+	externalOIDC       *oidcclient.Client
+	externalProviderID string
+	externalAttempts   map[string]externalAttempt
+	mux                *http.ServeMux
 }
 
 func New(issuerURL string) (*Host, error) {

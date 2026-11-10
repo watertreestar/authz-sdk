@@ -2,6 +2,10 @@
 
 SDK 提供 **Authorization Code / S256 / public subject 的 OIDC 子集**，不是独立 OIDC Server，也未宣称通过 OIDC Conformance Suite。无 HTTP Server、远程 Discovery/JWKS 获取、数据库、Cookie 写入或后台任务。没有隐式/混合流、动态注册、PAR、JWE、Pairwise Subject、签名 UserInfo、Front/Back-Channel Logout Token 协议。
 
+## 外部 IdP 接入
+
+本页主要描述本地 OP 协议核心。接入第三方 IdP 请使用独立可选适配包 [`federation/oidcclient`](../../federation/oidcclient/README.md)：基于成熟 OIDC/OAuth2 库提供 HTTPS Discovery/JWKS、授权码交换、S256 和第三方 ID Token 验证，兼容额外 Claims 与多 Audience/azp。网络仅在宿主调用时发生，不修改 `jose` 的本地严格 profile；下文“无网络 I/O”边界针对纯协议核心，不包括这个显式网络适配包。浏览器状态存储、回调、事务和 Cookie 仍由宿主负责。示例见 `example/server/federation_login.go`。
+
 ## 分层
 
 | 核心 | API | 宿主职责 |

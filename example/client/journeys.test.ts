@@ -153,7 +153,8 @@ test("federation callback verifies signed ID Token, JIT uniqueness, disable",asy
  const {tokens}=await oidcLogin();const callback={ProviderID:"workforce",IDToken:tokens.id_token,Nonce:" nonce "};
  await request("/admin/federation/callback",{...callback,IDToken:tokens.id_token+"x"},400);
  const state=await request("/admin/federation/callback",callback);
- const again=await request("/admin/federation/callback",callback);expect(again.identities.length).toBe(state.identities.length);
+ expect(state.identities.some((i:any)=>i.provider_id==="workforce")).toBe(true);
+ await request("/admin/federation/callback",callback,400); // one-time nonce replay is rejected
  await request(`/admin/federation/identities/${state.identities[0].id}/disable`,{});
  await request("/admin/federation/callback",callback,400);
 });
