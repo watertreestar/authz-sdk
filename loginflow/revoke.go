@@ -40,6 +40,7 @@ type RevocationIntent struct {
 	Kind                            loginstate.OperationKind
 	Target                          loginstate.Scope
 	AppID, SessionID, PlatformClass string
+	KeepSessionID                   string // only for RevokeOthers, within AppID
 	Actor                           loginstate.Scope
 	AuthorityID                     string
 	AuthorityExpiresAt              time.Time
@@ -59,6 +60,40 @@ type RevokeGroupRequest struct {
 type RevokeSubjectRequest struct {
 	RevokeRequest
 	Freeze bool
+}
+
+type RevokeOthersRequest struct {
+	RevokeRequest
+	AppID, KeepSessionID string
+}
+
+// PlanRevokeOthers revokes every other session in one app in a single plan.
+// The retained session must still be active and belong to the snapshot's
+// current app/client policy. Complete aggregate CAS also fences concurrent login.
+func PlanRevokeOthers(s LoginSnapshot, r RevokeOthersRequest, a RevocationAuthority, now time.Time) (Plan, error) {
+	if !canonicalID(r.AppID) || !canonicalID(r.KeepSessionID) {
+		return Plan{}, loginstate.ErrStateInvalid
+	}
+	return planRevoke(s, r.RevokeRequest, a, RevocationIntent{Kind: loginstate.RevokeOthers, AppID: r.AppID, KeepSessionID: r.KeepSessionID}, now)
+}
+
+func selectsSession(intent RevocationIntent, root loginstate.SessionRoot) bool {
+	b := root.Binding
+	if intent.Kind == loginstate.RevokeSubject {
+		return true
+	}
+	if b.AppID != intent.AppID {
+		return false
+	}
+	switch intent.Kind {
+	case loginstate.RevokeSession:
+		return b.SessionID == intent.SessionID
+	case loginstate.RevokeGroup:
+		return root.PlatformClass == intent.PlatformClass
+	case loginstate.RevokeOthers:
+		return b.SessionID != intent.KeepSessionID
+	}
+	return false
 }
 
 // PlanRevokeSession never interprets empty IDs as "all sessions".
@@ -112,6 +147,15 @@ func planRevoke(s LoginSnapshot, r RevokeRequest, a RevocationAuthority, intent 
 	add(loginstate.FamilyAggregate, FamiliesGuardID, s.Refresh.Version)
 	add(loginstate.TokenAggregate, TokensGuardID, s.Tokens.Version)
 	add(loginstate.RevocationAuthority, a.ID, a.Version)
+	var readGuards []loginstate.ReadGuard
+	if intent.Kind == loginstate.RevokeOthers {
+		guard, err := retainedSessionGuard(s, intent, now)
+		if err != nil {
+			return Plan{}, err
+		}
+		readGuards = []loginstate.ReadGuard{guard}
+		add(loginstate.ClientPolicy, ClientPolicyGuardID(guard.Binding.AppID, guard.Binding.ClientID), s.Security.ClientPolicyVersion)
+	}
 	selected := map[string]bool{}
 	found := false
 	events := []audit.Event{}
@@ -122,8 +166,7 @@ func planRevoke(s LoginSnapshot, r RevokeRequest, a RevocationAuthority, intent 
 	ids := []string{}
 	for _, root := range roots {
 		b := root.Binding
-		match := intent.Kind == loginstate.RevokeSubject || (b.AppID == intent.AppID && ((intent.Kind == loginstate.RevokeSession && b.SessionID == intent.SessionID) || (intent.Kind == loginstate.RevokeGroup && root.PlatformClass == intent.PlatformClass)))
-		if match {
+		if selectsSession(intent, root) {
 			found = true
 			selected[b.SessionID] = true
 			ids = append(ids, b.SessionID)
@@ -221,11 +264,34 @@ func planRevoke(s LoginSnapshot, r RevokeRequest, a RevocationAuthority, intent 
 		events[i].CorrelationID = r.OperationID
 		events[i].Reason = r.Reason
 	}
-	p := Plan{Metadata: loginstate.PlanMetadata{SchemaVersion: loginstate.SchemaVersion, OperationID: r.OperationID, RequestFingerprint: r.RequestFingerprint, Kind: intent.Kind, Scope: s.Scope, CreatedAt: now, ExpectedVersions: guards}, Changes: Changes{Sessions: &sessions, Refresh: &families, Tokens: &tokens, SessionRoots: roots, FamilyRoots: froots, AdmissionGroups: groups, AccountSecurity: security}, AuditEvents: events, OutboxEvents: outbox, Revocation: &intent}
+	p := Plan{Metadata: loginstate.PlanMetadata{SchemaVersion: loginstate.SchemaVersion, OperationID: r.OperationID, RequestFingerprint: r.RequestFingerprint, Kind: intent.Kind, Scope: s.Scope, CreatedAt: now, ExpectedVersions: guards, ReadGuards: readGuards}, Changes: Changes{Sessions: &sessions, Refresh: &families, Tokens: &tokens, SessionRoots: roots, FamilyRoots: froots, AdmissionGroups: groups, AccountSecurity: security}, AuditEvents: events, OutboxEvents: outbox, Revocation: &intent}
 	if err := ValidateRevokePlan(p); err != nil {
 		return Plan{}, err
 	}
 	return p, nil
+}
+
+func retainedSessionGuard(s LoginSnapshot, intent RevocationIntent, now time.Time) (loginstate.ReadGuard, error) {
+	for _, root := range s.SessionRoots {
+		if root.Binding.SessionID != intent.KeepSessionID || root.Binding.AppID != intent.AppID {
+			continue
+		}
+		for _, family := range s.FamilyRoots {
+			if family.Binding != root.Binding {
+				continue
+			}
+			entry := SessionEntry{Session: root, Family: family, Security: s.Security, Policy: loginstate.Policy{SessionAbsoluteTTL: s.Policy.Lifetime.SessionAbsoluteTTL, SessionIdleTTL: s.Policy.Lifetime.SessionIdleTTL}}
+			view, err := projectSession(s.Scope, entry, now)
+			if err != nil {
+				return loginstate.ReadGuard{}, err
+			}
+			if view.Status != SessionActive {
+				return loginstate.ReadGuard{}, loginstate.ErrSessionInactive
+			}
+			return loginstate.ReadGuard{Binding: root.Binding, AccountEnabled: true, ClientEnabled: true, AppEnabled: true, CurrentAuthVersion: s.Security.AuthVersion, NotAfter: view.ExpiresAt}, nil
+		}
+	}
+	return loginstate.ReadGuard{}, loginstate.ErrBindingInvalid
 }
 
 func validateAuthority(a RevocationAuthority, target loginstate.Scope, now time.Time) error {

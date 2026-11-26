@@ -82,6 +82,9 @@ func ValidateLoginPlan(p Plan) error {
 	matches := 0
 	for _, r := range c.SessionRoots {
 		if r.Binding == b && !r.Revoked && r.Version == 1 {
+			if (c.OAuth == nil && r.RememberMe != c.LoginProofs[0].RememberMe) || (c.OAuth != nil && r.RememberMe) {
+				return loginstate.ErrStateInvalid
+			}
 			matches++
 		}
 	}

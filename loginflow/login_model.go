@@ -32,6 +32,7 @@ type LoginProof struct {
 	Assurance                      int
 	Scopes, Audience               []string
 	Consumed                       bool
+	RememberMe                     bool // approved by the host when issuing this proof
 }
 
 func cloneProofs(values []LoginProof) []LoginProof {
@@ -48,8 +49,9 @@ func cloneProofs(values []LoginProof) []LoginProof {
 // Admission rules cover all platform groups, not just groups matching the new
 // login, so removing a victim also guards groups to which only that victim belongs.
 type LoginPolicy struct {
-	Lifetime lifetime.ResolvedPolicy
-	Rules    []AdmissionRule
+	Lifetime   lifetime.ResolvedPolicy
+	Rules      []AdmissionRule
+	RememberMe *lifetime.RememberMePolicy // nil preserves ordinary login; remembered login is disabled
 }
 
 // LoginSnapshot is a coherent, per-subject transaction snapshot. Sessions,

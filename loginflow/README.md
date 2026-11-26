@@ -2,6 +2,8 @@
 
 当前完成模型/提交契约（T01）、JWT 严格模式贯通（T02）、Access 在线校验（T03 大部分）及登录准入与原子提交编排（T04，本地单次授权记录路径）。T05 的 Public Client 原子刷新、重用撤销已实现，见 [刷新接入](REFRESH.md)。T06 的 Session/平台/Subject 撤销及版本屏障已实现，见 [撤销接入](REVOKE.md)。T07 活动续活已实现，见 [Touch 接入](TOUCH.md)。T08 的完整 SDK 内存集成与本地发布检查已完成，见 [迁移与发布检查](RELEASE.md)。Confidential Client 刷新、Refresh 内省和 OAuth Code 原子适配已补齐，见 [适配接入](ADAPTERS.md) 与 [审查记录](../docs/review/mobile-session-adapters-review.md)。真实数据库和多节点不在本轮范围内。 完整清单见 [任务](../docs/tasks/mobile-session-lifecycle/README.md)。
 
+需要较少接线时，可用按账号体系/App/Client 绑定的 `Service`；新增 Remember Me、终端查询和原子退出其他设备见 [会话管理接入](../docs/security/session-management.md)。该入口仍使用同一 `Committer` 原子契约。
+
 ## 依赖方向
 
 ```text

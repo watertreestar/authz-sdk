@@ -18,6 +18,15 @@ const (
 	enforcementPlanContextKey
 )
 
+// WithoutSecurityContext masks identity and authorization results inherited
+// from an outer route. Audit context and unrelated application values survive.
+func WithoutSecurityContext(ctx context.Context) context.Context {
+	for _, key := range []contextKey{securityContextKey, decisionContextKey, authorizedResourceContextKey, enforcementPlanContextKey} {
+		ctx = context.WithValue(ctx, key, struct{}{})
+	}
+	return ctx
+}
+
 // WithSecurityContext returns a context containing an isolated authentication
 // result.
 func WithSecurityContext(ctx context.Context, security authn.SecurityContext) context.Context {

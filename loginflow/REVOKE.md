@@ -1,11 +1,12 @@
 # T06：退出、踢下线与全端版本屏障
 
-已提供 `PlanRevokeSession`、`PlanRevokeGroup`、`PlanRevokeSubject`、`ValidateRevokePlan` 和 `CommitRevocation`。不启动管理/退出 Endpoint，不实现数据库，不替宿主做实际管理员授权或 MFA。
+已提供 `PlanRevokeSession`、`PlanRevokeGroup`、`PlanRevokeOthers`、`PlanRevokeSubject`、`ValidateRevokePlan` 和 `CommitRevocation`。不启动管理/退出 Endpoint，不实现数据库，不替宿主做实际管理员授权或 MFA。
 
 ## 显式范围
 
 - Session：必须同时指定 AppID 与 SessionID。未知或 App 不匹配拒绝，空字段不能扩大为全端撤销。
 - Group：必须同时指定 AppID 与可信 PlatformClass；仅作用于该应用的平台组。
+- Others：指定 AppID 与 KeepSessionID，保留有效的当前会话，原子撤销本应用其他会话；额外守卫保留会话的 ClientPolicy 和提交时 ReadGuard。见 [会话管理](../docs/security/session-management.md)。
 - Subject：作用于完整 `(issuer, tenant, internal subject)` 命名空间的所有应用，原子提升 AccountVersion 和 AuthVersion。不是跨组织/跨 issuer 的全局退出。
 - Subject 的 Freeze 可以禁用账号；撤销命令不能重新启用账号。密码重置可将本计划与宿主密码凭证变更置于同一个实际事务中，但本 API 不直接修改密码。
 
@@ -17,7 +18,7 @@ Session/Group 重复撤销不再次产生业务撤销事件。Subject 的同 Ope
 
 Authority 包含 ID、Version、Actor、Target、权能及 ExpiresAt。计划包含 `revocation_authority` 版本守卫和到期条件。宿主须在原子提交中再次校验这些事实，**即使重复操作已成功，也必须重新检查当前操作者权限和期限**。无实际授权存储的宿主也需提供等价可原子验证的短时内部授权记录，不能仅相信一个客户端自报的布尔值。
 
-撤销自身不要求目标 Session 仍活跃；否则已超时、冻结账号的清理会无法执行。操作者授权仍必须有效。
+被撤销的目标 Session 不要求仍活跃；否则已超时、冻结账号的清理会无法执行。Others 命令要求被保留的会话有效；其他命令没有该要求。操作者授权始终必须有效。
 
 ## 提交边界
 

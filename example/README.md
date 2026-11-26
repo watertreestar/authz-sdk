@@ -1,5 +1,21 @@
 # 统一 IAM 宿主工程
 
+## 免登录公开与分享示例
+
+[sharing](sharing/README.md) 提供可编译的 HTTP 适配器和 B 页面浏览器模块，支持匿名只读仪表盘、长期分享链接及短凭据兑换；外部系统只放 iframe，无需后端或 SSO。示例不启动服务、不提供生产存储。权限来源与批准流程见 [权限授予案例](../docs/security/embed-permission-grants.md)。
+
+## 受限嵌入接入示例
+
+[embedded](embedded/README.md) 提供外部父页面和本系统 iframe 的 ES module，覆盖 S256 握手、一次性启动码兑换及内存 grant 请求。配套 [协议文档](../docs/security/embedded-protocol.md) 说明宿主端点与存储契约；示例不启动服务、不内置应用凭据。
+
+## 菜单选择与权限配置网页 Demo
+
+```bash
+go run ./example/menu-demo
+```
+
+打开 **http://127.0.0.1:8090**，体验「拾光 · 团队文档空间」：切换成员视角、管理项目成员、分享文档、调整继承权限，并通过跨项目移动体验源文档与目标文件夹的联合授权。面向普通用户的 SaaS 风格界面；正式授权位于应用服务层，而非仅在路由中间件。无需前端依赖，独立于下方统一 IAM 宿主运行。详情与安全限制见 [menu-demo/README.md](menu-demo/README.md)。
+
 ## 工程结构
 
 ```text

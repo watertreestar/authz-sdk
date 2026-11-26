@@ -55,6 +55,16 @@ const (
 	CodeAuthCSRFRejected         Code = "auth.csrf_rejected"
 	CodeAuthCSRFUnavailable      Code = "auth.csrf_unavailable"
 	CodeAuthCookieInvalid        Code = "auth.cookie_invalid"
+	CodeAuthRememberMeDisabled   Code = "auth.remember_me_disabled"
+	CodeSafeInvalid              Code = "safe.invalid"
+	CodeSafeRequired             Code = "safe.required"
+	CodeSafeProofInvalid         Code = "safe.proof_invalid"
+	CodeSafeProofReplay          Code = "safe.proof_replay"
+	CodeSafeDisabled             Code = "safe.disabled"
+	CodeSafeUnavailable          Code = "safe.unavailable"
+
+	CodeAuthAccountSystemMismatch Code = "auth.account_system_mismatch"
+	CodeAccountSystemNotFound     Code = "account_system.not_found"
 
 	CodeIdentityInvalid         Code = "identity.invalid"
 	CodeIdentityAccountNotFound Code = "identity.account_not_found"
@@ -86,6 +96,9 @@ const (
 	CodeDelegationResourceDenied Code = "delegation.resource_denied"
 
 	CodeAuthorizationDenied           Code = "authorization.denied"
+	CodeRestrictionInvalid            Code = "restriction.invalid"
+	CodeRestrictionDenied             Code = "restriction.denied"
+	CodeRestrictionUnavailable        Code = "restriction.unavailable"
 	CodeConstraintInvalid             Code = "authorization.constraint_invalid"
 	CodeConstraintConflict            Code = "authorization.constraint_conflict"
 	CodeConstraintEnforcementRequired Code = "authorization.constraint_enforcement_required"

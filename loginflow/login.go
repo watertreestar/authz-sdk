@@ -8,6 +8,7 @@ import (
 
 	"authz-sdk/audit"
 	"authz-sdk/authn"
+	"authz-sdk/authn/lifetime"
 	"authz-sdk/authn/loginstate"
 	"authz-sdk/authn/session"
 	"authz-sdk/credential"
@@ -36,6 +37,15 @@ func PlanLogin(ctx context.Context, s LoginSnapshot, r LoginRequest, machine *re
 		return nil, loginstate.ErrVersionStale
 	}
 	policy := s.Policy.Lifetime
+	if s.Policy.RememberMe != nil {
+		var err error
+		policy, err = s.Policy.RememberMe.Resolve(policy, proof.RememberMe)
+		if err != nil {
+			return nil, err
+		}
+	} else if proof.RememberMe {
+		return nil, lifetime.ErrRememberMeDisabled
+	}
 	if policy.SessionAbsoluteTTL <= 0 || policy.SessionIdleTTL < 0 || policy.AccessTokenTTL <= 0 || policy.RefreshTokenTTL <= 0 || !policy.AllowRefresh || policy.AccessTokenTTL%time.Second != 0 || policy.RefreshTokenTTL%time.Second != 0 || policy.SessionAbsoluteTTL%time.Second != 0 {
 		return nil, loginstate.ErrStateInvalid
 	}
@@ -174,7 +184,7 @@ func PlanLogin(ctx context.Context, s LoginSnapshot, r LoginRequest, machine *re
 	}
 	events = append(events, ev...)
 	events = append(events, refreshAudit(issued.Events)...)
-	root := loginstate.SessionRoot{Binding: binding, Version: 1, PlatformClass: proof.PlatformClass, CreatedAt: now, LastSeenAt: now, AuthenticatedAt: proof.AuthenticatedAt, ExpiresAt: sessionEnd, AbsoluteExpiresAt: sessionEnd}
+	root := loginstate.SessionRoot{Binding: binding, Version: 1, PlatformClass: proof.PlatformClass, CreatedAt: now, LastSeenAt: now, AuthenticatedAt: proof.AuthenticatedAt, ExpiresAt: sessionEnd, AbsoluteExpiresAt: sessionEnd, RememberMe: proof.RememberMe}
 	froot := loginstate.FamilyRoot{Binding: binding, Version: 1, CreatedAt: now, ExpiresAt: family.ExpiresAt}
 	if err := root.MatchFamily(froot); err != nil {
 		return nil, err

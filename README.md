@@ -60,9 +60,19 @@ SDK 负责：
 
 | 包 | 能力 |
 |---|---|
-| 根包 `authz` | Registry、M2M、Token 接口、Token Exchange、通用授权协议 |
+| 根包 `authz` | Registry、M2M、Token 接口、Token Exchange、通用授权协议、[组合与批量鉴权](docs/security/composed-authorization.md) |
 | `authn` | Principal、安全上下文、Session/Bearer/API Key/mTLS/HMAC/OIDC/TOTP/WebAuthn/SMS 认证器、认证编排和 Step-up |
-| `authn/lifetime` | 多层凭证与 Token 生命周期策略交集、SubjectCredentialPolicy |
+| `accountsystem` | 用户端/管理端等多账号体系、内部身份隔离、独立认证/授权入口；[接入文档](docs/security/account-systems.md) |
+| `security` | 统一装配、Public/Optional/Require/Anonymous/Shared/Embedded 路由策略、组合鉴权与 Safe 场景；[接入文档](docs/security/declarative-routes.md) |
+| `authn/lifetime` | 多层凭证与 Token 生命周期策略交集、SubjectCredentialPolicy、Remember Me 固定期限选择 |
+| `loginflow` | 原子登录/刷新/撤销、账号体系绑定的 Service、终端查询与退出其他设备；[接入文档](docs/security/session-management.md) |
+| `restriction` | 按应用/业务/等级封禁、定时解除、Subject/Actor 授权装饰器；[接入文档](docs/security/business-restrictions.md) |
+| `safewindow` | 按场景的二次验证窗口、OpenSafe/CheckSafe/CloseSafe、真实证明与会话绑定；[接入文档](docs/security/safe-windows.md) |
+| `ticket` | 通用一次性业务票据、精确用途/资源绑定、原子消费和撤销；[接入文档](docs/security/business-tickets.md) |
+| `embedded` | 应用资格与资源范围检查、一次性启动码、短时嵌入授权、逐请求校验及撤销；[协议](docs/security/embedded-protocol.md) |
+| `sharing` | 匿名公开视图、默认只读、长期分享密钥及缩权短凭据、暂停/恢复/轮换/撤销；[接入文档](docs/security/public-sharing.md) |
+| `trusteddevice` | 新鲜二次验证登记、设备凭据校验、秘密隔离的列表与撤销、风险信号；[接入文档](docs/security/trusted-devices.md) |
+| `events` | 已提交 Outbox 订阅、过滤、持久回执、租约和重试；[接入文档](docs/security/event-subscriptions.md) |
 | `credential` | 通用凭证模型和不可变生命周期状态机 |
 | `credential/password` | Argon2id、Pepper 和重哈希判断 |
 | `credential/apikey` | API Key、Client Secret、HMAC 摘要和接口适配器 |
@@ -70,6 +80,7 @@ SDK 负责：
 | `keyring` | 不含私钥的签名密钥元数据状态机 |
 | `jose` | Ed25519/EdDSA、RSA/RS256 JWT、独立 ID Token、公钥 JWK/JWKS |
 | `tenant` | 多租户、项目、角色、策略、授权计算和状态机 |
+| `signet` | 管理授权边界、角色/分配变更分析、继承影响与提交重检查；[使用文档](docs/security/administrative-authorization.md) |
 | `appreg` | 应用注册、安装、范围、委托和 AppGrant 约束发证 |
 | `identity` | Account、IdentityBinding、密码身份投影和生命周期状态机 |
 | `authn/session` | Session 创建、轮换、撤销和效果应用纯状态机 |
@@ -86,9 +97,12 @@ SDK 负责：
 | `authz/ladon` | 可选的 Ladon 本地授权适配器 |
 | `middleware/httpauth` | `net/http` 请求提取、认证、授权、Cookie Policy 和 CSRF 适配器 |
 | `middleware/gin` | Gin 认证/授权/CSRF 适配器和权限路由注册器 |
+| `middleware/chi` | chi 声明式路由适配，与 HTTP/Gin 共享安全策略及路径参数访问 |
 | 根包 `AuthorizationPipeline` | 凭证 Scope、租户、Subject/Actor、委托、Selector、ReBAC 和 Constraint 交集 |
 
 ## 快速示例：声明权限
+
+HTTP 服务可从 [统一装配与三框架路由接入](docs/security/declarative-routes.md) 开始。被外部页面嵌入时，参见 [访问方式选型](docs/security/embedded-access.md)：免登录仪表盘及无需外部后端的 iframe 使用 [公开发布与分享](docs/security/public-sharing.md) 和 [接入示例](example/sharing/README.md)；需要验证外部应用的场景使用 [受限嵌入协议](docs/security/embedded-protocol.md) 与 [iframe 握手示例](example/embedded/README.md)。权限来源与申请过程见 [权限授予案例](docs/security/embed-permission-grants.md)。
 
 ```go
 registry := authz.NewRegistry()
@@ -165,9 +179,23 @@ JWT 默认只支持非对称 EdDSA 和 RS256，不实现或接受 `none`、HS256
 
 完整内存集成旅程：`go test -count=1 ./loginflow -run TestMobileLifecycleIntegration -v`。它使用真实 JWT，但不是网络 E2E。Confidential Client 刷新、Refresh 内省和直接 OAuth Code 原子建链见 [适配接入](loginflow/ADAPTERS.md)。接入入口见 [loginflow](loginflow/README.md)，上线与迁移见 [发布检查](loginflow/RELEASE.md)。
 
+## 多账号体系
+
+`accountsystem` 支持同一应用中的 `user`、`admin`、`merchant` 等账号体系。每个体系配置独立认证器和授权管线；同名本地账号通过规范内部身份 ID 区分，复用现有 Session、JWT、Refresh 和撤销流程。`System` 可直接传入 HTTP/Gin 认证中间件，并用于应用服务授权。浏览器可使用不同 Cookie 名同时登录；账号体系名称本身不授予角色权限。见 [多账号接入与迁移](docs/security/account-systems.md)。
+
 ## 文档索引
 
 - [SDK 功能总览与场景指南](SDK-功能总览与场景指南.md)
+- [会话管理、终端查询与 Remember Me](docs/security/session-management.md)
+- [按业务、应用和等级封禁](docs/security/business-restrictions.md)
+- [组合与批量鉴权](docs/security/composed-authorization.md)
+- [场景化二次验证窗口](docs/security/safe-windows.md)
+- [通用业务票据](docs/security/business-tickets.md)
+- [受限嵌入票据协议 v1](docs/security/embedded-protocol.md)
+- [匿名公开页面与长期分享凭据](docs/security/public-sharing.md)
+- [嵌入与分享：权限申请和授予](docs/security/embed-permission-grants.md)
+- [可信设备](docs/security/trusted-devices.md)
+- [事件订阅](docs/security/event-subscriptions.md)
 - [IAM 与 Authz SDK 设计方案](IAM-SDK-设计方案.md)
 - [租户授权集成功能审查](FUNCTIONAL_REVIEW.md)
 - [凭证与 Token 总体架构](docs/security/architecture.md)

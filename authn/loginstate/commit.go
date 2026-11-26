@@ -95,6 +95,7 @@ const (
 	Refresh       OperationKind = "refresh"
 	RevokeSession OperationKind = "revoke_session"
 	RevokeGroup   OperationKind = "revoke_group"
+	RevokeOthers  OperationKind = "revoke_others"
 	RevokeSubject OperationKind = "revoke_subject"
 	Touch         OperationKind = "touch"
 )
@@ -121,7 +122,7 @@ func (m PlanMetadata) Validate() error {
 		return ErrStateInvalid
 	}
 	switch m.Kind {
-	case Login, Refresh, RevokeSession, RevokeGroup, RevokeSubject, Touch:
+	case Login, Refresh, RevokeSession, RevokeGroup, RevokeOthers, RevokeSubject, Touch:
 	default:
 		return ErrStateInvalid
 	}

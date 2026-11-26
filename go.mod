@@ -7,6 +7,7 @@ toolchain go1.26.10
 require (
 	github.com/coreos/go-oidc/v3 v3.21.0
 	github.com/gin-gonic/gin v1.10.1
+	github.com/go-chi/chi/v5 v5.3.2
 	github.com/ory/ladon v1.3.0
 	github.com/pkg/errors v0.8.0
 	golang.org/x/crypto v0.58.0

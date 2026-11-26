@@ -13,7 +13,10 @@ func ValidateRevokePlan(p Plan) error {
 	}
 	intent := p.Revocation
 	c := p.Changes
-	if p.Touch != nil || intent == nil || intent.Target != p.Metadata.Scope || intent.Kind != p.Metadata.Kind || intent.Actor.Validate() != nil || intent.Actor.Issuer != intent.Target.Issuer || intent.Actor.TenantID != intent.Target.TenantID || !canonicalID(intent.Reason) || !canonicalID(intent.AuthorityID) || !p.Metadata.CreatedAt.Before(intent.AuthorityExpiresAt) || c.Sessions == nil || c.Refresh == nil || c.Tokens == nil || c.OAuth != nil || len(c.LoginProofs) != 0 || len(p.Metadata.ReadGuards) != 0 {
+	if p.Touch != nil || intent == nil || intent.Target != p.Metadata.Scope || intent.Kind != p.Metadata.Kind || intent.Actor.Validate() != nil || intent.Actor.Issuer != intent.Target.Issuer || intent.Actor.TenantID != intent.Target.TenantID || !canonicalID(intent.Reason) || !canonicalID(intent.AuthorityID) || !p.Metadata.CreatedAt.Before(intent.AuthorityExpiresAt) || c.Sessions == nil || c.Refresh == nil || c.Tokens == nil || c.OAuth != nil || len(c.LoginProofs) != 0 {
+		return loginstate.ErrStateInvalid
+	}
+	if intent.Kind != loginstate.RevokeOthers && (intent.KeepSessionID != "" || len(p.Metadata.ReadGuards) != 0) {
 		return loginstate.ErrStateInvalid
 	}
 	switch intent.Kind {
@@ -27,6 +30,14 @@ func ValidateRevokePlan(p Plan) error {
 		}
 	case loginstate.RevokeSubject:
 		if intent.AppID != "" || intent.SessionID != "" || intent.PlatformClass != "" {
+			return loginstate.ErrStateInvalid
+		}
+	case loginstate.RevokeOthers:
+		if !canonicalID(intent.AppID) || !canonicalID(intent.KeepSessionID) || intent.SessionID != "" || intent.PlatformClass != "" || intent.Freeze || len(p.Metadata.ReadGuards) != 1 {
+			return loginstate.ErrStateInvalid
+		}
+		b := p.Metadata.ReadGuards[0].Binding
+		if b.AppID != intent.AppID || b.SessionID != intent.KeepSessionID {
 			return loginstate.ErrStateInvalid
 		}
 	default:
@@ -61,7 +72,17 @@ func ValidateRevokePlan(p Plan) error {
 			}
 			guards[g.Kind] = g
 		case loginstate.AdmissionGroup:
+		case loginstate.ClientPolicy:
+			if intent.Kind != loginstate.RevokeOthers || !g.Exists || g.ID != ClientPolicyGuardID(intent.AppID, p.Metadata.ReadGuards[0].Binding.ClientID) {
+				return loginstate.ErrStateInvalid
+			}
+			guards[g.Kind] = g
 		default:
+			return loginstate.ErrStateInvalid
+		}
+	}
+	if intent.Kind == loginstate.RevokeOthers {
+		if _, ok := guards[loginstate.ClientPolicy]; !ok {
 			return loginstate.ErrStateInvalid
 		}
 	}
@@ -83,25 +104,46 @@ func ValidateRevokePlan(p Plan) error {
 		return loginstate.ErrStateInvalid
 	}
 	selected := map[string]bool{}
+	kept := false
+	var keptRoot loginstate.SessionRoot
 	for _, r := range c.SessionRoots {
 		if r.Validate() != nil || r.Binding.Scope() != intent.Target {
 			return loginstate.ErrStateInvalid
 		}
-		matches := intent.Kind == loginstate.RevokeSubject || (r.Binding.AppID == intent.AppID && ((intent.Kind == loginstate.RevokeSession && r.Binding.SessionID == intent.SessionID) || (intent.Kind == loginstate.RevokeGroup && r.PlatformClass == intent.PlatformClass)))
-		if matches {
+		if intent.Kind == loginstate.RevokeOthers && r.Binding == p.Metadata.ReadGuards[0].Binding && !r.Revoked {
+			if kept || p.Metadata.ReadGuards[0].NotAfter.After(r.ExpiresAt) || p.Metadata.ReadGuards[0].NotAfter.After(r.AbsoluteExpiresAt) {
+				return loginstate.ErrStateInvalid
+			}
+			kept = true
+			keptRoot = r
+		}
+		if selectsSession(*intent, r) {
 			if !r.Revoked {
 				return loginstate.ErrStateInvalid
 			}
 			selected[r.Binding.SessionID] = true
 		}
 	}
+	if intent.Kind == loginstate.RevokeOthers && !kept {
+		return loginstate.ErrStateInvalid
+	}
 	if intent.Kind == loginstate.RevokeSession && !selected[intent.SessionID] {
 		return loginstate.ErrStateInvalid
 	}
+	keptFamily := false
 	for _, r := range c.FamilyRoots {
 		if r.Validate() != nil || r.Binding.Scope() != intent.Target || selected[r.Binding.SessionID] && !r.Revoked {
 			return loginstate.ErrStateInvalid
 		}
+		if kept && r.Binding == keptRoot.Binding {
+			if keptFamily || r.Revoked || keptRoot.MatchFamily(r) != nil || p.Metadata.ReadGuards[0].NotAfter.After(r.ExpiresAt) {
+				return loginstate.ErrStateInvalid
+			}
+			keptFamily = true
+		}
+	}
+	if kept && !keptFamily {
+		return loginstate.ErrStateInvalid
 	}
 	for _, r := range c.Tokens.Tokens {
 		if r.Issuer != intent.Target.Issuer || r.TenantID != intent.Target.TenantID || r.AccountID != intent.Target.SubjectID || selected[r.SessionID] && !r.Revoked {

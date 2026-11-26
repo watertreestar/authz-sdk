@@ -19,9 +19,20 @@ type ErrorResponder func(http.ResponseWriter, *http.Request, int, error)
 
 // Authentication authenticates each request and attaches its Principal.
 func Authentication(manager AuthenticationManager, config RequestConfig, responders ...ErrorResponder) func(http.Handler) http.Handler {
+	return authentication(manager, config, false, responders...)
+}
+
+// OptionalAuthentication allows absence of all configured credentials. A
+// malformed, rejected or unavailable credential is never treated as anonymous.
+func OptionalAuthentication(manager AuthenticationManager, config RequestConfig, responders ...ErrorResponder) func(http.Handler) http.Handler {
+	return authentication(manager, config, true, responders...)
+}
+
+func authentication(manager AuthenticationManager, config RequestConfig, optional bool, responders ...ErrorResponder) func(http.Handler) http.Handler {
 	responder := chooseResponder(responders)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			request = request.WithContext(WithoutSecurityContext(request.Context()))
 			if manager == nil {
 				responder(writer, request, http.StatusInternalServerError, sdkerr.ErrInvalidConfiguration)
 				return
@@ -33,6 +44,10 @@ func Authentication(manager AuthenticationManager, config RequestConfig, respond
 					status = http.StatusUnauthorized
 				}
 				responder(writer, request, status, err)
+				return
+			}
+			if optional && len(authRequest.Credentials) == 0 {
+				next.ServeHTTP(writer, request)
 				return
 			}
 			result := manager.Authenticate(request.Context(), authRequest)

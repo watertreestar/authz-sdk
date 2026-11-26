@@ -71,7 +71,14 @@ SDK 不执行以下动作：
 | 扩展认证 | HMAC canonical request/nonce、OIDC Callback、TOTP、WebAuthn、短信验证适配 | `authn` |
 | 安全上下文 | Principal、凭证 Scope/Audience、过期时间、认证证据和会话副作用 | `authn.SecurityContext` |
 | 增强认证 | 最低认证强度、认证时效、必需方式和结构化 Challenge | `authn.EvaluateStepUp` |
+| 场景二次验证 | 绑定账号/会话/场景的固定窗口、一次性真实证明、开启/检查/关闭及授权装饰器 | `safewindow`；[接入](docs/security/safe-windows.md) |
+| 业务票据与嵌入授权 | 一次性业务消费、外部应用资格和精确资源范围、短时 iframe 授权与逐请求撤销校验 | `ticket`、`embedded`、`security.Embedded`；[协议](docs/security/embedded-protocol.md) |
+| 匿名公开与长期分享 | 默认只读的公开视图、长期分享密钥及缩权短凭据、暂停/恢复/轮换/撤销；无需外部应用后端 | `sharing`、`security.Anonymous/Shared`；[接入](docs/security/public-sharing.md)、[权限来源](docs/security/embed-permission-grants.md) |
+| 可信设备 | 新鲜二次验证登记、设备秘密持有校验、在线失效、列表及撤销 | `trusteddevice`；[接入](docs/security/trusted-devices.md) |
+| 事件订阅 | 已提交 Outbox、稳定订阅过滤、持久租约和至少一次重试 | `events`；[接入](docs/security/event-subscriptions.md) |
 | 浏览器会话 | Session 加载协议、Cookie Policy、CSRF、绝对/空闲过期、版本和数量扩展点 | `authn`、`authn/lifetime`、`middleware` |
+| 记住我与终端管理 | 普通/Remember Me 固定期限、账号体系绑定 Service、终端状态查询、原子退出其他设备 | `authn/lifetime`、`loginflow`；[接入](docs/security/session-management.md) |
+| 业务封禁 | 按应用/业务/等级限制、永久或到期解除、Subject/Actor 共同检查 | `restriction`；[接入](docs/security/business-restrictions.md) |
 | 密码 | Argon2id、随机盐、Pepper Provider、参数上限、重哈希判断 | `credential/password` |
 | API Key | 一次性明文、Public ID、HMAC 摘要、过期/撤销验证 | `credential/apikey` |
 | Client Secret | 与 API Key 隔离的前缀和摘要，适配 Client Credentials | `credential/apikey` |
@@ -82,6 +89,7 @@ SDK 不执行以下动作：
 | M2M | Client、Audience、Scope 降权、Client Credentials | 根包 |
 | 委托调用 | Token Exchange、Subject/Actor、DelegationValidator、范围交集 | 根包、`delegation` |
 | 统一安全授权 | Scope、租户、Subject/Actor、Selector、ReBAC、委托和约束的固定 AND 交集 | `AuthorizationPipeline` |
+| 组合与批量鉴权 | 嵌套 AND/OR、约束交集或保留所选分支、逐资源批量决策和错误 | `AuthorizationChecker`；[接入](docs/security/composed-authorization.md) |
 | 权限注册 | Capability、Permission、API、Module、Feature | 根包 Registry |
 | 权限依赖 | DAG、闭包、拓扑排序、级联撤销分析 | `dep`、Registry |
 | 多租户授权 | Tenant、Project、Role、Assignment、Entitlement、Policy | `tenant` |
@@ -221,6 +229,8 @@ SDK 会执行：
 - 授权结果要求 Subject 和 Actor 都允许。
 
 ## 6. 认证能力使用方式
+
+多账号体系接入：同一应用需要用户端、管理端或商家端独立认证时，使用 `accountsystem` 注册命名的认证/授权入口。`SubjectID(system, localID)` 将同名本地账号映射为不同内部身份，贯穿账户、权限分配、Token、Session 和 `loginflow.Scope`；浏览器通过不同 Cookie 名同时登录。体系名称不授予权限。配置、存储边界和已有数据迁移见 [多账号体系](docs/security/account-systems.md)。
 
 ### 6.1 密码注册和验证
 

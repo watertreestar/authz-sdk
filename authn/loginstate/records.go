@@ -15,6 +15,7 @@ type SessionRoot struct {
 	ExpiresAt         time.Time `json:"expires_at"`
 	AbsoluteExpiresAt time.Time `json:"absolute_expires_at"`
 	Revoked           bool      `json:"revoked"`
+	RememberMe        bool      `json:"remember_me,omitempty"`
 }
 
 // Validate checks structure, not current liveness. Revoked/expired records must
@@ -66,7 +67,7 @@ func (s SessionRoot) ValidateSuccessor(next SessionRoot) error {
 	if err := s.Binding.Match(next.Binding); err != nil {
 		return err
 	}
-	if next.Version <= s.Version || next.PlatformClass != s.PlatformClass || !next.CreatedAt.Equal(s.CreatedAt) || !next.AuthenticatedAt.Equal(s.AuthenticatedAt) || !next.ExpiresAt.Equal(s.ExpiresAt) || !next.AbsoluteExpiresAt.Equal(s.AbsoluteExpiresAt) || next.LastSeenAt.Before(s.LastSeenAt) || (s.Revoked && !next.Revoked) {
+	if next.Version <= s.Version || next.RememberMe != s.RememberMe || next.PlatformClass != s.PlatformClass || !next.CreatedAt.Equal(s.CreatedAt) || !next.AuthenticatedAt.Equal(s.AuthenticatedAt) || !next.ExpiresAt.Equal(s.ExpiresAt) || !next.AbsoluteExpiresAt.Equal(s.AbsoluteExpiresAt) || next.LastSeenAt.Before(s.LastSeenAt) || (s.Revoked && !next.Revoked) {
 		return ErrStateInvalid
 	}
 	return nil
