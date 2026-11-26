@@ -5,7 +5,7 @@ package appreg
 import (
 	"time"
 
-	"authz-sdk/tenant"
+	"github.com/watertreestar/authz-sdk/tenant"
 )
 
 type App struct {

@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	core "authz-sdk"
-	"authz-sdk/authn"
-	"authz-sdk/authn/loginstate"
-	authorization "authz-sdk/authz"
-	"authz-sdk/middleware/httpauth"
-	"authz-sdk/resource"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	authorization "github.com/watertreestar/authz-sdk/authz"
+	"github.com/watertreestar/authz-sdk/middleware/httpauth"
+	"github.com/watertreestar/authz-sdk/resource"
 )
 
 type baseFunc func(context.Context, authn.SecurityContext, string, resource.Resource) (authorization.Decision, error)

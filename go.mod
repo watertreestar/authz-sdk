@@ -1,4 +1,4 @@
-module authz-sdk
+module github.com/watertreestar/authz-sdk
 
 go 1.26.0
 

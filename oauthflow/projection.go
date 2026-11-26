@@ -3,9 +3,9 @@ package oauthflow
 import (
 	"time"
 
-	core "authz-sdk"
-	"authz-sdk/authn"
-	"authz-sdk/authn/loginstate"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
 )
 
 // SubjectAuthenticationFromSecurityContext projects trusted authentication

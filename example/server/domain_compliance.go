@@ -1,8 +1,8 @@
 package server
 
 import (
-	"authz-sdk/audit"
-	"authz-sdk/compliance"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/compliance"
 	"net/http"
 	"time"
 )

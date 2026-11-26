@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"strings"
 
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 var (

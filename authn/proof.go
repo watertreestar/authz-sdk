@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"authz-sdk/challenge"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/challenge"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 const (

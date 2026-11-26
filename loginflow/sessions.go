@@ -9,8 +9,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 // DeviceInfo is optional host-recorded display metadata, never identity proof.

@@ -1,7 +1,6 @@
 package server_test
 
 import (
-	host "authz-sdk/example/server"
 	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
@@ -9,6 +8,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
+	host "github.com/watertreestar/authz-sdk/example/server"
 	"math/big"
 	"net/http"
 	"net/http/httptest"

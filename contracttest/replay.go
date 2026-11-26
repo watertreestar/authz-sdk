@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/replay"
+	"github.com/watertreestar/authz-sdk/replay"
 )
 
 // ReplayProtectorSuite verifies the observable atomic-reservation contract of

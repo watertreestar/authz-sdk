@@ -5,7 +5,7 @@ package tenant
 import (
 	"time"
 
-	authorization "authz-sdk/authz"
+	authorization "github.com/watertreestar/authz-sdk/authz"
 )
 
 type Status string

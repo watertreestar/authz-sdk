@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/audit"
 )
 
 func auditMetadataFromRequest(request *http.Request) audit.Metadata {

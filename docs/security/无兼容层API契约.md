@@ -11,10 +11,10 @@
 | 认证证据 | `authn.AuthenticationEvidence` | Method、Provider、VerificationID、Assurance、AuthenticatedAt |
 | 授权目标 | `resource.Resource` | 使用 Kind，不使用旧 Type；Attributes 为 map[string]any |
 | 范围 | `resource.Selector` | TenantIDs/AppIDs/Kinds/Namespaces/ProjectIDs/IDs、类型化 Predicates |
-| 授权决策 | `authorization.Decision`（import `authz-sdk/authz`） | Effect、Reason、Constraints、Source、RelationshipProof、AuditEvents；Allowed() 判断 |
+| 授权决策 | `authorization.Decision`（import `github.com/watertreestar/authz-sdk/authz`） | Effect、Reason、Constraints、Source、RelationshipProof、AuditEvents；Allowed() 判断 |
 | 委托 | `delegation.Grant` | 直接包含 resource.Selector；由 delegation.State 管理 |
 
-根包 `authz-sdk`（包名 authz）负责 Registry、服务与组合协议；不再定义 Subject/Resource/Decision/Effect/Constraint，也不 re-export 别名。
+根包 `github.com/watertreestar/authz-sdk`（包名 authz）负责 Registry、服务与组合协议；不再定义 Subject/Resource/Decision/Effect/Constraint，也不 re-export 别名。
 
 `audit.Identity/Resource` 是审计信封；`credential.SubjectRef` 是凭证所有者引用；`restriction.Subject` 是业务封禁的存储所有者引用；`relationship.Subject/Object/Decision` 是关系图输入输出，不是授权旧模型别名，不提供相互桥接。
 
@@ -45,9 +45,9 @@ Session/Session Record 独立持有 Evidence，Rotate 深拷贝并保留证据�
 ```go
 import (
     "context"
-    "authz-sdk/authn"
-    authorization "authz-sdk/authz"
-    "authz-sdk/resource"
+    "github.com/watertreestar/authz-sdk/authn"
+    authorization "github.com/watertreestar/authz-sdk/authz"
+    "github.com/watertreestar/authz-sdk/resource"
 )
 
 // 可直接用作基础授权后端；实际实现必须校验权限和租户。

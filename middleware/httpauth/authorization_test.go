@@ -1,12 +1,12 @@
 package httpauth
 
 import (
-	"authz-sdk/audit"
-	"authz-sdk/authn"
-	authorization "authz-sdk/authz"
-	resourcecore "authz-sdk/resource"
 	"context"
 	"errors"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/authn"
+	authorization "github.com/watertreestar/authz-sdk/authz"
+	resourcecore "github.com/watertreestar/authz-sdk/resource"
 	"net/http"
 	"net/http/httptest"
 	"testing"

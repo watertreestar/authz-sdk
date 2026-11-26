@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/credential/refresh"
-	"authz-sdk/logout"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/credential/refresh"
+	"github.com/watertreestar/authz-sdk/logout"
 )
 
 func authority(h *atomicLoginHost, now time.Time) RevocationAuthority {

@@ -5,12 +5,12 @@ import (
 	"math"
 	"time"
 
-	root "authz-sdk"
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/authn/session"
-	"authz-sdk/credential/refresh"
-	"authz-sdk/oauthflow"
-	"authz-sdk/sdkerr"
+	root "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/authn/session"
+	"github.com/watertreestar/authz-sdk/credential/refresh"
+	"github.com/watertreestar/authz-sdk/oauthflow"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 // RefreshRequest is host-authored after OAuth client validation. This entry is

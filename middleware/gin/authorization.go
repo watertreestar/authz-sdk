@@ -3,9 +3,9 @@ package gin
 import (
 	"net/http"
 
-	authz "authz-sdk"
-	"authz-sdk/authn"
-	"authz-sdk/middleware/httpauth"
+	authz "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/middleware/httpauth"
 
 	ginframework "github.com/gin-gonic/gin"
 )

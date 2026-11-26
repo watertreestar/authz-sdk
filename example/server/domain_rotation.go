@@ -1,8 +1,8 @@
 package server
 
 import (
-	"authz-sdk/audit"
-	"authz-sdk/rotation"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/rotation"
 	"net/http"
 )
 

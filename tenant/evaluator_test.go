@@ -1,9 +1,9 @@
 package tenant
 
 import (
-	authn "authz-sdk/authn"
-	resourcecore "authz-sdk/resource"
 	"context"
+	authn "github.com/watertreestar/authz-sdk/authn"
+	resourcecore "github.com/watertreestar/authz-sdk/resource"
 	"testing"
 	"time"
 )

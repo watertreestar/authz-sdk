@@ -3,7 +3,7 @@ package loginflow
 import (
 	"math"
 
-	"authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
 )
 
 // ValidateLoginPlan checks a finalized login's mandatory aggregate/proof/group

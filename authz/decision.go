@@ -1,8 +1,8 @@
 package authorization
 
 import (
-	"authz-sdk/audit"
-	"authz-sdk/relationship"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/relationship"
 )
 
 // Effect is the outcome of an authorization decision.

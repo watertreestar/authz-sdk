@@ -1,10 +1,10 @@
 package server
 
 import (
-	"authz-sdk/audit"
-	"authz-sdk/authn"
-	"authz-sdk/delegation"
-	"authz-sdk/resource"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/delegation"
+	"github.com/watertreestar/authz-sdk/resource"
 	"net/http"
 	"time"
 )

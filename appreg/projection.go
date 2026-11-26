@@ -1,14 +1,14 @@
 package appreg
 
 import (
-	authn "authz-sdk/authn"
 	"context"
+	authn "github.com/watertreestar/authz-sdk/authn"
 	"time"
 
-	core "authz-sdk"
-	"authz-sdk/grant"
-	"authz-sdk/sdkerr"
-	"authz-sdk/tenant"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/grant"
+	"github.com/watertreestar/authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/tenant"
 )
 
 // Client projects an active installation into the current SDK's M2M client model.

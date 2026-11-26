@@ -1,7 +1,7 @@
 package oidc
 
 import (
-	"authz-sdk/oauthflow"
+	"github.com/watertreestar/authz-sdk/oauthflow"
 	"time"
 )
 

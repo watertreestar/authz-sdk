@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	core "authz-sdk"
-	"authz-sdk/keyring"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/keyring"
 )
 
 func TestIDTokenProfile(t *testing.T) {

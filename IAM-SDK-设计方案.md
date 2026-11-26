@@ -170,7 +170,7 @@ var Permissions = []PermissionDef{
 }
 
 // 当前 SDK 使用 middleware/gin.Router，在注册路由的同时登记权限。
-// sdkgin 是 import "authz-sdk/middleware/gin" 的别名。
+// sdkgin 是 import "github.com/watertreestar/authz-sdk/middleware/gin" 的别名。
 requirePermission := func(permission string) gin.HandlerFunc {
     return sdkgin.RequireSecurity(pipeline, permission, resolveResource, authn.StepUpRequirement{})
 }

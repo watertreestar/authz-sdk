@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	core "authz-sdk"
-	authorization "authz-sdk/authz"
-	"authz-sdk/sdkerr"
+	core "github.com/watertreestar/authz-sdk"
+	authorization "github.com/watertreestar/authz-sdk/authz"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 var (

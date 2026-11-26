@@ -1,19 +1,19 @@
 package loginflow
 
 import (
-	root "authz-sdk"
 	"context"
 	"encoding/json"
 	"errors"
+	root "github.com/watertreestar/authz-sdk"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/credential/refresh"
-	"authz-sdk/jose"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/credential/refresh"
+	"github.com/watertreestar/authz-sdk/jose"
 )
 
 func refreshRequest(token string, n int) RefreshRequest {

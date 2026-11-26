@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/oauthflow"
-	"authz-sdk/resource"
-	"authz-sdk/ticket"
-	"authz-sdk/transition"
+	"github.com/watertreestar/authz-sdk/oauthflow"
+	"github.com/watertreestar/authz-sdk/resource"
+	"github.com/watertreestar/authz-sdk/ticket"
+	"github.com/watertreestar/authz-sdk/transition"
 )
 
 // This locked test adapter models the mandatory transaction, not production storage.

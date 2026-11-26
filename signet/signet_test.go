@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
-	core "authz-sdk"
-	"authz-sdk/authn"
-	authorization "authz-sdk/authz"
-	"authz-sdk/resource"
-	"authz-sdk/tenant"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn"
+	authorization "github.com/watertreestar/authz-sdk/authz"
+	"github.com/watertreestar/authz-sdk/resource"
+	"github.com/watertreestar/authz-sdk/tenant"
 )
 
 type gate struct {

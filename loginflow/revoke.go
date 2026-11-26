@@ -6,11 +6,11 @@ import (
 	"sort"
 	"time"
 
-	"authz-sdk/audit"
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/authn/session"
-	"authz-sdk/credential/refresh"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/authn/session"
+	"github.com/watertreestar/authz-sdk/credential/refresh"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 // AccountSecurityChange is scoped to the internal subject, across ALL its apps.

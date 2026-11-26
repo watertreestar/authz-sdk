@@ -7,16 +7,16 @@ import (
 	"testing"
 	"time"
 
-	core "authz-sdk"
-	"authz-sdk/authn"
-	"authz-sdk/embedded"
-	"authz-sdk/middleware/httpauth"
-	"authz-sdk/oauthflow"
-	"authz-sdk/resource"
-	"authz-sdk/security"
-	"authz-sdk/security/policy"
-	"authz-sdk/ticket"
-	"authz-sdk/transition"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/embedded"
+	"github.com/watertreestar/authz-sdk/middleware/httpauth"
+	"github.com/watertreestar/authz-sdk/oauthflow"
+	"github.com/watertreestar/authz-sdk/resource"
+	"github.com/watertreestar/authz-sdk/security"
+	"github.com/watertreestar/authz-sdk/security/policy"
+	"github.com/watertreestar/authz-sdk/ticket"
+	"github.com/watertreestar/authz-sdk/transition"
 )
 
 type embedStore struct {

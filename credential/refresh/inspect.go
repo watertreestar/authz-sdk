@@ -1,8 +1,8 @@
 package refresh
 
 import (
-	"authz-sdk/authn/loginstate"
 	"context"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
 )
 
 // InspectForClient verifies the COMPLETE secret digest without consuming it.

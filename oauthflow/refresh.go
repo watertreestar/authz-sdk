@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"authz-sdk/credential/refresh"
+	"github.com/watertreestar/authz-sdk/credential/refresh"
 )
 
 // ExchangeRefreshToken rotates a client-bound refresh family and returns a

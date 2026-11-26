@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	core "authz-sdk"
-	"authz-sdk/tenant"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/tenant"
 )
 
 func TestApplicationLifecycleIsPureAndProjectsToCoreModels(t *testing.T) {

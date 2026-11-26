@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/url"
 
-	"authz-sdk/logout"
+	"github.com/watertreestar/authz-sdk/logout"
 )
 
 // LogoutHint is returned only after verifying an ID Token's signature, issuer,

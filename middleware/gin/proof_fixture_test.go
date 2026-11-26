@@ -1,7 +1,7 @@
 package gin
 
 import (
-	"authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn"
 	"time"
 )
 

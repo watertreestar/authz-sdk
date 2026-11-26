@@ -9,10 +9,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"authz-sdk/audit"
-	"authz-sdk/authn"
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 var (

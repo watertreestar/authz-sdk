@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode"
 
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 const (

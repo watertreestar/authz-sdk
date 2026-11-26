@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"authz-sdk/authn"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 // RequestConfig controls conversion from an HTTP request to authn.AuthRequest.

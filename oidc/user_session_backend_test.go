@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	core "authz-sdk"
-	"authz-sdk/authn"
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/jose"
-	"authz-sdk/keyring"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/jose"
+	"github.com/watertreestar/authz-sdk/keyring"
 )
 
 type testSessionRevoker struct {

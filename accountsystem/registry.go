@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"sort"
 
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 // Registry is an immutable set of account systems. Unknown names never create

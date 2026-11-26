@@ -3,10 +3,10 @@
 package rotation
 
 import (
-	"authz-sdk/audit"
-	"authz-sdk/replay"
-	"authz-sdk/sdkerr"
 	"fmt"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/replay"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 	"strings"
 	"time"
 )

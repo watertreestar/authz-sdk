@@ -13,8 +13,8 @@ import (
 	"strconv"
 	"strings"
 
-	"authz-sdk/credential"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/credential"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 
 	"golang.org/x/crypto/argon2"
 )

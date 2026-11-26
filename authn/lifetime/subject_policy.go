@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 // SubjectCredentialPolicy is a serializable subject-specific policy layer.

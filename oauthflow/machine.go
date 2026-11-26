@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"authz-sdk/audit"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 var (

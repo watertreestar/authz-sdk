@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/audit"
 )
 
 type clientAuthenticationVerifierFunc func(context.Context, ClientDefinition, ClientAuthenticationInput) (ClientAuthenticationEvidence, error)

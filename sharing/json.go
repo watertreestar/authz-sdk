@@ -3,7 +3,7 @@ package sharing
 import (
 	"encoding/json"
 
-	"authz-sdk/embedded"
+	"github.com/watertreestar/authz-sdk/embedded"
 )
 
 // Keep the same resource JSON wire format as the restricted embed protocol.

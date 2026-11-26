@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"authz-sdk/authn"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 type AttemptPhase string

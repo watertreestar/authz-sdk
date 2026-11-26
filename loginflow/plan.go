@@ -7,12 +7,12 @@ package loginflow
 import (
 	"context"
 
-	"authz-sdk/audit"
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/authn/session"
-	"authz-sdk/credential/refresh"
-	"authz-sdk/oauthflow"
-	"authz-sdk/oidc"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/authn/session"
+	"github.com/watertreestar/authz-sdk/credential/refresh"
+	"github.com/watertreestar/authz-sdk/oauthflow"
+	"github.com/watertreestar/authz-sdk/oidc"
 )
 
 // Changes contains complete, already-computed candidate snapshots. Nil means

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 
-	"authz-sdk/resource"
+	"github.com/watertreestar/authz-sdk/resource"
 )
 
 // This private wire projection keeps the public protocol in snake_case while

@@ -1,8 +1,8 @@
 package federation
 
 import (
-	"authz-sdk/challenge"
 	"errors"
+	"github.com/watertreestar/authz-sdk/challenge"
 	"testing"
 	"time"
 )

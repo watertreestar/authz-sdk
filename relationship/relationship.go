@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 type Object struct {

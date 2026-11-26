@@ -4,12 +4,12 @@ import (
 	"context"
 	"sync"
 
-	root "authz-sdk"
-	"authz-sdk/authn"
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/jose"
-	"authz-sdk/oidc"
-	"authz-sdk/sdkerr"
+	root "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/jose"
+	"github.com/watertreestar/authz-sdk/oidc"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 // FinalizedLogin holds response secrets in private, non-serialized memory. One

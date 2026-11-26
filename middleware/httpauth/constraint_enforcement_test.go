@@ -7,9 +7,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"authz-sdk/authn"
-	authorization "authz-sdk/authz"
-	"authz-sdk/resource"
+	"github.com/watertreestar/authz-sdk/authn"
+	authorization "github.com/watertreestar/authz-sdk/authz"
+	"github.com/watertreestar/authz-sdk/resource"
 )
 
 func TestSecureModifyEnforcement(t *testing.T) {

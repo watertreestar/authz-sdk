@@ -1,7 +1,7 @@
 package loginflow
 
 import (
-	"authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
 	"math"
 )
 

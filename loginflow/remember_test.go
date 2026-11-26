@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/authn/lifetime"
-	"authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/authn/lifetime"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
 )
 
 func TestRememberMeLoginRefreshAndTouch(t *testing.T) {

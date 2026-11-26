@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	core "authz-sdk"
-	"authz-sdk/authn"
-	"authz-sdk/logout"
-	"authz-sdk/oauthflow"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/logout"
+	"github.com/watertreestar/authz-sdk/oauthflow"
 )
 
 type verifier struct {

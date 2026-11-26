@@ -3,7 +3,7 @@ package httpauth
 import (
 	"net/http"
 
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 // ErrorResponse is the stable HTTP-boundary projection of an SDK error.

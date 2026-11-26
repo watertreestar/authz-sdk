@@ -5,8 +5,8 @@ import (
 	"strings"
 	"sync"
 
-	authz "authz-sdk"
-	"authz-sdk/sdkerr"
+	authz "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 
 	ginframework "github.com/gin-gonic/gin"
 )

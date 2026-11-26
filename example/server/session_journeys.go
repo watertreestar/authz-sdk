@@ -1,12 +1,12 @@
 package server
 
 import (
-	"authz-sdk/authn"
-	"authz-sdk/authn/lifetime"
-	sessionstate "authz-sdk/authn/session"
-	"authz-sdk/mfa"
-	"authz-sdk/risk"
 	"context"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn/lifetime"
+	sessionstate "github.com/watertreestar/authz-sdk/authn/session"
+	"github.com/watertreestar/authz-sdk/mfa"
+	"github.com/watertreestar/authz-sdk/risk"
 	"net/http"
 	"time"
 )

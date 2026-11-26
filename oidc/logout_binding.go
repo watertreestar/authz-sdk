@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"authz-sdk/jose"
-	"authz-sdk/logout"
+	"github.com/watertreestar/authz-sdk/jose"
+	"github.com/watertreestar/authz-sdk/logout"
 )
 
 // SessionBinding comes from the host session snapshot, not ID Token claims.

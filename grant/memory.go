@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 var (

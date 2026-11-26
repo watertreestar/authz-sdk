@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"time"
 
-	"authz-sdk/accountsystem"
-	"authz-sdk/authn"
-	"authz-sdk/restriction"
+	"github.com/watertreestar/authz-sdk/accountsystem"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/restriction"
 )
 
 func ExampleCheck() {

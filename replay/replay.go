@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 const (

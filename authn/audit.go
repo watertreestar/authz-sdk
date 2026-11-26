@@ -3,8 +3,8 @@ package authn
 import (
 	"time"
 
-	"authz-sdk/audit"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 func authenticationAudit(request AuthRequest, result AuthResult, at time.Time) audit.Event {

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"authz-sdk/audit"
-	"authz-sdk/challenge"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/challenge"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 var (

@@ -14,15 +14,15 @@ import (
 	"testing"
 	"time"
 
-	root "authz-sdk"
-	"authz-sdk/audit"
-	"authz-sdk/authn/lifetime"
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/credential/apikey"
-	"authz-sdk/credential/refresh"
-	"authz-sdk/jose"
-	"authz-sdk/keyring"
-	"authz-sdk/oauthflow"
+	root "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/authn/lifetime"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/credential/apikey"
+	"github.com/watertreestar/authz-sdk/credential/refresh"
+	"github.com/watertreestar/authz-sdk/jose"
+	"github.com/watertreestar/authz-sdk/keyring"
+	"github.com/watertreestar/authz-sdk/oauthflow"
 )
 
 type loginKeys struct {

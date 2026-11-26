@@ -6,11 +6,11 @@ import (
 	"slices"
 	"sync"
 
-	core "authz-sdk"
-	"authz-sdk/authn"
-	"authz-sdk/relationship"
-	"authz-sdk/resource"
-	"authz-sdk/tenant"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/relationship"
+	"github.com/watertreestar/authz-sdk/resource"
+	"github.com/watertreestar/authz-sdk/tenant"
 )
 
 const tenantID = "acme"

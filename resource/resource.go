@@ -4,7 +4,7 @@ import (
 	"net/url"
 	"strings"
 
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 // Resource is a strongly typed authorization target.

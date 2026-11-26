@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/audit"
-	"authz-sdk/authn"
-	authorization "authz-sdk/authz"
-	"authz-sdk/resource"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/authn"
+	authorization "github.com/watertreestar/authz-sdk/authz"
+	"github.com/watertreestar/authz-sdk/resource"
 )
 
 type baseFunc func(context.Context, authn.SecurityContext, string, resource.Resource) (authorization.Decision, error)

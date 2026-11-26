@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/federation/oidcclient"
 	jose "github.com/go-jose/go-jose/v4"
+	"github.com/watertreestar/authz-sdk/federation/oidcclient"
 	"golang.org/x/oauth2"
 )
 

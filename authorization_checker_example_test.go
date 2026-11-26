@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	core "authz-sdk"
-	"authz-sdk/authn"
-	authorization "authz-sdk/authz"
-	"authz-sdk/resource"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn"
+	authorization "github.com/watertreestar/authz-sdk/authz"
+	"github.com/watertreestar/authz-sdk/resource"
 )
 
 type examplePermissionBackend struct{}

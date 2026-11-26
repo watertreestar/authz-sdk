@@ -1,8 +1,8 @@
 package server
 
 import (
-	sessionstate "authz-sdk/authn/session"
-	"authz-sdk/logout"
+	sessionstate "github.com/watertreestar/authz-sdk/authn/session"
+	"github.com/watertreestar/authz-sdk/logout"
 	"net/http"
 	"time"
 )

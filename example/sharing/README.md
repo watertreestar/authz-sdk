@@ -9,7 +9,7 @@
 先按协议实现 `sharing.Store`、`sharing.Authorizer` 并调用 `sharing.New`。通过受保护的管理入口用真实发布者 SecurityContext 调用 `service.Publish`，选择 `sharing.Anonymous` 或 `sharing.Link`。注册示例 handler：
 
 ```go
-// sharingexample "authz-sdk/example/sharing"
+// sharingexample "github.com/watertreestar/authz-sdk/example/sharing"
 handler, err := sharingexample.NewHandler(sharingexample.Config{
     Service: service,
     Bootstrap: publicPageShell,

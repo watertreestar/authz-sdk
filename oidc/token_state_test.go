@@ -1,9 +1,9 @@
 package oidc
 
 import (
-	"authz-sdk/logout"
 	"context"
 	"errors"
+	"github.com/watertreestar/authz-sdk/logout"
 	"testing"
 	"time"
 )

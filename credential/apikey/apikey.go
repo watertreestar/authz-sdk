@@ -15,10 +15,10 @@ import (
 	"strings"
 	"time"
 
-	root "authz-sdk"
-	"authz-sdk/authn"
-	"authz-sdk/credential"
-	"authz-sdk/sdkerr"
+	root "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/credential"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 const (

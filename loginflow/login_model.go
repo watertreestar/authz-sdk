@@ -8,12 +8,12 @@ import (
 	"time"
 	"unicode"
 
-	root "authz-sdk"
-	"authz-sdk/authn/lifetime"
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/authn/session"
-	"authz-sdk/credential/refresh"
-	"authz-sdk/oidc"
+	root "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn/lifetime"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/authn/session"
+	"github.com/watertreestar/authz-sdk/credential/refresh"
+	"github.com/watertreestar/authz-sdk/oidc"
 )
 
 // LoginProof is a trusted, locally consumable authorization record produced

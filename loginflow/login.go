@@ -6,13 +6,13 @@ import (
 	"slices"
 	"time"
 
-	"authz-sdk/audit"
-	"authz-sdk/authn"
-	"authz-sdk/authn/lifetime"
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/authn/session"
-	"authz-sdk/credential"
-	"authz-sdk/credential/refresh"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn/lifetime"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/authn/session"
+	"github.com/watertreestar/authz-sdk/credential"
+	"github.com/watertreestar/authz-sdk/credential/refresh"
 )
 
 // PlanLogin computes an uncommitted candidate. now must be trusted and aligned

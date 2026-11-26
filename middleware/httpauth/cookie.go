@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 var ErrInvalidSessionCookiePolicy = sdkerr.New(sdkerr.CodeAuthCookieInvalid, sdkerr.ClassInvalidArgument, "invalid session cookie policy")

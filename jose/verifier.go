@@ -1,9 +1,6 @@
 package jose
 
 import (
-	authn "authz-sdk/authn"
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/sdkerr"
 	"context"
 	"crypto"
 	"crypto/ed25519"
@@ -11,11 +8,14 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
+	authn "github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 	"strings"
 	"time"
 
-	root "authz-sdk"
-	"authz-sdk/keyring"
+	root "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/keyring"
 )
 
 type VerifierConfig struct {

@@ -1,7 +1,7 @@
 package authz
 
 import (
-	authorization "authz-sdk/authz"
+	authorization "github.com/watertreestar/authz-sdk/authz"
 	"testing"
 )
 

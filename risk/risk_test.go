@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/audit"
-	"authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/authn"
 )
 
 func TestRiskAllowStepUpAndDeny(t *testing.T) {

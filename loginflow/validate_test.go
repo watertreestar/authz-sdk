@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
 )
 
 func TestFinalizedLoginRequiresAllGuardCoverage(t *testing.T) {

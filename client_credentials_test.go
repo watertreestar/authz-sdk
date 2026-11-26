@@ -1,10 +1,10 @@
 package authz
 
 import (
-	authn "authz-sdk/authn"
-	"authz-sdk/authn/lifetime"
 	"context"
 	"errors"
+	authn "github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn/lifetime"
 	"testing"
 	"time"
 )

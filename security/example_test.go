@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 
-	"authz-sdk/middleware/httpauth"
-	"authz-sdk/security"
+	"github.com/watertreestar/authz-sdk/middleware/httpauth"
+	"github.com/watertreestar/authz-sdk/security"
 )
 
 // A system with only public content needs no authentication providers.

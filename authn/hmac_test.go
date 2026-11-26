@@ -1,9 +1,9 @@
 package authn
 
 import (
-	"authz-sdk/replay"
 	"context"
 	"errors"
+	"github.com/watertreestar/authz-sdk/replay"
 	"testing"
 	"time"
 )

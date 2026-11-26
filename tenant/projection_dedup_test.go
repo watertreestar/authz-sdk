@@ -1,7 +1,7 @@
 package tenant
 
 import (
-	core "authz-sdk"
+	core "github.com/watertreestar/authz-sdk"
 	"testing"
 	"time"
 )

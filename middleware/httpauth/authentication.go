@@ -5,8 +5,8 @@ import (
 	"errors"
 	"net/http"
 
-	"authz-sdk/authn"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 // AuthenticationManager is implemented by authn.Manager.

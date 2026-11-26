@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 const CredentialBearer = "bearer"

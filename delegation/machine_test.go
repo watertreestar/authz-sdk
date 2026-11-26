@@ -1,13 +1,13 @@
 package delegation
 
 import (
-	resourcecore "authz-sdk/resource"
 	"context"
 	"errors"
+	resourcecore "github.com/watertreestar/authz-sdk/resource"
 	"testing"
 	"time"
 
-	"authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn"
 )
 
 func TestDelegationRunAsLifecycle(t *testing.T) {

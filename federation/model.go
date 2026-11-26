@@ -3,7 +3,7 @@
 package federation
 
 import (
-	"authz-sdk/challenge"
+	"github.com/watertreestar/authz-sdk/challenge"
 	"maps"
 	"slices"
 	"time"

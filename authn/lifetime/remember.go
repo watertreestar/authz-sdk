@@ -3,7 +3,7 @@ package lifetime
 import (
 	"time"
 
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 var ErrRememberMeDisabled = sdkerr.New(sdkerr.CodeAuthRememberMeDisabled, sdkerr.ClassPermissionDenied, "remember me is disabled")

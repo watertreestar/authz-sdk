@@ -1,8 +1,8 @@
 package server
 
 import (
-	"authz-sdk/credential/refresh"
-	"authz-sdk/oidc"
+	"github.com/watertreestar/authz-sdk/credential/refresh"
+	"github.com/watertreestar/authz-sdk/oidc"
 	"net/http"
 	"time"
 )

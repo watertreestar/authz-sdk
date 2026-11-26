@@ -17,10 +17,10 @@ import (
 	"strings"
 	"time"
 
-	root "authz-sdk"
-	"authz-sdk/keyring"
-	"authz-sdk/replay"
-	"authz-sdk/sdkerr"
+	root "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/keyring"
+	"github.com/watertreestar/authz-sdk/replay"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 const CredentialType = "private_key_jwt"

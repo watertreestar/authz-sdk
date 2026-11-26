@@ -5,7 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 
-	"authz-sdk/ticket"
+	"github.com/watertreestar/authz-sdk/ticket"
 )
 
 type Handshake struct {

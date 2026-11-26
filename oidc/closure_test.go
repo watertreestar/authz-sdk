@@ -13,11 +13,11 @@ import (
 	"testing"
 	"time"
 
-	core "authz-sdk"
-	"authz-sdk/jose"
-	"authz-sdk/keyring"
-	"authz-sdk/logout"
-	"authz-sdk/oauthflow"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/jose"
+	"github.com/watertreestar/authz-sdk/keyring"
+	"github.com/watertreestar/authz-sdk/logout"
+	"github.com/watertreestar/authz-sdk/oauthflow"
 )
 
 type closureKeys struct {

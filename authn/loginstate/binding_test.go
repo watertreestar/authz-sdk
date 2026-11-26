@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 func testBinding() Binding {

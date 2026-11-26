@@ -1,8 +1,6 @@
 package server
 
 import (
-	"authz-sdk/jose"
-	"authz-sdk/mfa"
 	"crypto"
 	"crypto/ed25519"
 	"crypto/rsa"
@@ -10,6 +8,8 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"github.com/watertreestar/authz-sdk/jose"
+	"github.com/watertreestar/authz-sdk/mfa"
 	"net/http"
 	"net/url"
 	"time"

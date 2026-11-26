@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/accountsystem"
-	"authz-sdk/authn"
-	"authz-sdk/middleware/httpauth"
+	"github.com/watertreestar/authz-sdk/accountsystem"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/middleware/httpauth"
 )
 
 // Fixture only: production session storage and revocation are host-owned.

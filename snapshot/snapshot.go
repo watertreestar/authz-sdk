@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 type SchemaVersion uint32

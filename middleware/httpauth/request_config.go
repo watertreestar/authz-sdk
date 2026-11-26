@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"strings"
 
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 // ValidateRequestConfig checks static extraction settings before registration.

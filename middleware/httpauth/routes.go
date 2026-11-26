@@ -7,8 +7,8 @@ import (
 	"strings"
 	"sync"
 
-	"authz-sdk/sdkerr"
-	"authz-sdk/security/policy"
+	"github.com/watertreestar/authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/security/policy"
 )
 
 // PolicyCompiler is implemented by security.Runtime. Framework adapters use

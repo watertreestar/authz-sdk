@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/contracttest"
-	"authz-sdk/replay"
+	"github.com/watertreestar/authz-sdk/contracttest"
+	"github.com/watertreestar/authz-sdk/replay"
 )
 
 // memoryProtector exists only to test the suite. It is deliberately not part

@@ -1,14 +1,14 @@
 package server
 
 import (
-	"authz-sdk/audit"
-	"authz-sdk/authn"
-	sessionstate "authz-sdk/authn/session"
-	"authz-sdk/mfa"
-	"authz-sdk/recovery"
 	"context"
 	"crypto/rand"
 	"encoding/base32"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/authn"
+	sessionstate "github.com/watertreestar/authz-sdk/authn/session"
+	"github.com/watertreestar/authz-sdk/mfa"
+	"github.com/watertreestar/authz-sdk/recovery"
 	"net/http"
 	"time"
 )

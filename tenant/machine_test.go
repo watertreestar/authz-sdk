@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	core "authz-sdk"
+	core "github.com/watertreestar/authz-sdk"
 )
 
 func TestMachineTransitionsAreAtomicAndDependencySafe(t *testing.T) {

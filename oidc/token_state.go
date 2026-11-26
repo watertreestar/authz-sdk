@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"authz-sdk/jose"
-	"authz-sdk/logout"
+	"github.com/watertreestar/authz-sdk/jose"
+	"github.com/watertreestar/authz-sdk/logout"
 )
 
 var ErrStateConflict = errors.New("oidc token state version conflict")

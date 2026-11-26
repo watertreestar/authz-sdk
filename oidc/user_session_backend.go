@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	"authz-sdk/jose"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/jose"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 // UserSessionRevoker is implemented by a host atomic lifecycle adapter, not a

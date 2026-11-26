@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"strings"
 
-	"authz-sdk/middleware/httpauth"
-	"authz-sdk/sdkerr"
-	"authz-sdk/security/policy"
+	"github.com/watertreestar/authz-sdk/middleware/httpauth"
+	"github.com/watertreestar/authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/security/policy"
 
 	chiframework "github.com/go-chi/chi/v5"
 )

@@ -8,10 +8,10 @@ import (
 	"slices"
 	"strings"
 
-	core "authz-sdk"
-	"authz-sdk/authn"
-	"authz-sdk/resource"
-	"authz-sdk/sdkerr"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/resource"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 type Mode string

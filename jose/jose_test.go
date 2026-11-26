@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	root "authz-sdk"
-	"authz-sdk/authn"
-	"authz-sdk/keyring"
-	"authz-sdk/sdkerr"
+	root "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/keyring"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 type keyProvider struct {

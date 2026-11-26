@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"strings"
 
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 var ErrRequestMetadataInvalid = sdkerr.New(sdkerr.CodeRequestMetadataInvalid, sdkerr.ClassInvalidArgument, "invalid request metadata")

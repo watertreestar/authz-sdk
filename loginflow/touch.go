@@ -5,9 +5,9 @@ import (
 	"math"
 	"time"
 
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/authn/session"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/authn/session"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 type ActivityKind string

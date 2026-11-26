@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"authz-sdk/jose"
+	"github.com/watertreestar/authz-sdk/jose"
 )
 
 func TestDecodeAuthorizationAndTokenRequests(t *testing.T) {

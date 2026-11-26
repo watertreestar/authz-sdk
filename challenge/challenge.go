@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"authz-sdk/replay"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/replay"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 const SchemaVersion uint32 = 1

@@ -5,11 +5,11 @@ import (
 	"errors"
 	"time"
 
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/risk"
-	"authz-sdk/sdkerr"
-	"authz-sdk/ticket"
-	"authz-sdk/transition"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/risk"
+	"github.com/watertreestar/authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/ticket"
+	"github.com/watertreestar/authz-sdk/transition"
 )
 
 type Config struct {

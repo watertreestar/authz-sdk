@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/oauthflow"
+	"github.com/watertreestar/authz-sdk/oauthflow"
 )
 
 func TestOAuthLoginRejectsPreBarrierCodeAndStaleCandidate(t *testing.T) {

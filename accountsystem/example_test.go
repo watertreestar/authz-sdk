@@ -3,8 +3,8 @@ package accountsystem_test
 import (
 	"fmt"
 
-	"authz-sdk/accountsystem"
-	"authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/accountsystem"
+	"github.com/watertreestar/authz-sdk/authn"
 )
 
 func ExampleRegistry() {

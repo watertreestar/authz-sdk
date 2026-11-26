@@ -5,10 +5,10 @@ import (
 	"errors"
 	"time"
 
-	core "authz-sdk"
-	"authz-sdk/authn"
-	"authz-sdk/jose"
-	"authz-sdk/oauthflow"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/jose"
+	"github.com/watertreestar/authz-sdk/oauthflow"
 )
 
 // IDTokenFromIntent accepts only a validated authorization-code exchange intent.

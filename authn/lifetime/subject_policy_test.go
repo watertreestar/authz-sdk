@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 func TestResolveSubjectPoliciesIsSerializableAndStrict(t *testing.T) {

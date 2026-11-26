@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/transition"
+	"github.com/watertreestar/authz-sdk/transition"
 )
 
 type testStore struct {

@@ -5,7 +5,7 @@ import (
 	"sort"
 	"time"
 
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 // Resolver intersects platform, tenant, application, method, subject, risk,

@@ -5,8 +5,8 @@ import (
 	"reflect"
 	"time"
 
-	"authz-sdk/ticket"
-	"authz-sdk/transition"
+	"github.com/watertreestar/authz-sdk/ticket"
+	"github.com/watertreestar/authz-sdk/transition"
 )
 
 // Store persists receipt state with atomic compare-and-swap. Commit must call

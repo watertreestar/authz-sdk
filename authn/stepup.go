@@ -1,8 +1,8 @@
 package authn
 
 import (
-	"authz-sdk/sdkerr"
 	"fmt"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 	"slices"
 	"time"
 )

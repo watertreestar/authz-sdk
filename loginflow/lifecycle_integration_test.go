@@ -6,12 +6,12 @@ import (
 	"testing"
 	"time"
 
-	root "authz-sdk"
-	"authz-sdk/authn"
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/credential/refresh"
-	"authz-sdk/jose"
-	"authz-sdk/keyring"
+	root "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/credential/refresh"
+	"github.com/watertreestar/authz-sdk/jose"
+	"github.com/watertreestar/authz-sdk/keyring"
 )
 
 // TestMobileLifecycleIntegration is an SDK-level in-memory integration journey,

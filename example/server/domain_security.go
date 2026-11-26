@@ -1,9 +1,9 @@
 package server
 
 import (
-	"authz-sdk/middleware/httpauth"
-	"authz-sdk/risk"
 	"context"
+	"github.com/watertreestar/authz-sdk/middleware/httpauth"
+	"github.com/watertreestar/authz-sdk/risk"
 	"net/http"
 	"time"
 )

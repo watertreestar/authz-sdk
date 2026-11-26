@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	root "authz-sdk"
-	"authz-sdk/keyring"
+	root "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/keyring"
 )
 
 // A TTL-aware atomic host adapter: expiry is intentionally enforced so a wrong

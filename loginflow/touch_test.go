@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
 )
 
 func touchFixture(t *testing.T) (*atomicLoginHost, TouchSnapshot, TouchRequest, time.Time) {

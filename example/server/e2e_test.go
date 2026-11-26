@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	oidchost "authz-sdk/example/server"
-	"authz-sdk/jose"
-	"authz-sdk/keyring"
-	"authz-sdk/oidc"
+	oidchost "github.com/watertreestar/authz-sdk/example/server"
+	"github.com/watertreestar/authz-sdk/jose"
+	"github.com/watertreestar/authz-sdk/keyring"
+	"github.com/watertreestar/authz-sdk/oidc"
 )
 
 type env struct {

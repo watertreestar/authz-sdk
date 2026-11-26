@@ -6,8 +6,8 @@ import (
 	"strings"
 	"sync"
 
-	"authz-sdk/dep"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/dep"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 var (

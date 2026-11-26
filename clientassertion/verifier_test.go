@@ -1,9 +1,6 @@
 package clientassertion
 
 import (
-	root "authz-sdk"
-	"authz-sdk/keyring"
-	"authz-sdk/replay"
 	"context"
 	"crypto"
 	"crypto/ed25519"
@@ -13,6 +10,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	root "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/keyring"
+	"github.com/watertreestar/authz-sdk/replay"
 	"testing"
 	"time"
 )

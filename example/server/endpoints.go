@@ -1,19 +1,19 @@
 package server
 
 import (
-	"authz-sdk/keyring"
 	"context"
 	"crypto"
 	"errors"
+	"github.com/watertreestar/authz-sdk/keyring"
 	"net/http"
 	"strings"
 	"time"
 
-	core "authz-sdk"
-	"authz-sdk/jose"
-	"authz-sdk/logout"
-	"authz-sdk/oauthflow"
-	"authz-sdk/oidc"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/jose"
+	"github.com/watertreestar/authz-sdk/logout"
+	"github.com/watertreestar/authz-sdk/oauthflow"
+	"github.com/watertreestar/authz-sdk/oidc"
 )
 
 func (h *Host) token(w http.ResponseWriter, r *http.Request) {

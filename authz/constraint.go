@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 const (

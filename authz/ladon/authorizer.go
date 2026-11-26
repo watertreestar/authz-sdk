@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"strings"
 
-	"authz-sdk/authn"
-	authorization "authz-sdk/authz"
-	"authz-sdk/grant"
-	"authz-sdk/resource"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/authn"
+	authorization "github.com/watertreestar/authz-sdk/authz"
+	"github.com/watertreestar/authz-sdk/grant"
+	"github.com/watertreestar/authz-sdk/resource"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 
 	"github.com/ory/ladon"
 	pkgerrors "github.com/pkg/errors"

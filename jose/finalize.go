@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"strings"
 
-	root "authz-sdk"
-	"authz-sdk/authn/loginstate"
+	root "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
 )
 
 // FinalizedAccess is non-secret tracking metadata. It does not mean committed

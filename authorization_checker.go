@@ -9,12 +9,12 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"authz-sdk/audit"
-	"authz-sdk/authn"
-	authorization "authz-sdk/authz"
-	"authz-sdk/relationship"
-	"authz-sdk/resource"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/authn"
+	authorization "github.com/watertreestar/authz-sdk/authz"
+	"github.com/watertreestar/authz-sdk/relationship"
+	"github.com/watertreestar/authz-sdk/resource"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 const (

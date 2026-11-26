@@ -1,16 +1,16 @@
 package httpauth
 
 import (
-	resourcecore "authz-sdk/resource"
 	"context"
 	"errors"
+	resourcecore "github.com/watertreestar/authz-sdk/resource"
 	"net/http"
 	"time"
 
-	authz "authz-sdk"
-	"authz-sdk/audit"
-	"authz-sdk/authn"
-	"authz-sdk/sdkerr"
+	authz "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 // ResourceResolver builds the authorization resource for a request.

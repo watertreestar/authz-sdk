@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/credential"
+	"github.com/watertreestar/authz-sdk/credential"
 )
 
 func TestAccountAndBindingLifecycle(t *testing.T) {

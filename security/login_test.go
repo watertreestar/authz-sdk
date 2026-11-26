@@ -5,12 +5,12 @@ import (
 	"errors"
 	"testing"
 
-	core "authz-sdk"
-	"authz-sdk/accountsystem"
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/credential/refresh"
-	"authz-sdk/loginflow"
-	"authz-sdk/security"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/accountsystem"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/credential/refresh"
+	"github.com/watertreestar/authz-sdk/loginflow"
+	"github.com/watertreestar/authz-sdk/security"
 )
 
 type unusedIssuer struct{}

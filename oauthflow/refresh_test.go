@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/authn"
-	"authz-sdk/credential"
-	"authz-sdk/credential/apikey"
-	"authz-sdk/credential/refresh"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/credential"
+	"github.com/watertreestar/authz-sdk/credential/apikey"
+	"github.com/watertreestar/authz-sdk/credential/refresh"
 )
 
 type refreshKeys struct{}

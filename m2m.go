@@ -1,10 +1,10 @@
 package authz
 
 import (
-	authn "authz-sdk/authn"
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/sdkerr"
 	"fmt"
+	authn "github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 	"slices"
 	"sort"
 	"strings"

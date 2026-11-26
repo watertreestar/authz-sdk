@@ -4,11 +4,11 @@ import (
 	"context"
 	"testing"
 
-	core "authz-sdk"
-	"authz-sdk/authn"
-	authorization "authz-sdk/authz"
-	"authz-sdk/grant"
-	"authz-sdk/resource"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn"
+	authorization "github.com/watertreestar/authz-sdk/authz"
+	"github.com/watertreestar/authz-sdk/grant"
+	"github.com/watertreestar/authz-sdk/resource"
 
 	"github.com/ory/ladon"
 	ladonmemory "github.com/ory/ladon/manager/memory"

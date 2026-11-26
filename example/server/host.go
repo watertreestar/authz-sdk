@@ -17,14 +17,14 @@ import (
 	"sync"
 	"time"
 
-	core "authz-sdk"
-	"authz-sdk/challenge"
-	"authz-sdk/federation/oidcclient"
-	"authz-sdk/jose"
-	"authz-sdk/keyring"
-	"authz-sdk/oauthflow"
-	"authz-sdk/oidc"
-	"authz-sdk/replay"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/challenge"
+	"github.com/watertreestar/authz-sdk/federation/oidcclient"
+	"github.com/watertreestar/authz-sdk/jose"
+	"github.com/watertreestar/authz-sdk/keyring"
+	"github.com/watertreestar/authz-sdk/oauthflow"
+	"github.com/watertreestar/authz-sdk/oidc"
+	"github.com/watertreestar/authz-sdk/replay"
 )
 
 const ClientID = "example-client"

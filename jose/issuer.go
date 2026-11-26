@@ -1,8 +1,6 @@
 package jose
 
 import (
-	authn "authz-sdk/authn"
-	"authz-sdk/sdkerr"
 	"context"
 	"crypto"
 	"crypto/ed25519"
@@ -12,11 +10,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	authn "github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 	"strings"
 	"time"
 
-	root "authz-sdk"
-	"authz-sdk/keyring"
+	root "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/keyring"
 )
 
 type IssuerConfig struct {

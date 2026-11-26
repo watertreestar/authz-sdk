@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/accountsystem"
-	"authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/accountsystem"
+	"github.com/watertreestar/authz-sdk/authn"
 )
 
 func fixture(t *testing.T) (State, Subject, time.Time) {

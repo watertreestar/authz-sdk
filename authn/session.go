@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"authz-sdk/authn/lifetime"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/authn/lifetime"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 const CredentialSession = "session"

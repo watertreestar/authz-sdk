@@ -9,10 +9,10 @@ import (
 	"net/http"
 	"time"
 
-	"authz-sdk/middleware/httpauth"
-	"authz-sdk/resource"
-	"authz-sdk/security"
-	"authz-sdk/sharing"
+	"github.com/watertreestar/authz-sdk/middleware/httpauth"
+	"github.com/watertreestar/authz-sdk/resource"
+	"github.com/watertreestar/authz-sdk/security"
+	"github.com/watertreestar/authz-sdk/sharing"
 )
 
 type Config struct {

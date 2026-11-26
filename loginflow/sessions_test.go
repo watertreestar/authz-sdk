@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
 )
 
 // Tests use one coherent host snapshot. Production catalogs join each client's

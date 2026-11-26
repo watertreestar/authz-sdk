@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
-	"authz-sdk/logout"
-	"authz-sdk/oidc"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/logout"
+	"github.com/watertreestar/authz-sdk/oidc"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 // LocalLogoutAdapter implements oidc.LogoutCommitter for the exact local

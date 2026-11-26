@@ -1,15 +1,15 @@
 package server
 
 import (
-	core "authz-sdk"
-	"authz-sdk/authn"
-	"authz-sdk/jose"
-	"authz-sdk/keyring"
 	"context"
 	"crypto"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/rsa"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/jose"
+	"github.com/watertreestar/authz-sdk/keyring"
 	"net/http"
 	"time"
 )

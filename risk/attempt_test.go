@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn"
 )
 
 func TestAttemptGuardDecision(t *testing.T) {

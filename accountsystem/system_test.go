@@ -10,13 +10,13 @@ import (
 	"testing"
 	"time"
 
-	core "authz-sdk"
-	"authz-sdk/accountsystem"
-	"authz-sdk/audit"
-	"authz-sdk/authn"
-	"authz-sdk/resource"
-	"authz-sdk/sdkerr"
-	"authz-sdk/tenant"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/accountsystem"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/resource"
+	"github.com/watertreestar/authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/tenant"
 )
 
 var testNow = time.Date(2026, 11, 13, 0, 0, 0, 0, time.UTC)

@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/authn"
-	authorization "authz-sdk/authz"
-	"authz-sdk/relationship"
-	resourcecore "authz-sdk/resource"
+	"github.com/watertreestar/authz-sdk/authn"
+	authorization "github.com/watertreestar/authz-sdk/authz"
+	"github.com/watertreestar/authz-sdk/relationship"
+	resourcecore "github.com/watertreestar/authz-sdk/resource"
 )
 
 type subjectDecisionAuthorizer struct {

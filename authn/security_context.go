@@ -1,7 +1,7 @@
 package authn
 
 import (
-	"authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
 	"sort"
 	"strings"
 	"time"

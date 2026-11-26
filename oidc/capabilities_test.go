@@ -1,8 +1,8 @@
 package oidc
 
 import (
-	"authz-sdk/keyring"
-	"authz-sdk/oauthflow"
+	"github.com/watertreestar/authz-sdk/keyring"
+	"github.com/watertreestar/authz-sdk/oauthflow"
 	"testing"
 )
 

@@ -1,10 +1,10 @@
 package server
 
 import (
-	"authz-sdk/challenge"
-	"authz-sdk/federation"
-	"authz-sdk/jose"
-	"authz-sdk/replay"
+	"github.com/watertreestar/authz-sdk/challenge"
+	"github.com/watertreestar/authz-sdk/federation"
+	"github.com/watertreestar/authz-sdk/jose"
+	"github.com/watertreestar/authz-sdk/replay"
 	"net/http"
 	"time"
 )

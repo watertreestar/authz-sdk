@@ -5,11 +5,11 @@ import (
 	"net/http"
 	"time"
 
-	"authz-sdk/authn"
-	"authz-sdk/credential"
-	"authz-sdk/credential/apikey"
-	password "authz-sdk/credential/password"
-	"authz-sdk/identity"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/credential"
+	"github.com/watertreestar/authz-sdk/credential/apikey"
+	password "github.com/watertreestar/authz-sdk/credential/password"
+	"github.com/watertreestar/authz-sdk/identity"
 )
 
 type digestKeys struct{}

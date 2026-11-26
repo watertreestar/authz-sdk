@@ -1,14 +1,14 @@
 package appreg
 
 import (
-	authn "authz-sdk/authn"
 	"context"
 	"errors"
+	authn "github.com/watertreestar/authz-sdk/authn"
 	"testing"
 	"time"
 
-	core "authz-sdk"
-	"authz-sdk/jose"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/jose"
 )
 
 type appGrantIssuerStub struct {

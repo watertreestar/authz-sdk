@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
 )
 
 // Login eviction is a real atomic revocation writer, not a synthetic token-only

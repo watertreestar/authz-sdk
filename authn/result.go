@@ -3,7 +3,7 @@ package authn
 import (
 	"time"
 
-	"authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/audit"
 )
 
 // AuthStatus distinguishes absence, successful authentication, and rejected credentials.

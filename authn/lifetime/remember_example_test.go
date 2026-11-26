@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"authz-sdk/authn/lifetime"
+	"github.com/watertreestar/authz-sdk/authn/lifetime"
 )
 
 func ExampleRememberMePolicy_Resolve() {

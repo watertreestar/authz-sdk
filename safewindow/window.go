@@ -5,9 +5,9 @@ import (
 	"sort"
 	"time"
 
-	"authz-sdk/audit"
-	"authz-sdk/authn"
-	"authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
 )
 
 // OpenSafe computes a candidate window after real scenario verification. The

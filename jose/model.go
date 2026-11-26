@@ -3,13 +3,13 @@
 package jose
 
 import (
-	authn "authz-sdk/authn"
 	"context"
+	authn "github.com/watertreestar/authz-sdk/authn"
 	"time"
 
-	root "authz-sdk"
-	"authz-sdk/keyring"
-	"authz-sdk/sdkerr"
+	root "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/keyring"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 var (

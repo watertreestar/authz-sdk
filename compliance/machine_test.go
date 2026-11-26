@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/audit"
 )
 
 func TestRetentionPlanningAndLifecycle(t *testing.T) {

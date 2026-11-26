@@ -1,11 +1,11 @@
 package server
 
 import (
-	core "authz-sdk"
-	"authz-sdk/appreg"
-	"authz-sdk/authn"
-	resource "authz-sdk/resource"
-	"authz-sdk/tenant"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/appreg"
+	"github.com/watertreestar/authz-sdk/authn"
+	resource "github.com/watertreestar/authz-sdk/resource"
+	"github.com/watertreestar/authz-sdk/tenant"
 	"net/http"
 	"time"
 )

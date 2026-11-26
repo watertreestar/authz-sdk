@@ -1,8 +1,8 @@
 package authz
 
 import (
-	authn "authz-sdk/authn"
 	"errors"
+	authn "github.com/watertreestar/authz-sdk/authn"
 	"reflect"
 	"testing"
 	"time"

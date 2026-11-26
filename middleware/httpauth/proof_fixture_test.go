@@ -1,7 +1,7 @@
 package httpauth
 
 import (
-	"authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn"
 	"time"
 )
 

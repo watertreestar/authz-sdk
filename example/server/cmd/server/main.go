@@ -18,8 +18,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"authz-sdk/example/server"
-	"authz-sdk/federation/oidcclient"
+	"github.com/watertreestar/authz-sdk/example/server"
+	"github.com/watertreestar/authz-sdk/federation/oidcclient"
 )
 
 func main() {

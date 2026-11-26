@@ -13,10 +13,10 @@ import (
 	"strconv"
 	"strings"
 
-	"authz-sdk/jose"
-	"authz-sdk/oauthflow"
-	"authz-sdk/oidc"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/jose"
+	"github.com/watertreestar/authz-sdk/oauthflow"
+	"github.com/watertreestar/authz-sdk/oidc"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 const defaultMaxFormBytes int64 = 64 * 1024

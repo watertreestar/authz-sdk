@@ -3,7 +3,7 @@ package authn
 import (
 	"context"
 
-	"authz-sdk/authn/lifetime"
+	"github.com/watertreestar/authz-sdk/authn/lifetime"
 )
 
 // SessionPolicyProvider resolves the effective policy for a stored session.

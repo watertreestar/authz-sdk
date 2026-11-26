@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/credential/refresh"
-	"authz-sdk/jose"
-	"authz-sdk/keyring"
+	"github.com/watertreestar/authz-sdk/credential/refresh"
+	"github.com/watertreestar/authz-sdk/jose"
+	"github.com/watertreestar/authz-sdk/keyring"
 )
 
 func TestBoundFamilyCannotUseLegacyRefreshEntry(t *testing.T) {

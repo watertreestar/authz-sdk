@@ -1,9 +1,9 @@
 package httpauth
 
 import (
-	"authz-sdk/authn"
-	authorization "authz-sdk/authz"
 	"context"
+	"github.com/watertreestar/authz-sdk/authn"
+	authorization "github.com/watertreestar/authz-sdk/authz"
 	"testing"
 )
 

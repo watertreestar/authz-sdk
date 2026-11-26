@@ -1,6 +1,6 @@
 package loginflow
 
-import "authz-sdk/authn/loginstate"
+import "github.com/watertreestar/authz-sdk/authn/loginstate"
 
 func validatePairPlan(p Plan) error {
 	if p.Metadata.Kind == loginstate.Touch {

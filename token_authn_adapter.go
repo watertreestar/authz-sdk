@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"authz-sdk/authn"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 // TokenAuthnAdapter adapts the SDK TokenVerifier to authn.BearerVerifier.

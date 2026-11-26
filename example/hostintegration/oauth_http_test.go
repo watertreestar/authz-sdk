@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"authz-sdk/oauthflow"
-	"authz-sdk/oauthflow/httpadapter"
+	"github.com/watertreestar/authz-sdk/oauthflow"
+	"github.com/watertreestar/authz-sdk/oauthflow/httpadapter"
 )
 
 func TestHostOwnedTokenEndpointCodec(t *testing.T) {

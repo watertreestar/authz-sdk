@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 const CapabilitySchemaVersion uint32 = 1

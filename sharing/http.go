@@ -5,10 +5,10 @@ import (
 	"net/http"
 	"strings"
 
-	"authz-sdk/embedded"
-	"authz-sdk/middleware/httpauth"
-	"authz-sdk/resource"
-	"authz-sdk/ticket"
+	"github.com/watertreestar/authz-sdk/embedded"
+	"github.com/watertreestar/authz-sdk/middleware/httpauth"
+	"github.com/watertreestar/authz-sdk/resource"
+	"github.com/watertreestar/authz-sdk/ticket"
 )
 
 type contextKey struct{}

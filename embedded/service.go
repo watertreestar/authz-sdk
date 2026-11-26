@@ -6,11 +6,11 @@ import (
 	"slices"
 	"time"
 
-	"authz-sdk/oauthflow"
-	"authz-sdk/resource"
-	"authz-sdk/sdkerr"
-	"authz-sdk/ticket"
-	"authz-sdk/transition"
+	"github.com/watertreestar/authz-sdk/oauthflow"
+	"github.com/watertreestar/authz-sdk/resource"
+	"github.com/watertreestar/authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/ticket"
+	"github.com/watertreestar/authz-sdk/transition"
 )
 
 type Config struct {

@@ -1,16 +1,16 @@
 package appreg
 
 import (
-	authn "authz-sdk/authn"
 	"context"
 	"fmt"
+	authn "github.com/watertreestar/authz-sdk/authn"
 	"strings"
 	"time"
 
-	core "authz-sdk"
-	"authz-sdk/grant"
-	"authz-sdk/jose"
-	"authz-sdk/sdkerr"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/grant"
+	"github.com/watertreestar/authz-sdk/jose"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 const maximumClientEvidenceAge = 5 * time.Minute

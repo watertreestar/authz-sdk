@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn"
 )
 
 type fakeAuthenticationManager struct {

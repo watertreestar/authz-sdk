@@ -6,12 +6,12 @@ import (
 	"slices"
 	"time"
 
-	"authz-sdk/authn"
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/safewindow"
-	"authz-sdk/sdkerr"
-	"authz-sdk/ticket"
-	"authz-sdk/transition"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/safewindow"
+	"github.com/watertreestar/authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/ticket"
+	"github.com/watertreestar/authz-sdk/transition"
 )
 
 const EnrollmentScene = "trusted-device.enroll"

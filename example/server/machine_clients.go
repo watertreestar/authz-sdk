@@ -14,15 +14,15 @@ import (
 	"sync"
 	"time"
 
-	core "authz-sdk"
-	"authz-sdk/authn"
-	"authz-sdk/authn/lifetime"
-	"authz-sdk/clientassertion"
-	"authz-sdk/credential"
-	"authz-sdk/credential/apikey"
-	"authz-sdk/jose"
-	"authz-sdk/keyring"
-	"authz-sdk/middleware/httpauth"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn/lifetime"
+	"github.com/watertreestar/authz-sdk/clientassertion"
+	"github.com/watertreestar/authz-sdk/credential"
+	"github.com/watertreestar/authz-sdk/credential/apikey"
+	"github.com/watertreestar/authz-sdk/jose"
+	"github.com/watertreestar/authz-sdk/keyring"
+	"github.com/watertreestar/authz-sdk/middleware/httpauth"
 )
 
 // Machine-client data are host-owned; key/replay reads share their own lock so

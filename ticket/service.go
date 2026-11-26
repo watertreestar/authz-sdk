@@ -6,9 +6,9 @@ import (
 	"reflect"
 	"time"
 
-	"authz-sdk/audit"
-	"authz-sdk/sdkerr"
-	"authz-sdk/transition"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/transition"
 )
 
 // Plan is trusted internal state. Save Next plus Events atomically, after

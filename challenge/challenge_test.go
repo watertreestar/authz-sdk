@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/replay"
+	"github.com/watertreestar/authz-sdk/replay"
 )
 
 func TestReplayConsumerBindsAndConsumesTicket(t *testing.T) {

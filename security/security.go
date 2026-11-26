@@ -8,16 +8,16 @@ import (
 	"slices"
 	"time"
 
-	core "authz-sdk"
-	"authz-sdk/accountsystem"
-	"authz-sdk/authn"
-	"authz-sdk/embedded"
-	"authz-sdk/loginflow"
-	"authz-sdk/middleware/httpauth"
-	"authz-sdk/safewindow"
-	"authz-sdk/sdkerr"
-	"authz-sdk/security/policy"
-	"authz-sdk/sharing"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/accountsystem"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/embedded"
+	"github.com/watertreestar/authz-sdk/loginflow"
+	"github.com/watertreestar/authz-sdk/middleware/httpauth"
+	"github.com/watertreestar/authz-sdk/safewindow"
+	"github.com/watertreestar/authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/security/policy"
+	"github.com/watertreestar/authz-sdk/sharing"
 )
 
 func Public() policy.Policy                             { return policy.Public() }

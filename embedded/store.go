@@ -5,9 +5,9 @@ import (
 	"reflect"
 	"time"
 
-	"authz-sdk/audit"
-	"authz-sdk/ticket"
-	"authz-sdk/transition"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/ticket"
+	"github.com/watertreestar/authz-sdk/transition"
 )
 
 type Query struct {

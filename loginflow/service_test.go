@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/accountsystem"
-	"authz-sdk/authn"
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/oauthflow"
+	"github.com/watertreestar/authz-sdk/accountsystem"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/oauthflow"
 )
 
 type serviceTestAuthenticator struct{}

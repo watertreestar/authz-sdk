@@ -4,8 +4,8 @@
 package oauthflow
 
 import (
-	"authz-sdk/authn/loginstate"
 	"context"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
 	"time"
 )
 

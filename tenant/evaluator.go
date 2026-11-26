@@ -1,19 +1,19 @@
 package tenant
 
 import (
-	authn "authz-sdk/authn"
-	resourcecore "authz-sdk/resource"
 	"context"
 	"errors"
 	"fmt"
+	authn "github.com/watertreestar/authz-sdk/authn"
+	resourcecore "github.com/watertreestar/authz-sdk/resource"
 	"sort"
 	"strings"
 	"time"
 
-	core "authz-sdk"
+	core "github.com/watertreestar/authz-sdk"
 
-	authorization "authz-sdk/authz"
-	"authz-sdk/sdkerr"
+	authorization "github.com/watertreestar/authz-sdk/authz"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 type Evaluator struct {

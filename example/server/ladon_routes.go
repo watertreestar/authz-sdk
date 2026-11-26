@@ -1,15 +1,15 @@
 package server
 
 import (
-	core "authz-sdk"
-	"authz-sdk/authn"
-	authzladon "authz-sdk/authz/ladon"
-	"authz-sdk/grant"
-	gateway "authz-sdk/middleware/gin"
-	"authz-sdk/resource"
 	"github.com/gin-gonic/gin"
 	"github.com/ory/ladon"
 	"github.com/ory/ladon/manager/memory"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn"
+	authzladon "github.com/watertreestar/authz-sdk/authz/ladon"
+	"github.com/watertreestar/authz-sdk/grant"
+	gateway "github.com/watertreestar/authz-sdk/middleware/gin"
+	"github.com/watertreestar/authz-sdk/resource"
 	"net/http"
 )
 

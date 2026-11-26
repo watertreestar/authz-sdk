@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	root "authz-sdk"
-	"authz-sdk/authn"
-	"authz-sdk/credential"
+	root "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/credential"
 )
 
 type keyStore struct {

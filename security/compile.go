@@ -5,16 +5,16 @@ import (
 	"fmt"
 	"net/http"
 
-	core "authz-sdk"
-	"authz-sdk/authn"
-	authorization "authz-sdk/authz"
-	"authz-sdk/embedded"
-	"authz-sdk/middleware/httpauth"
-	"authz-sdk/resource"
-	"authz-sdk/safewindow"
-	"authz-sdk/sdkerr"
-	"authz-sdk/security/policy"
-	"authz-sdk/sharing"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn"
+	authorization "github.com/watertreestar/authz-sdk/authz"
+	"github.com/watertreestar/authz-sdk/embedded"
+	"github.com/watertreestar/authz-sdk/middleware/httpauth"
+	"github.com/watertreestar/authz-sdk/resource"
+	"github.com/watertreestar/authz-sdk/safewindow"
+	"github.com/watertreestar/authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/security/policy"
+	"github.com/watertreestar/authz-sdk/sharing"
 )
 
 // Compile validates a declaration before route registration. The resulting

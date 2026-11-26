@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/challenge"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/challenge"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 func TestProofAuthenticatorsProduceTrustedEvidence(t *testing.T) {

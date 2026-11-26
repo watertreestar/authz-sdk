@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/credential"
-	passwordcrypto "authz-sdk/credential/password"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/credential"
+	passwordcrypto "github.com/watertreestar/authz-sdk/credential/password"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 type passwordResolverStub struct {

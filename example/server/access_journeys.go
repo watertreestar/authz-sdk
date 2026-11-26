@@ -1,15 +1,15 @@
 package server
 
 import (
-	core "authz-sdk"
-	"authz-sdk/appreg"
-	"authz-sdk/authn"
-	"authz-sdk/authn/lifetime"
-	"authz-sdk/delegation"
-	"authz-sdk/jose"
-	"authz-sdk/keyring"
-	"authz-sdk/resource"
 	"context"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/appreg"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn/lifetime"
+	"github.com/watertreestar/authz-sdk/delegation"
+	"github.com/watertreestar/authz-sdk/jose"
+	"github.com/watertreestar/authz-sdk/keyring"
+	"github.com/watertreestar/authz-sdk/resource"
 	"net/http"
 	"strings"
 	"time"

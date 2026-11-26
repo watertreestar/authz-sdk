@@ -2,8 +2,8 @@
 package recovery
 
 import (
-	"authz-sdk/audit"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 	"strings"
 	"time"
 )

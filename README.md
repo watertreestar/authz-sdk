@@ -23,6 +23,22 @@
 
 完整能力、使用场景和接入示例请阅读：[SDK 功能总览与场景指南](SDK-功能总览与场景指南.md)。OIDC 的支持子集、可信接口契约和宿主接入边界见 [OIDC 协议核心](docs/security/OIDC协议核心与宿主集成.md)。
 
+## 安装
+
+Go module 为 `github.com/watertreestar/authz-sdk`，仓库地址为 [watertreestar/authz-sdk](https://github.com/watertreestar/authz-sdk)。尚未发布版本标签时可使用主分支，Go 会将解析出的提交记录为伪版本：
+
+```bash
+go get github.com/watertreestar/authz-sdk@main
+```
+
+根包名为 `authz`：
+
+```go
+import authz "github.com/watertreestar/authz-sdk"
+```
+
+若仓库为私有，使用方需先为 Git 配置有权访问该仓库的凭据，并将模块路径加入自己的 `GOPRIVATE`，保留已有配置。`GOPRIVATE` 控制模块代理和校验服务的使用，不授予仓库访问权限。
+
 ## 设计边界
 
 SDK 负责：
@@ -54,7 +70,7 @@ SDK 负责：
 
 ## 当前 API 契约
 
-身份、资源和决策仅使用 `authn.Principal`、`resource.Resource`、`authorization.Decision`（`authz-sdk/authz`）。完整契约与导入示例见 [无兼容层 API 契约](docs/security/无兼容层API契约.md)。认证强度和方法仅来自 Evidence；凭证边界零值拒绝空集合，不自动接受旧格式。
+身份、资源和决策仅使用 `authn.Principal`、`resource.Resource`、`authorization.Decision`（`github.com/watertreestar/authz-sdk/authz`）。完整契约与导入示例见 [无兼容层 API 契约](docs/security/无兼容层API契约.md)。认证强度和方法仅来自 Evidence；凭证边界零值拒绝空集合，不自动接受旧格式。
 
 ## 核心包
 
@@ -226,4 +242,4 @@ go test '-coverprofile=coverage.out' ./...
 
 安全迁移：`AuthorizationPipeline.Authorize` 已删除，管线仅实现 `SecurityAuthorizer`，必须调用 `AuthorizeSecurity` 或 `RequireSecurity` / `RequireSecurityWithConstraints`；HTTP 安全路由必须接收可信认证结果的完整 `SecurityContext`，已删除 Principal-only 中间件与上下文 API。详见[宿主接入指南](docs/security/宿主接入指南.md)。
 
-依赖最低 Go 版本为 1.26；生产构建必须使用受支持且已修复安全公告的最新补丁版本（本轮扫描要求至少 Go 1.26.10）。统一模型见 [无兼容层 API 契约](docs/security/无兼容层API契约.md)。正式发布前需由维护者确定真实 module 地址及版本策略，当前保留 `authz-sdk`，不臆造发布路径。
+依赖最低 Go 版本为 1.26；生产构建必须使用受支持且已修复安全公告的最新补丁版本（本轮扫描要求至少 Go 1.26.10）。统一模型见 [无兼容层 API 契约](docs/security/无兼容层API契约.md)。module 地址为 `github.com/watertreestar/authz-sdk`；稳定版本与后续主版本策略见 [发布前检查清单](docs/review/发布前检查清单.md)。

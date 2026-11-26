@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strings"
 
-	core "authz-sdk"
-	"authz-sdk/authn"
-	"authz-sdk/resource"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/resource"
 )
 
 type workspaceRole struct {

@@ -1,8 +1,8 @@
 package server
 
 import (
-	"authz-sdk/relationship"
-	"authz-sdk/resource"
+	"github.com/watertreestar/authz-sdk/relationship"
+	"github.com/watertreestar/authz-sdk/resource"
 	"net/http"
 )
 

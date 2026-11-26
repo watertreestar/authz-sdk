@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"time"
 
-	"authz-sdk/authn"
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/safewindow"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/safewindow"
 )
 
 func ExampleOpenSafe() {

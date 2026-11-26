@@ -1,12 +1,12 @@
 package gin
 
 import (
-	"authz-sdk/authn"
-	authorization "authz-sdk/authz"
-	"authz-sdk/middleware/httpauth"
-	resourcecore "authz-sdk/resource"
 	"context"
 	"errors"
+	"github.com/watertreestar/authz-sdk/authn"
+	authorization "github.com/watertreestar/authz-sdk/authz"
+	"github.com/watertreestar/authz-sdk/middleware/httpauth"
+	resourcecore "github.com/watertreestar/authz-sdk/resource"
 	"net/http"
 	"net/http/httptest"
 	"testing"

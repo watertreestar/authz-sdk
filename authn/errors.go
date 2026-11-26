@@ -1,6 +1,6 @@
 package authn
 
-import "authz-sdk/sdkerr"
+import "github.com/watertreestar/authz-sdk/sdkerr"
 
 var (
 	ErrNoCredentials             = sdkerr.New(sdkerr.CodeAuthNoCredentials, sdkerr.ClassUnauthenticated, "no credentials")

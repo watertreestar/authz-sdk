@@ -5,11 +5,11 @@ import (
 	"reflect"
 	"time"
 
-	"authz-sdk/audit"
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/safewindow"
-	"authz-sdk/ticket"
-	"authz-sdk/transition"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/safewindow"
+	"github.com/watertreestar/authz-sdk/ticket"
+	"github.com/watertreestar/authz-sdk/transition"
 )
 
 type Query struct {

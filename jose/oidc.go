@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"authz-sdk/keyring"
+	"github.com/watertreestar/authz-sdk/keyring"
 )
 
 // IDTokenClaims is a separate OIDC profile, deliberately not TokenIdentity.

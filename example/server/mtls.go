@@ -1,12 +1,12 @@
 package server
 
 import (
-	"authz-sdk/authn"
-	"authz-sdk/middleware/httpauth"
 	"context"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/middleware/httpauth"
 	"net/http"
 	"sync"
 	"time"

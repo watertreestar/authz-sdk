@@ -4,10 +4,10 @@ import (
 	"context"
 	"time"
 
-	"authz-sdk/authn"
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/oauthflow"
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/oauthflow"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 // AccountSystem is implemented by accountsystem.System. Validation must reject

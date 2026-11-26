@@ -1,6 +1,6 @@
 package tenant
 
-import authorization "authz-sdk/authz"
+import authorization "github.com/watertreestar/authz-sdk/authz"
 
 // State is a serializable authorization aggregate snapshot.
 // Transition functions always clone their input and never mutate it.

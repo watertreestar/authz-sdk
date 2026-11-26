@@ -1,11 +1,11 @@
 package authz
 
 import (
-	authn "authz-sdk/authn"
-	"authz-sdk/authn/lifetime"
-	"authz-sdk/sdkerr"
 	"context"
 	"fmt"
+	authn "github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn/lifetime"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 	"reflect"
 	"slices"
 	"strings"

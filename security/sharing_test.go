@@ -7,14 +7,14 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/authn"
-	"authz-sdk/middleware/httpauth"
-	"authz-sdk/resource"
-	"authz-sdk/security"
-	"authz-sdk/security/policy"
-	"authz-sdk/sharing"
-	"authz-sdk/ticket"
-	"authz-sdk/transition"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/middleware/httpauth"
+	"github.com/watertreestar/authz-sdk/resource"
+	"github.com/watertreestar/authz-sdk/security"
+	"github.com/watertreestar/authz-sdk/security/policy"
+	"github.com/watertreestar/authz-sdk/sharing"
+	"github.com/watertreestar/authz-sdk/ticket"
+	"github.com/watertreestar/authz-sdk/transition"
 )
 
 type shareStore struct{ state sharing.Snapshot }

@@ -7,11 +7,11 @@ import (
 	"strings"
 	"time"
 
-	core "authz-sdk"
-	"authz-sdk/audit"
-	"authz-sdk/authn"
-	resourcecore "authz-sdk/resource"
-	"authz-sdk/sdkerr"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/authn"
+	resourcecore "github.com/watertreestar/authz-sdk/resource"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 var (

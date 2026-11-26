@@ -1,6 +1,6 @@
 package refresh
 
-import "authz-sdk/audit"
+import "github.com/watertreestar/authz-sdk/audit"
 
 func (e Event) AuditEvent() audit.Event {
 	outcome := audit.OutcomeSuccess

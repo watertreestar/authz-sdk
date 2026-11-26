@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/authn/lifetime"
-	"authz-sdk/credential"
-	"authz-sdk/credential/apikey"
+	"github.com/watertreestar/authz-sdk/authn/lifetime"
+	"github.com/watertreestar/authz-sdk/credential"
+	"github.com/watertreestar/authz-sdk/credential/apikey"
 )
 
 type keys struct{ available bool }

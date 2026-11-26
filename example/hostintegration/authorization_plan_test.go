@@ -6,11 +6,11 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	authz "authz-sdk"
-	"authz-sdk/authn"
-	authorization "authz-sdk/authz"
-	"authz-sdk/middleware/httpauth"
-	"authz-sdk/resource"
+	authz "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn"
+	authorization "github.com/watertreestar/authz-sdk/authz"
+	"github.com/watertreestar/authz-sdk/middleware/httpauth"
+	"github.com/watertreestar/authz-sdk/resource"
 )
 
 type planAuthorizer struct{}

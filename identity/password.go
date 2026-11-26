@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"authz-sdk/authn"
-	"authz-sdk/credential"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/credential"
 )
 
 type SnapshotPasswordResolver struct {

@@ -8,13 +8,13 @@ import (
 	"testing"
 	"time"
 
-	root "authz-sdk"
-	"authz-sdk/accountsystem"
-	"authz-sdk/authn"
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/jose"
-	"authz-sdk/keyring"
-	"authz-sdk/middleware/httpauth"
+	root "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/accountsystem"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/jose"
+	"github.com/watertreestar/authz-sdk/keyring"
+	"github.com/watertreestar/authz-sdk/middleware/httpauth"
 )
 
 // This journey shares issuer, signing keys, tenant, application, client and

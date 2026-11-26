@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"authz-sdk/authn/loginstate"
-	"authz-sdk/jose"
-	"authz-sdk/keyring"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	"github.com/watertreestar/authz-sdk/jose"
+	"github.com/watertreestar/authz-sdk/keyring"
 )
 
 func TestRevocationImmediatelyRejectsNewOnlineChecksButNotCompletedWork(t *testing.T) {

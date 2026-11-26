@@ -1,9 +1,9 @@
 package jose
 
 import (
-	root "authz-sdk"
-	"authz-sdk/authn"
-	"authz-sdk/authn/loginstate"
+	root "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
 )
 
 // RequiresUserSession reports server-enforced strict mode, not a token claim.

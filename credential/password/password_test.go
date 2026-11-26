@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"authz-sdk/credential"
+	"github.com/watertreestar/authz-sdk/credential"
 )
 
 type pepperStore struct {

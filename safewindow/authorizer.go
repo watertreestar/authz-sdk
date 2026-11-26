@@ -5,13 +5,13 @@ import (
 	"errors"
 	"time"
 
-	core "authz-sdk"
-	"authz-sdk/audit"
-	"authz-sdk/authn"
-	"authz-sdk/authn/loginstate"
-	authorization "authz-sdk/authz"
-	"authz-sdk/resource"
-	"authz-sdk/sdkerr"
+	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/audit"
+	"github.com/watertreestar/authz-sdk/authn"
+	"github.com/watertreestar/authz-sdk/authn/loginstate"
+	authorization "github.com/watertreestar/authz-sdk/authz"
+	"github.com/watertreestar/authz-sdk/resource"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 type Query struct {

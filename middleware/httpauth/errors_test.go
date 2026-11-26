@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"testing"
 
-	"authz-sdk/sdkerr"
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 func TestMapError(t *testing.T) {

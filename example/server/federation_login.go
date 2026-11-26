@@ -5,11 +5,11 @@ import (
 	"net/http"
 	"time"
 
-	"authz-sdk/authn"
-	sessionstate "authz-sdk/authn/session"
-	"authz-sdk/challenge"
-	"authz-sdk/federation"
-	"authz-sdk/federation/oidcclient"
+	"github.com/watertreestar/authz-sdk/authn"
+	sessionstate "github.com/watertreestar/authz-sdk/authn/session"
+	"github.com/watertreestar/authz-sdk/challenge"
+	"github.com/watertreestar/authz-sdk/federation"
+	"github.com/watertreestar/authz-sdk/federation/oidcclient"
 )
 
 const federationCookie = "__Host-federation_session"
