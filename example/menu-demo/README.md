@@ -71,7 +71,7 @@ go vet ./example/menu-demo
 
 ## 管理授权 SDK 接入说明
 
-仓库新增的 [`signet`](../../signet) 提供更严格的管理范围、可授予/撤销边界和共享角色影响检查，见 [管理授权使用文档](../../docs/security/administrative-authorization.md)。本页面目前仍使用 `roles.go` 的简化工作区管理逻辑，**没有自动接入 signet**；自定义角色一旦获得工作区管理功能，其管理边界仍较宽，不应直接用于生产。可执行安全接入示例见 `signet/example_test.go`。
+仓库新增的 [`signet`](../../signet) 提供更严格的管理范围、可授予/撤销边界和共享角色影响检查，见 [管理授权使用文档](../../docs/security/管理授权与角色成员权限.md)。本页面目前仍使用 `roles.go` 的简化工作区管理逻辑，**没有自动接入 signet**；自定义角色一旦获得工作区管理功能，其管理边界仍较宽，不应直接用于生产。可执行安全接入示例见 `signet/example_test.go`。
 
 ## 演示边界
 

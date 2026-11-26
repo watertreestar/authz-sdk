@@ -8,7 +8,7 @@
 
 模型收敛决策：稳定业务标识使用 `Account.ID`，外部 OpenID 使用 `IdentityBinding`；不增加语义重复的 `ParentID`。静态成员关系使用 Role，动态/嵌套组使用 ReBAC Tuple/Rewrite，因此不再引入独立 Group 聚合。RunAs 保持同租户，跨租户应用访问必须使用双方显式批准的 AppGrant。Gin 可选 `middleware/gin.Router` 同步注册路由、授权中间件和 API 权限元数据，也保留宿主手动注册方式。
 
-当前实现不保留历史兼容层：身份统一 authn.Principal，资源统一 resource.Resource，决策统一 authz.Decision；AuthResult 只携带 SecurityContext、状态、审计与错误，委托统一 delegation.Grant。详见 docs/security/canonical-api.md。
+当前实现不保留历史兼容层：身份统一 authn.Principal，资源统一 resource.Resource，决策统一 authz.Decision；AuthResult 只携带 SecurityContext、状态、审计与错误，委托统一 delegation.Grant。详见 docs/security/无兼容层API契约.md。
 
 > 本文包含长期 IAM 蓝图和当前 SDK 设计。当前已经实现的功能、适用场景和接入方式以[SDK 功能总览与场景指南](SDK-功能总览与场景指南.md)为准。
 

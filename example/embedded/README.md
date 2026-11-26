@@ -1,6 +1,6 @@
 # 受限 iframe 握手示例
 
-[parent.js](parent.js) 运行在外部系统 A；[frame.js](frame.js) 运行在使用本 SDK 的 B 公开 bootstrap。两个无依赖 ES module 对应 [受限嵌入协议 v1](../../docs/security/embedded-protocol.md)，需要 HTTPS、Web Crypto 和支持 AbortSignal.any 的现代浏览器。
+[parent.js](parent.js) 运行在外部系统 A；[frame.js](frame.js) 运行在使用本 SDK 的 B 公开 bootstrap。两个无依赖 ES module 对应 [受限嵌入协议 v1](../../docs/security/受限嵌入票据协议.md)，需要 HTTPS、Web Crypto 和支持 AbortSignal.any 的现代浏览器。
 
 A 页面接入：
 

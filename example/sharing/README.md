@@ -2,7 +2,7 @@
 
 这个示例接入本系统 B：A 只需提供 iframe URL，没有 A 后端、应用密钥、用户登录 Cookie 或 SSO。支持完全匿名公开视图、长期分享密钥直接访问，以及长期密钥换短凭据。只读为默认策略。
 
-`handlers.go` 是可编译的宿主 HTTP 适配器，`viewer.js` 是运行在 B 页面里的 ES module；不启动服务器、不包含生产 Store 或管理界面。测试中的内存存储仅用于验证。领域协议和存储要求见 [公开发布与分享](../../docs/security/public-sharing.md)，权限如何批准见 [权限授予案例](../../docs/security/embed-permission-grants.md)。
+`handlers.go` 是可编译的宿主 HTTP 适配器，`viewer.js` 是运行在 B 页面里的 ES module；不启动服务器、不包含生产 Store 或管理界面。测试中的内存存储仅用于验证。领域协议和存储要求见 [公开发布与分享](../../docs/security/匿名访问公开发布与长期分享凭据.md)，权限如何批准见 [权限授予案例](../../docs/security/嵌入与分享权限申请和授予.md)。
 
 ## B 后端接入
 

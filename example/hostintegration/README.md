@@ -5,7 +5,7 @@
 - 所有假 Provider、CAS 和状态容器只存在于 `_test.go`，不能被生产代码导入。
 - HTTP 示例只使用 `httptest` 调用 Decoder、Writer 或 Middleware；路由、监听端口、TLS 和部署仍由宿主负责。
 - 示例中的内存 CAS 仅展示提交顺序与冲突结果，不代表数据库事务、跨节点一致性或 Outbox 实现。
-- 生产接入必须按照 [`Provider 实现指南`](../../docs/security/provider-implementation-guide.md) 完成并发、故障、轮换及多节点验收。
+- 生产接入必须按照 [`Provider 实现指南`](../../docs/security/提供方实现指南.md) 完成并发、故障、轮换及多节点验收。
 
 ## 十二项能力完整旅程
 
@@ -24,7 +24,7 @@
 11. 宿主自有管理 UI 路由；
 12. 宿主 Replay Provider Contract Test。
 
-完整场景、接线顺序和生产替换要求见 [`十二项能力 E2E 使用指南`](../../docs/security/twelve-capabilities-e2e.md)。
+完整场景、接线顺序和生产替换要求见 [`十二项能力 E2E 使用指南`](../../docs/security/十二项能力端到端使用指南.md)。
 
 运行示例：
 

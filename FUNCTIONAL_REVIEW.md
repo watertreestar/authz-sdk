@@ -1,6 +1,6 @@
 # IAM 授权集成功能审查
 
-> 最终复审（2026-10-29）：IAM 授权核心已完成闭环。在租户 RBAC/ABAC、`EffectModify`、Delegation/RunAs 基础上，当前还包括统一资源选择器、完整 ReBAC、Federation 账号链接/合并、OAuth Consent 范围约束和稳定审计。最终证据见 [IAM SDK 最终闭环说明](docs/security/iam-final-closure.md) 与 [实施清单](docs/review/IAM-SDK-设计方案剩余差异实施清单.md)。
+> 最终复审（2026-10-29）：IAM 授权核心已完成闭环。在租户 RBAC/ABAC、`EffectModify`、Delegation/RunAs 基础上，当前还包括统一资源选择器、完整 ReBAC、Federation 账号链接/合并、OAuth Consent 范围约束和稳定审计。最终证据见 [IAM SDK 最终闭环说明](docs/security/IAM最终闭环说明.md) 与 [实施清单](docs/review/IAM-SDK-设计方案剩余差异实施清单.md)。
 
 复审确认：Modify 策略必须携带合法约束；Tenant/Project 冲突、Field Allow 空交集均关闭失败；Actor 与 Subject 的约束按 AND 合并；可选 `DelegationAccessEvaluator` 会在授权阶段再次检查 Grant 的 Scope 与资源边界。SDK 只返回 Decision 和 AuditEvents，不执行数据库查询或审计写入。
 
@@ -20,9 +20,9 @@
 - Federation 账号链接/合并与 OAuth Consent 的最小权限约束；
 - 合规效果和权限变更、高风险操作的审计聚合。
 
-认证、凭证和 Token 能力的独立审查见[凭证与 Token 实现审查](docs/security/implementation-review.md)。
+认证、凭证和 Token 能力的独立审查见[凭证与 Token 实现审查](docs/security/凭证与令牌实现审查.md)。
 
-当前安全上下文设计还覆盖 `SecurityContext`、Step-up、凭证 Scope/Audience、Subject/Actor 双重授权和 Session 副作用意图；详细设计见[安全上下文与增强认证设计](docs/security/step-up-and-security-context.md)。
+当前安全上下文设计还覆盖 `SecurityContext`、Step-up、凭证 Scope/Audience、Subject/Actor 双重授权和 Session 副作用意图；详细设计见[安全上下文与增强认证设计](docs/security/安全上下文与增强认证设计.md)。
 
 ## 架构结论
 

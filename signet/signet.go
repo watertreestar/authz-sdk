@@ -1,6 +1,6 @@
 // Package signet authorizes changes to tenant roles and assignments.
 // It is a pure planning layer; trusted authority loading and atomic persistence
-// are the host's responsibility. See docs/security/administrative-authorization.md.
+// are the host's responsibility. See docs/security/管理授权与角色成员权限.md.
 package signet
 
 import (

@@ -2,11 +2,11 @@
 
 ## 免登录公开与分享示例
 
-[sharing](sharing/README.md) 提供可编译的 HTTP 适配器和 B 页面浏览器模块，支持匿名只读仪表盘、长期分享链接及短凭据兑换；外部系统只放 iframe，无需后端或 SSO。示例不启动服务、不提供生产存储。权限来源与批准流程见 [权限授予案例](../docs/security/embed-permission-grants.md)。
+[sharing](sharing/README.md) 提供可编译的 HTTP 适配器和 B 页面浏览器模块，支持匿名只读仪表盘、长期分享链接及短凭据兑换；外部系统只放 iframe，无需后端或 SSO。示例不启动服务、不提供生产存储。权限来源与批准流程见 [权限授予案例](../docs/security/嵌入与分享权限申请和授予.md)。
 
 ## 受限嵌入接入示例
 
-[embedded](embedded/README.md) 提供外部父页面和本系统 iframe 的 ES module，覆盖 S256 握手、一次性启动码兑换及内存 grant 请求。配套 [协议文档](../docs/security/embedded-protocol.md) 说明宿主端点与存储契约；示例不启动服务、不内置应用凭据。
+[embedded](embedded/README.md) 提供外部父页面和本系统 iframe 的 ES module，覆盖 S256 握手、一次性启动码兑换及内存 grant 请求。配套 [协议文档](../docs/security/受限嵌入票据协议.md) 说明宿主端点与存储契约；示例不启动服务、不内置应用凭据。
 
 ## 菜单选择与权限配置网页 Demo
 

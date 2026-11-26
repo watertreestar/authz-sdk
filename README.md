@@ -1,6 +1,6 @@
 # authz-sdk
 
-> 2026-10-30：IAM SDK 已完成 P0/P1/P2 二次复审复验。当前包括 OAuth 真实 AuthTime/AMR/Assurance、Public/Confidential Refresh 绑定、HTTP HMAC 真实请求签名、Cookie/CSRF、防撤销绕过的 AppGrant Token、组合授权管线、主体生命周期策略与可回滚的 Gin 路由权限注册。证据见 [二次复审审计](docs/review/IAM-SDK-设计方案二次复审审计.md) 和 [修复任务](docs/tasks/iam-design-reconciliation/README.md)。
+> 2026-10-30：IAM SDK 已完成 P0/P1/P2 二次复审复验。当前包括 OAuth 真实 AuthTime/AMR/Assurance、Public/Confidential Refresh 绑定、HTTP HMAC 真实请求签名、Cookie/CSRF、防撤销绕过的 AppGrant Token、组合授权管线、主体生命周期策略与可回滚的 Gin 路由权限注册。证据见 [二次复审审计](docs/review/IAM-SDK-设计方案二次复审审计.md) 和 [修复任务](docs/tasks/iam-design-reconciliation/IAM设计复审修复任务.md)。
 
 主要领域包：
 
@@ -21,7 +21,7 @@
 
 `authz-sdk` 是一个面向 Go 宿主系统的认证与授权领域 SDK。它提供凭证密码学、认证编排、Token、权限注册、多租户授权、应用安装与委托等模型和状态机，但不启动 HTTP 服务，也不直接访问数据库、Redis、文件系统或远程服务。
 
-完整能力、使用场景和接入示例请阅读：[SDK 功能总览与场景指南](SDK-功能总览与场景指南.md)。OIDC 的支持子集、可信接口契约和宿主接入边界见 [OIDC 协议核心](docs/security/oidc.md)。
+完整能力、使用场景和接入示例请阅读：[SDK 功能总览与场景指南](SDK-功能总览与场景指南.md)。OIDC 的支持子集、可信接口契约和宿主接入边界见 [OIDC 协议核心](docs/security/OIDC协议核心与宿主集成.md)。
 
 ## 设计边界
 
@@ -54,25 +54,25 @@ SDK 负责：
 
 ## 当前 API 契约
 
-身份、资源和决策仅使用 `authn.Principal`、`resource.Resource`、`authorization.Decision`（`authz-sdk/authz`）。完整契约与导入示例见 [无兼容层 API 契约](docs/security/canonical-api.md)。认证强度和方法仅来自 Evidence；凭证边界零值拒绝空集合，不自动接受旧格式。
+身份、资源和决策仅使用 `authn.Principal`、`resource.Resource`、`authorization.Decision`（`authz-sdk/authz`）。完整契约与导入示例见 [无兼容层 API 契约](docs/security/无兼容层API契约.md)。认证强度和方法仅来自 Evidence；凭证边界零值拒绝空集合，不自动接受旧格式。
 
 ## 核心包
 
 | 包 | 能力 |
 |---|---|
-| 根包 `authz` | Registry、M2M、Token 接口、Token Exchange、通用授权协议、[组合与批量鉴权](docs/security/composed-authorization.md) |
+| 根包 `authz` | Registry、M2M、Token 接口、Token Exchange、通用授权协议、[组合与批量鉴权](docs/security/组合与批量鉴权.md) |
 | `authn` | Principal、安全上下文、Session/Bearer/API Key/mTLS/HMAC/OIDC/TOTP/WebAuthn/SMS 认证器、认证编排和 Step-up |
-| `accountsystem` | 用户端/管理端等多账号体系、内部身份隔离、独立认证/授权入口；[接入文档](docs/security/account-systems.md) |
-| `security` | 统一装配、Public/Optional/Require/Anonymous/Shared/Embedded 路由策略、组合鉴权与 Safe 场景；[接入文档](docs/security/declarative-routes.md) |
+| `accountsystem` | 用户端/管理端等多账号体系、内部身份隔离、独立认证/授权入口；[接入文档](docs/security/多账号体系.md) |
+| `security` | 统一装配、Public/Optional/Require/Anonymous/Shared/Embedded 路由策略、组合鉴权与 Safe 场景；[接入文档](docs/security/统一装配与声明式路由安全.md) |
 | `authn/lifetime` | 多层凭证与 Token 生命周期策略交集、SubjectCredentialPolicy、Remember Me 固定期限选择 |
-| `loginflow` | 原子登录/刷新/撤销、账号体系绑定的 Service、终端查询与退出其他设备；[接入文档](docs/security/session-management.md) |
-| `restriction` | 按应用/业务/等级封禁、定时解除、Subject/Actor 授权装饰器；[接入文档](docs/security/business-restrictions.md) |
-| `safewindow` | 按场景的二次验证窗口、OpenSafe/CheckSafe/CloseSafe、真实证明与会话绑定；[接入文档](docs/security/safe-windows.md) |
-| `ticket` | 通用一次性业务票据、精确用途/资源绑定、原子消费和撤销；[接入文档](docs/security/business-tickets.md) |
-| `embedded` | 应用资格与资源范围检查、一次性启动码、短时嵌入授权、逐请求校验及撤销；[协议](docs/security/embedded-protocol.md) |
-| `sharing` | 匿名公开视图、默认只读、长期分享密钥及缩权短凭据、暂停/恢复/轮换/撤销；[接入文档](docs/security/public-sharing.md) |
-| `trusteddevice` | 新鲜二次验证登记、设备凭据校验、秘密隔离的列表与撤销、风险信号；[接入文档](docs/security/trusted-devices.md) |
-| `events` | 已提交 Outbox 订阅、过滤、持久回执、租约和重试；[接入文档](docs/security/event-subscriptions.md) |
+| `loginflow` | 原子登录/刷新/撤销、账号体系绑定的 Service、终端查询与退出其他设备；[接入文档](docs/security/会话管理终端查询与记住我.md) |
+| `restriction` | 按应用/业务/等级封禁、定时解除、Subject/Actor 授权装饰器；[接入文档](docs/security/业务应用与等级封禁.md) |
+| `safewindow` | 按场景的二次验证窗口、OpenSafe/CheckSafe/CloseSafe、真实证明与会话绑定；[接入文档](docs/security/场景化二次验证窗口.md) |
+| `ticket` | 通用一次性业务票据、精确用途/资源绑定、原子消费和撤销；[接入文档](docs/security/通用业务票据.md) |
+| `embedded` | 应用资格与资源范围检查、一次性启动码、短时嵌入授权、逐请求校验及撤销；[协议](docs/security/受限嵌入票据协议.md) |
+| `sharing` | 匿名公开视图、默认只读、长期分享密钥及缩权短凭据、暂停/恢复/轮换/撤销；[接入文档](docs/security/匿名访问公开发布与长期分享凭据.md) |
+| `trusteddevice` | 新鲜二次验证登记、设备凭据校验、秘密隔离的列表与撤销、风险信号；[接入文档](docs/security/可信设备.md) |
+| `events` | 已提交 Outbox 订阅、过滤、持久回执、租约和重试；[接入文档](docs/security/已提交事件订阅.md) |
 | `credential` | 通用凭证模型和不可变生命周期状态机 |
 | `credential/password` | Argon2id、Pepper 和重哈希判断 |
 | `credential/apikey` | API Key、Client Secret、HMAC 摘要和接口适配器 |
@@ -80,7 +80,7 @@ SDK 负责：
 | `keyring` | 不含私钥的签名密钥元数据状态机 |
 | `jose` | Ed25519/EdDSA、RSA/RS256 JWT、独立 ID Token、公钥 JWK/JWKS |
 | `tenant` | 多租户、项目、角色、策略、授权计算和状态机 |
-| `signet` | 管理授权边界、角色/分配变更分析、继承影响与提交重检查；[使用文档](docs/security/administrative-authorization.md) |
+| `signet` | 管理授权边界、角色/分配变更分析、继承影响与提交重检查；[使用文档](docs/security/管理授权与角色成员权限.md) |
 | `appreg` | 应用注册、安装、范围、委托和 AppGrant 约束发证 |
 | `identity` | Account、IdentityBinding、密码身份投影和生命周期状态机 |
 | `authn/session` | Session 创建、轮换、撤销和效果应用纯状态机 |
@@ -102,7 +102,7 @@ SDK 负责：
 
 ## 快速示例：声明权限
 
-HTTP 服务可从 [统一装配与三框架路由接入](docs/security/declarative-routes.md) 开始。被外部页面嵌入时，参见 [访问方式选型](docs/security/embedded-access.md)：免登录仪表盘及无需外部后端的 iframe 使用 [公开发布与分享](docs/security/public-sharing.md) 和 [接入示例](example/sharing/README.md)；需要验证外部应用的场景使用 [受限嵌入协议](docs/security/embedded-protocol.md) 与 [iframe 握手示例](example/embedded/README.md)。权限来源与申请过程见 [权限授予案例](docs/security/embed-permission-grants.md)。
+HTTP 服务可从 [统一装配与三框架路由接入](docs/security/统一装配与声明式路由安全.md) 开始。被外部页面嵌入时，参见 [访问方式选型](docs/security/外部嵌入访问方式选型.md)：免登录仪表盘及无需外部后端的 iframe 使用 [公开发布与分享](docs/security/匿名访问公开发布与长期分享凭据.md) 和 [接入示例](example/sharing/README.md)；需要验证外部应用的场景使用 [受限嵌入协议](docs/security/受限嵌入票据协议.md) 与 [iframe 握手示例](example/embedded/README.md)。权限来源与申请过程见 [权限授予案例](docs/security/嵌入与分享权限申请和授予.md)。
 
 ```go
 registry := authz.NewRegistry()
@@ -181,34 +181,34 @@ JWT 默认只支持非对称 EdDSA 和 RS256，不实现或接受 `none`、HS256
 
 ## 多账号体系
 
-`accountsystem` 支持同一应用中的 `user`、`admin`、`merchant` 等账号体系。每个体系配置独立认证器和授权管线；同名本地账号通过规范内部身份 ID 区分，复用现有 Session、JWT、Refresh 和撤销流程。`System` 可直接传入 HTTP/Gin 认证中间件，并用于应用服务授权。浏览器可使用不同 Cookie 名同时登录；账号体系名称本身不授予角色权限。见 [多账号接入与迁移](docs/security/account-systems.md)。
+`accountsystem` 支持同一应用中的 `user`、`admin`、`merchant` 等账号体系。每个体系配置独立认证器和授权管线；同名本地账号通过规范内部身份 ID 区分，复用现有 Session、JWT、Refresh 和撤销流程。`System` 可直接传入 HTTP/Gin 认证中间件，并用于应用服务授权。浏览器可使用不同 Cookie 名同时登录；账号体系名称本身不授予角色权限。见 [多账号接入与迁移](docs/security/多账号体系.md)。
 
 ## 文档索引
 
 - [SDK 功能总览与场景指南](SDK-功能总览与场景指南.md)
-- [会话管理、终端查询与 Remember Me](docs/security/session-management.md)
-- [按业务、应用和等级封禁](docs/security/business-restrictions.md)
-- [组合与批量鉴权](docs/security/composed-authorization.md)
-- [场景化二次验证窗口](docs/security/safe-windows.md)
-- [通用业务票据](docs/security/business-tickets.md)
-- [受限嵌入票据协议 v1](docs/security/embedded-protocol.md)
-- [匿名公开页面与长期分享凭据](docs/security/public-sharing.md)
-- [嵌入与分享：权限申请和授予](docs/security/embed-permission-grants.md)
-- [可信设备](docs/security/trusted-devices.md)
-- [事件订阅](docs/security/event-subscriptions.md)
+- [会话管理、终端查询与 Remember Me](docs/security/会话管理终端查询与记住我.md)
+- [按业务、应用和等级封禁](docs/security/业务应用与等级封禁.md)
+- [组合与批量鉴权](docs/security/组合与批量鉴权.md)
+- [场景化二次验证窗口](docs/security/场景化二次验证窗口.md)
+- [通用业务票据](docs/security/通用业务票据.md)
+- [受限嵌入票据协议 v1](docs/security/受限嵌入票据协议.md)
+- [匿名公开页面与长期分享凭据](docs/security/匿名访问公开发布与长期分享凭据.md)
+- [嵌入与分享：权限申请和授予](docs/security/嵌入与分享权限申请和授予.md)
+- [可信设备](docs/security/可信设备.md)
+- [事件订阅](docs/security/已提交事件订阅.md)
 - [IAM 与 Authz SDK 设计方案](IAM-SDK-设计方案.md)
 - [租户授权集成功能审查](FUNCTIONAL_REVIEW.md)
-- [凭证与 Token 总体架构](docs/security/architecture.md)
-- [凭证设计](docs/security/credentials.md)
-- [签名密钥与 JWT](docs/security/keys-and-jwt.md)
-- [宿主接入指南](docs/security/host-integration.md)
-- [移动端生命周期实现任务](docs/tasks/mobile-session-lifecycle/README.md)
+- [凭证与 Token 总体架构](docs/security/凭证与令牌总体架构.md)
+- [凭证设计](docs/security/凭证设计.md)
+- [签名密钥与 JWT](docs/security/签名密钥与JWT.md)
+- [宿主接入指南](docs/security/宿主接入指南.md)
+- [移动端生命周期实现任务](docs/tasks/mobile-session-lifecycle/移动端登录生命周期实施任务.md)
 - [移动端迁移与发布检查](loginflow/RELEASE.md)
-- [凭证与 Token 实现审查](docs/security/implementation-review.md)
-- [凭证与 Token 任务清单](docs/tasks/credential-token/README.md)
-- [安全上下文与增强认证设计](docs/security/step-up-and-security-context.md)
-- [安全上下文与增强认证任务清单](docs/tasks/security-context-step-up/README.md)
-- [IAM SDK 最终闭环说明](docs/security/iam-final-closure.md)
+- [凭证与 Token 实现审查](docs/security/凭证与令牌实现审查.md)
+- [凭证与 Token 任务清单](docs/tasks/credential-token/凭证与令牌实现任务.md)
+- [安全上下文与增强认证设计](docs/security/安全上下文与增强认证设计.md)
+- [安全上下文与增强认证任务清单](docs/tasks/security-context-step-up/安全上下文与增强认证任务清单.md)
+- [IAM SDK 最终闭环说明](docs/security/IAM最终闭环说明.md)
 - [IAM SDK 剩余差异实施清单](docs/review/IAM-SDK-设计方案剩余差异实施清单.md)
 - [安全边界复审与修复验收](docs/review/安全边界复审与修复验收.md)
 
@@ -224,6 +224,6 @@ go test '-coverprofile=coverage.out' ./...
 
 当前覆盖率以 CI 的 Coverage summary 和 coverage artifact 为准；本地执行 `go tool cover -func=coverage.out` 查看，避免手工数字与代码漂移。
 
-安全迁移：`AuthorizationPipeline.Authorize` 已删除，管线仅实现 `SecurityAuthorizer`，必须调用 `AuthorizeSecurity` 或 `RequireSecurity` / `RequireSecurityWithConstraints`；HTTP 安全路由必须接收可信认证结果的完整 `SecurityContext`，已删除 Principal-only 中间件与上下文 API。详见[宿主接入指南](docs/security/host-integration.md)。
+安全迁移：`AuthorizationPipeline.Authorize` 已删除，管线仅实现 `SecurityAuthorizer`，必须调用 `AuthorizeSecurity` 或 `RequireSecurity` / `RequireSecurityWithConstraints`；HTTP 安全路由必须接收可信认证结果的完整 `SecurityContext`，已删除 Principal-only 中间件与上下文 API。详见[宿主接入指南](docs/security/宿主接入指南.md)。
 
-依赖最低 Go 版本为 1.26；生产构建必须使用受支持且已修复安全公告的最新补丁版本（本轮扫描要求至少 Go 1.26.10）。统一模型见 [无兼容层 API 契约](docs/security/canonical-api.md)。正式发布前需由维护者确定真实 module 地址及版本策略，当前保留 `authz-sdk`，不臆造发布路径。
+依赖最低 Go 版本为 1.26；生产构建必须使用受支持且已修复安全公告的最新补丁版本（本轮扫描要求至少 Go 1.26.10）。统一模型见 [无兼容层 API 契约](docs/security/无兼容层API契约.md)。正式发布前需由维护者确定真实 module 地址及版本策略，当前保留 `authz-sdk`，不臆造发布路径。

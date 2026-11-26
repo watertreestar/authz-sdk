@@ -6,7 +6,7 @@
 
 - Session：必须同时指定 AppID 与 SessionID。未知或 App 不匹配拒绝，空字段不能扩大为全端撤销。
 - Group：必须同时指定 AppID 与可信 PlatformClass；仅作用于该应用的平台组。
-- Others：指定 AppID 与 KeepSessionID，保留有效的当前会话，原子撤销本应用其他会话；额外守卫保留会话的 ClientPolicy 和提交时 ReadGuard。见 [会话管理](../docs/security/session-management.md)。
+- Others：指定 AppID 与 KeepSessionID，保留有效的当前会话，原子撤销本应用其他会话；额外守卫保留会话的 ClientPolicy 和提交时 ReadGuard。见 [会话管理](../docs/security/会话管理终端查询与记住我.md)。
 - Subject：作用于完整 `(issuer, tenant, internal subject)` 命名空间的所有应用，原子提升 AccountVersion 和 AuthVersion。不是跨组织/跨 issuer 的全局退出。
 - Subject 的 Freeze 可以禁用账号；撤销命令不能重新启用账号。密码重置可将本计划与宿主密码凭证变更置于同一个实际事务中，但本 API 不直接修改密码。
 

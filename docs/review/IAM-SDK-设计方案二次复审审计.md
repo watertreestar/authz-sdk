@@ -1,4 +1,4 @@
-> 历史记录说明：本文记录对应阶段的计划/验收，不是当前 API 契约。旧接口、兼容行为和覆盖率已被后续清理替代；当前以 [统一模型契约](/docs/security/canonical-api.md) 和 [兼容层删除验收](/docs/review/兼容层删除与统一模型验收.md) 为准。
+> 历史记录说明：本文记录对应阶段的计划/验收，不是当前 API 契约。旧接口、兼容行为和覆盖率已被后续清理替代；当前以 [统一模型契约](/docs/security/无兼容层API契约.md) 和 [兼容层删除验收](/docs/review/兼容层删除与统一模型验收.md) 为准。
 
 # IAM-SDK 设计方案二次复审审计
 
@@ -10,7 +10,7 @@
 
 ## 1. 结论
 
-SDK 此前已具备身份、凭证、Session、RBAC/ABAC、Delegation/RunAs、OAuth Authorization Code、Federation、MFA、ReBAC、资源选择器和合规工作流等领域原语，但“全部闭环”的结论过宽。本审计识别的 P0、P1、P2 差异现已完成代码、拒绝路径测试和接入文档闭环，实施证据见 `docs/tasks/iam-design-reconciliation/README.md`。
+SDK 此前已具备身份、凭证、Session、RBAC/ABAC、Delegation/RunAs、OAuth Authorization Code、Federation、MFA、ReBAC、资源选择器和合规工作流等领域原语，但“全部闭环”的结论过宽。本审计识别的 P0、P1、P2 差异现已完成代码、拒绝路径测试和接入文档闭环，实施证据见 `docs/tasks/iam-design-reconciliation/IAM设计复审修复任务.md`。
 
 以下事项继续属于宿主基础设施职责：HTTP Endpoint、数据库/Redis、KMS/HSM/Vault、外部 IdP 网络调用、WebAuthn Ceremony UI 与 Challenge 持久化、通知、调度和审计落库。SDK 仍应提供让宿主能够失败关闭的模型、验证契约和 HTTP 中间件。
 
