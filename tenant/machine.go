@@ -142,12 +142,16 @@ func (m *Machine) SetProjectStatus(state State, tenantID, projectID string, stat
 func (m *Machine) PutRole(state State, role Role, actorID string) (State, []Event, error) {
 	role.ID = strings.TrimSpace(role.ID)
 	role.TenantID = strings.TrimSpace(role.TenantID)
+	role.AppID = strings.TrimSpace(role.AppID)
 	role.Name = strings.TrimSpace(role.Name)
 	role.ParentIDs = unique(role.ParentIDs)
 	role.Modules = unique(role.Modules)
 	role.Features = unique(role.Features)
 	if role.ID == "" || role.TenantID == "" || role.Name == "" {
 		return state, nil, fmt.Errorf("%w: role id, tenant id and name are required", ErrInvalid)
+	}
+	if strings.ContainsAny(role.AppID, "*?") {
+		return state, nil, fmt.Errorf("%w: role app_id cannot contain wildcards", ErrInvalid)
 	}
 	if state.tenantIndex(role.TenantID) < 0 {
 		return state, nil, fmt.Errorf("%w: tenant %s", ErrNotFound, role.TenantID)
@@ -156,8 +160,19 @@ func (m *Machine) PutRole(state State, role Role, actorID string) (State, []Even
 		if parentID == role.ID {
 			return state, nil, fmt.Errorf("%w: role cannot inherit itself", ErrInvalid)
 		}
-		if state.roleIndex(role.TenantID, parentID) < 0 {
+		parentIndex := state.roleIndex(role.TenantID, parentID)
+		if parentIndex < 0 {
 			return state, nil, fmt.Errorf("%w: parent role %s", ErrNotFound, parentID)
+		}
+		if state.Roles[parentIndex].AppID != role.AppID {
+			return state, nil, fmt.Errorf("%w: role %s (app %q) cannot inherit parent role %s (app %q)", ErrInvalid, role.ID, role.AppID, parentID, state.Roles[parentIndex].AppID)
+		}
+	}
+	if existingIndex := state.roleIndex(role.TenantID, role.ID); existingIndex >= 0 && state.Roles[existingIndex].AppID != role.AppID {
+		for _, candidate := range state.Roles {
+			if candidate.TenantID == role.TenantID && contains(candidate.ParentIDs, role.ID) && candidate.AppID != role.AppID {
+				return state, nil, fmt.Errorf("%w: child role %s (app %q) cannot inherit role %s with app %q", ErrInvalid, candidate.ID, candidate.AppID, role.ID, role.AppID)
+			}
 		}
 	}
 	tenant := state.Tenants[state.tenantIndex(role.TenantID)]
@@ -212,7 +227,11 @@ func (m *Machine) PutRole(state State, role Role, actorID string) (State, []Even
 	}
 	next.Version++
 	sortRoles(next.Roles)
-	return next, []Event{m.event(eventType, role.TenantID, "role", role.ID, actorID, nil)}, nil
+	var eventData map[string][]string
+	if role.AppID != "" {
+		eventData = map[string][]string{"app_id": {role.AppID}}
+	}
+	return next, []Event{m.event(eventType, role.TenantID, "role", role.ID, actorID, eventData)}, nil
 }
 
 func (m *Machine) EntitleModule(state State, tenantID, moduleCode, actorID string) (State, []Event, error) {
@@ -411,7 +430,8 @@ func (m *Machine) AssignRole(state State, assignment RoleAssignment, actorID str
 	if assignment.TenantID == "" || assignment.SubjectType == "" || assignment.SubjectID == "" || assignment.RoleID == "" {
 		return state, nil, fmt.Errorf("%w: tenant, subject type, subject id and role are required", ErrInvalid)
 	}
-	if state.roleIndex(assignment.TenantID, assignment.RoleID) < 0 {
+	roleIdx := state.roleIndex(assignment.TenantID, assignment.RoleID)
+	if roleIdx < 0 {
 		return state, nil, fmt.Errorf("%w: role %s", ErrNotFound, assignment.RoleID)
 	}
 	if assignment.ProjectID != "" && state.projectIndex(assignment.TenantID, assignment.ProjectID) < 0 {
@@ -429,7 +449,11 @@ func (m *Machine) AssignRole(state State, assignment RoleAssignment, actorID str
 	next.Version++
 	next.Assignments = append(next.Assignments, assignment)
 	sortAssignments(next.Assignments)
-	return next, []Event{m.event("role.assigned", assignment.TenantID, "assignment", assignmentKey(assignment), actorID, map[string][]string{"role": {assignment.RoleID}, "project": {assignment.ProjectID}})}, nil
+	data := map[string][]string{"role": {assignment.RoleID}, "project": {assignment.ProjectID}}
+	if appID := state.Roles[roleIdx].AppID; appID != "" {
+		data["app_id"] = []string{appID}
+	}
+	return next, []Event{m.event("role.assigned", assignment.TenantID, "assignment", assignmentKey(assignment), actorID, data)}, nil
 }
 
 func (m *Machine) RevokeRole(state State, assignment RoleAssignment, actorID string) (State, []Event, error) {
@@ -448,7 +472,11 @@ func (m *Machine) RevokeRole(state State, assignment RoleAssignment, actorID str
 	}
 	next.Assignments = filtered
 	next.Version++
-	return next, []Event{m.event("role.revoked", assignment.TenantID, "assignment", assignmentKey(assignment), actorID, map[string][]string{"role": {assignment.RoleID}, "project": {assignment.ProjectID}})}, nil
+	data := map[string][]string{"role": {assignment.RoleID}, "project": {assignment.ProjectID}}
+	if roleIdx := state.roleIndex(assignment.TenantID, assignment.RoleID); roleIdx >= 0 && state.Roles[roleIdx].AppID != "" {
+		data["app_id"] = []string{state.Roles[roleIdx].AppID}
+	}
+	return next, []Event{m.event("role.revoked", assignment.TenantID, "assignment", assignmentKey(assignment), actorID, data)}, nil
 }
 
 func (m *Machine) validatePolicy(policy Policy) error {

@@ -86,6 +86,8 @@ func (s State) projectIndex(tenantID, id string) int {
 	return -1
 }
 
+// roleIndex resolves a role by its unique (TenantID, ID) key.
+// Role.AppID is an attribute of the role and does not create separate role namespaces.
 func (s State) roleIndex(tenantID, id string) int {
 	for i := range s.Roles {
 		if s.Roles[i].TenantID == tenantID && s.Roles[i].ID == id {

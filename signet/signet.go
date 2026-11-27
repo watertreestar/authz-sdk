@@ -58,6 +58,9 @@ type Authority struct {
 	RevocablePermissions []string
 	// Explicit scope allowlist. Use "" to permit tenant-wide assignments.
 	ProjectIDs []string
+	// Explicit application allowlist. Empty grants nothing; include "" to
+	// permit tenant-wide (app-agnostic) roles. Wildcards are not supported.
+	AppIDs []string
 }
 
 // Protection is host policy, not editable through role changes. All role
@@ -212,6 +215,11 @@ func findRole(s tenant.State, tenantID, id string) (tenant.Role, bool) {
 // inheritance. Module/feature grants, wildcard actions, deny/modify, conditions
 // and constraints are rejected, including when reached via inherited roles.
 func (m *Manager) permissions(s tenant.State, tid, id string) ([]string, error) {
+	root, ok := findRole(s, tid, id)
+	if !ok {
+		return nil, fmt.Errorf("%w: missing role %s", ErrInvalid, id)
+	}
+	rootAppID := root.AppID
 	seen := map[string]bool{}
 	visiting := map[string]bool{}
 	codes := []string{}
@@ -227,6 +235,9 @@ func (m *Manager) permissions(s tenant.State, tid, id string) ([]string, error) 
 		role, ok := findRole(s, tid, id)
 		if !ok {
 			return fmt.Errorf("%w: missing role %s", ErrInvalid, id)
+		}
+		if role.AppID != rootAppID {
+			return ErrUnsupported
 		}
 		if len(role.Modules) > 0 || len(role.Features) > 0 {
 			return ErrUnsupported
@@ -294,10 +305,40 @@ func (m *Manager) evaluate(ctx context.Context, security authn.SecurityContext, 
 		return fail(deny("role/tenant boundary"))
 	}
 	target := resource.Resource{Kind: "role", ID: roleID, TenantID: tid}
-	if c.Operation != PutRole {
+	var oldRole tenant.Role
+	var oldRoleExists bool
+	switch c.Operation {
+	case PutRole:
+		if c.Role.AppID != strings.TrimSpace(c.Role.AppID) || strings.ContainsAny(c.Role.AppID, "*?") {
+			return fail(deny("role app scope outside boundary"))
+		}
+		oldRole, oldRoleExists = findRole(state, tid, roleID)
+		if oldRoleExists {
+			if oldRole.AppID != strings.TrimSpace(oldRole.AppID) || strings.ContainsAny(oldRole.AppID, "*?") || !slices.Contains(a.AppIDs, oldRole.AppID) {
+				return fail(deny("role app scope outside boundary"))
+			}
+			if oldRole.AppID != c.Role.AppID {
+				return fail(deny("role app_id cannot be changed"))
+			}
+		}
+		if !slices.Contains(a.AppIDs, c.Role.AppID) {
+			return fail(deny("role app scope outside boundary"))
+		}
+		target.AppID = c.Role.AppID
+	case AssignRole, RevokeRole:
+		role, exists := findRole(state, tid, roleID)
+		if !exists {
+			return fail(fmt.Errorf("%w: missing role %s", ErrInvalid, roleID))
+		}
+		if role.AppID != strings.TrimSpace(role.AppID) || strings.ContainsAny(role.AppID, "*?") || !slices.Contains(a.AppIDs, role.AppID) {
+			return fail(deny("role app scope outside boundary"))
+		}
 		target.Kind = "role_assignment"
 		target.ProjectID = c.Assignment.ProjectID
+		target.AppID = role.AppID
 		target.Attributes = map[string]any{"subject_type": c.Assignment.SubjectType, "subject_id": c.Assignment.SubjectID, "role_id": roleID}
+	default:
+		return fail(ErrInvalid)
 	}
 	gate, err := m.gate.AuthorizeSecurity(ctx, security, "iam:"+string(c.Operation), target)
 	if err != nil {
@@ -321,7 +362,7 @@ func (m *Manager) evaluate(ctx context.Context, security authn.SecurityContext, 
 		}
 		// Parent attachments are authority-bearing references as well as permission
 		// sources: both old/new parents must be explicitly within editable scope.
-		old, exists := findRole(state, tid, roleID)
+		old, exists := oldRole, oldRoleExists
 		if !subset(c.Role.ParentIDs, a.EditableRoles) || !subset(old.ParentIDs, a.EditableRoles) {
 			return fail(deny("parent role outside boundary"))
 		}
@@ -352,6 +393,9 @@ func (m *Manager) evaluate(ctx context.Context, security authn.SecurityContext, 
 		for _, id := range affected {
 			if !slices.Contains(a.EditableRoles, id) {
 				return fail(deny("affected descendant role outside boundary"))
+			}
+			if r, ok := findRole(next, tid, id); ok && (r.AppID != c.Role.AppID || !slices.Contains(a.AppIDs, r.AppID)) {
+				return fail(deny("affected descendant app scope outside boundary"))
 			}
 			before := []string{}
 			if id != roleID || exists {

@@ -172,6 +172,59 @@ func TestMachineConstructorAndStatusValidation(t *testing.T) {
 	}
 }
 
+func TestMachineAppScopedRoleInheritanceBoundaries(t *testing.T) {
+	now := time.Date(2026, 10, 10, 9, 0, 0, 0, time.UTC)
+	machine, err := NewMachine(testRegistry(t), WithClock(func() time.Time { return now }))
+	must(t, err)
+
+	state := State{}
+	state, _, err = machine.CreateTenant(state, Tenant{ID: "acme", Name: "ACME"}, "platform")
+	must(t, err)
+	state, _, err = machine.PutRole(state, Role{ID: "tenant-base", TenantID: "acme", Name: "Tenant Base"}, "admin")
+	must(t, err)
+	state, events, err := machine.PutRole(state, Role{ID: "admin-reader", TenantID: "acme", AppID: "admin-web", Name: "Admin Reader"}, "admin")
+	must(t, err)
+	if len(events) != 1 || !reflect.DeepEqual(events[0].Data["app_id"], []string{"admin-web"}) {
+		t.Fatalf("unexpected put role events=%#v", events)
+	}
+	state, _, err = machine.PutRole(state, Role{ID: "admin-editor", TenantID: "acme", AppID: "admin-web", Name: "Admin Editor", ParentIDs: []string{"admin-reader"}}, "admin")
+	must(t, err)
+	state, _, err = machine.PutRole(state, Role{ID: "portal-viewer", TenantID: "acme", AppID: "portal-web", Name: "Portal Viewer"}, "admin")
+	must(t, err)
+
+	// Cross-app inheritance must be rejected in every direction.
+	for _, tc := range []struct {
+		name string
+		role Role
+	}{
+		{"portal inherits admin", Role{ID: "portal-bad", TenantID: "acme", AppID: "portal-web", Name: "Bad", ParentIDs: []string{"admin-reader"}}},
+		{"admin inherits tenant-wide", Role{ID: "admin-bad", TenantID: "acme", AppID: "admin-web", Name: "Bad", ParentIDs: []string{"tenant-base"}}},
+		{"tenant-wide inherits admin", Role{ID: "tenant-bad", TenantID: "acme", Name: "Bad", ParentIDs: []string{"admin-reader"}}},
+		{"wildcard app id", Role{ID: "wild-bad", TenantID: "acme", AppID: "*", Name: "Bad"}},
+		{"changing parent app breaks child", Role{ID: "admin-reader", TenantID: "acme", AppID: "portal-web", Name: "Admin Reader"}},
+		{"changing parent app to empty breaks child", Role{ID: "admin-reader", TenantID: "acme", AppID: "", Name: "Admin Reader"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, _, err := machine.PutRole(state, tc.role, "admin"); !errors.Is(err, ErrInvalid) {
+				t.Fatalf("got err=%v, want ErrInvalid", err)
+			}
+		})
+	}
+
+	// Backward-compatible AssignRole / RevokeRole inherit app scope from Role definition.
+	ass := RoleAssignment{TenantID: "acme", SubjectType: "user", SubjectID: "alice", RoleID: "admin-editor"}
+	state, events, err = machine.AssignRole(state, ass, "admin")
+	must(t, err)
+	if len(events) != 1 || !reflect.DeepEqual(events[0].Data["app_id"], []string{"admin-web"}) {
+		t.Fatalf("unexpected assign events=%#v", events)
+	}
+	state, events, err = machine.RevokeRole(state, ass, "admin")
+	must(t, err)
+	if len(events) != 1 || !reflect.DeepEqual(events[0].Data["app_id"], []string{"admin-web"}) {
+		t.Fatalf("unexpected revoke events=%#v", events)
+	}
+}
+
 func testRegistry(t *testing.T) *core.Registry {
 	t.Helper()
 	registry := core.NewRegistry()

@@ -14,12 +14,14 @@ import (
 )
 
 type gate struct {
-	deny  bool
-	calls int
+	deny       bool
+	calls      int
+	lastTarget resource.Resource
 }
 
-func (g *gate) AuthorizeSecurity(context.Context, authn.SecurityContext, string, resource.Resource) (authorization.Decision, error) {
+func (g *gate) AuthorizeSecurity(_ context.Context, _ authn.SecurityContext, _ string, target resource.Resource) (authorization.Decision, error) {
 	g.calls++
+	g.lastTarget = target
 	if g.deny {
 		return authorization.Deny("revoked", "test"), nil
 	}
@@ -42,7 +44,7 @@ func fixture(t *testing.T) (*Manager, *gate, tenant.State, Authority, authn.Secu
 		t.Fatal(err)
 	}
 	s := tenant.State{Version: 1, Tenants: []tenant.Tenant{{ID: "t", Name: "T", Status: tenant.StatusActive}}, Roles: []tenant.Role{{ID: "reader", TenantID: "t", Name: "Reader", Policies: []tenant.Policy{{Permission: "doc:read", Effect: tenant.EffectAllow}}}, {ID: "editor", TenantID: "t", Name: "Editor", ParentIDs: []string{"reader"}}}, Assignments: []tenant.RoleAssignment{{TenantID: "t", RoleID: "editor", SubjectType: "user", SubjectID: "bob"}}}
-	a := Authority{ID: "a", Version: 1, TenantID: "t", Actor: Subject{"user", "alice"}, ExpiresAt: time.Now().Add(time.Hour), Operations: []Operation{PutRole, AssignRole, RevokeRole}, Subjects: []Subject{{"user", "bob"}, {"user", "carol"}}, EditableRoles: []string{"reader", "editor"}, AssignableRoles: []string{"reader", "editor"}, RevocableRoles: []string{"reader", "editor"}, GrantablePermissions: []string{"doc:read", "doc:edit"}, RevocablePermissions: []string{"doc:read", "doc:edit"}, ProjectIDs: []string{""}}
+	a := Authority{ID: "a", Version: 1, TenantID: "t", Actor: Subject{"user", "alice"}, ExpiresAt: time.Now().Add(time.Hour), Operations: []Operation{PutRole, AssignRole, RevokeRole}, Subjects: []Subject{{"user", "bob"}, {"user", "carol"}}, EditableRoles: []string{"reader", "editor"}, AssignableRoles: []string{"reader", "editor"}, RevocableRoles: []string{"reader", "editor"}, GrantablePermissions: []string{"doc:read", "doc:edit"}, RevocablePermissions: []string{"doc:read", "doc:edit"}, ProjectIDs: []string{""}, AppIDs: []string{""}}
 	security := authn.SecurityContext{Principal: authn.Principal{Type: authn.PrincipalUser, ID: "alice", TenantID: "t"}, Credential: authn.CredentialContext{ScopeUnrestricted: true, AudienceUnrestricted: true}}
 	return m, g, s, a, security
 }
@@ -197,5 +199,130 @@ func TestAssignmentGrantRevokeAndMinimum(t *testing.T) {
 	a.ProjectIDs = nil
 	if _, err := m.Prepare(ctx, sc, s, a, Change{Operation: AssignRole, Assignment: ass}); !errors.Is(err, ErrDenied) {
 		t.Fatal("empty scope allowed", err)
+	}
+	a.ProjectIDs = []string{""}
+	a.AppIDs = nil
+	if _, err := m.Prepare(ctx, sc, s, a, Change{Operation: AssignRole, Assignment: ass}); !errors.Is(err, ErrDenied) {
+		t.Fatal("empty app scope allowed", err)
+	}
+}
+
+func TestAppIDManagementBoundaries(t *testing.T) {
+	m, g, _, a, sc := fixture(t)
+	ctx := context.Background()
+	s := tenant.State{
+		Version: 1,
+		Tenants: []tenant.Tenant{{ID: "t", Name: "T", Status: tenant.StatusActive}},
+		Roles: []tenant.Role{
+			{ID: "tenant-reader", TenantID: "t", Name: "Tenant Reader", Policies: []tenant.Policy{{Permission: "doc:read", Effect: tenant.EffectAllow}}},
+			{ID: "portal-reader", TenantID: "t", AppID: "portal", Name: "Portal Reader", Policies: []tenant.Policy{{Permission: "doc:read", Effect: tenant.EffectAllow}}},
+			{ID: "admin-editor", TenantID: "t", AppID: "admin", Name: "Admin Editor", Policies: []tenant.Policy{{Permission: "doc:edit", Effect: tenant.EffectAllow}}},
+		},
+		Assignments: []tenant.RoleAssignment{
+			{TenantID: "t", RoleID: "admin-editor", SubjectType: "user", SubjectID: "bob"},
+		},
+	}
+
+	// Portal-only admin: even if role IDs appear in allowlists, AppIDs=["portal"] blocks admin and tenant-wide roles.
+	portalAdmin := a
+	portalAdmin.EditableRoles = []string{"tenant-reader", "portal-reader", "portal-new", "admin-editor"}
+	portalAdmin.AssignableRoles = []string{"tenant-reader", "portal-reader", "admin-editor"}
+	portalAdmin.RevocableRoles = []string{"tenant-reader", "portal-reader", "admin-editor"}
+	portalAdmin.AppIDs = []string{"portal"}
+
+	// Allowed: edit portal role, gate receives target.AppID == "portal".
+	updatedPortal := s.Roles[1]
+	updatedPortal.Policies = []tenant.Policy{{Permission: "doc:edit", Effect: tenant.EffectAllow}}
+	plan, err := m.Prepare(ctx, sc, s, portalAdmin, Change{Operation: PutRole, Role: updatedPortal})
+	if err != nil {
+		t.Fatalf("portal PutRole failed: %v", err)
+	}
+	if g.lastTarget.Kind != "role" || g.lastTarget.AppID != "portal" {
+		t.Fatalf("unexpected gate target on PutRole: %+v", g.lastTarget)
+	}
+	// Mutating AppIDs between Prepare and Apply invalidates the plan.
+	changedAuth := portalAdmin
+	changedAuth.AppIDs = []string{"portal", "admin"}
+	if _, err := m.Apply(ctx, sc, s, changedAuth, plan); !errors.Is(err, ErrConflict) {
+		t.Fatalf("AppIDs change did not invalidate plan: %v", err)
+	}
+	res, err := m.Apply(ctx, sc, s, portalAdmin, plan)
+	if err != nil {
+		t.Fatalf("portal PutRole Apply failed: %v", err)
+	}
+
+	// Allowed: assign and revoke portal role, gate receives target.AppID == "portal".
+	portalAss := tenant.RoleAssignment{TenantID: "t", RoleID: "portal-reader", SubjectType: "user", SubjectID: "carol"}
+	plan, err = m.Prepare(ctx, sc, res.State, portalAdmin, Change{Operation: AssignRole, Assignment: portalAss})
+	if err != nil {
+		t.Fatalf("portal AssignRole failed: %v", err)
+	}
+	if g.lastTarget.Kind != "role_assignment" || g.lastTarget.AppID != "portal" {
+		t.Fatalf("unexpected gate target on AssignRole: %+v", g.lastTarget)
+	}
+	res, err = m.Apply(ctx, sc, res.State, portalAdmin, plan)
+	if err != nil {
+		t.Fatalf("portal AssignRole Apply failed: %v", err)
+	}
+	plan, err = m.Prepare(ctx, sc, res.State, portalAdmin, Change{Operation: RevokeRole, Assignment: portalAss})
+	if err != nil {
+		t.Fatalf("portal RevokeRole failed: %v", err)
+	}
+	if g.lastTarget.Kind != "role_assignment" || g.lastTarget.AppID != "portal" {
+		t.Fatalf("unexpected gate target on RevokeRole: %+v", g.lastTarget)
+	}
+
+	// Denied: portal admin cannot edit, assign, or revoke admin role or tenant-wide role.
+	deniedChanges := []struct {
+		name   string
+		auth   Authority
+		change Change
+	}{
+		{"edit admin role", portalAdmin, Change{Operation: PutRole, Role: s.Roles[2]}},
+		{"assign admin role", portalAdmin, Change{Operation: AssignRole, Assignment: tenant.RoleAssignment{TenantID: "t", RoleID: "admin-editor", SubjectType: "user", SubjectID: "carol"}}},
+		{"revoke admin role", portalAdmin, Change{Operation: RevokeRole, Assignment: tenant.RoleAssignment{TenantID: "t", RoleID: "admin-editor", SubjectType: "user", SubjectID: "bob"}}},
+		{"edit tenant-wide role", portalAdmin, Change{Operation: PutRole, Role: s.Roles[0]}},
+		{"assign tenant-wide role", portalAdmin, Change{Operation: AssignRole, Assignment: tenant.RoleAssignment{TenantID: "t", RoleID: "tenant-reader", SubjectType: "user", SubjectID: "carol"}}},
+		{"tamper admin role AppID to portal", portalAdmin, Change{Operation: PutRole, Role: tenant.Role{ID: "admin-editor", TenantID: "t", AppID: "portal", Name: "Hijacked", Policies: s.Roles[2].Policies}}},
+		{"tamper portal role AppID to admin", portalAdmin, Change{Operation: PutRole, Role: tenant.Role{ID: "portal-reader", TenantID: "t", AppID: "admin", Name: "Tampered", Policies: s.Roles[1].Policies}}},
+		{"tamper portal role AppID to empty", portalAdmin, Change{Operation: PutRole, Role: tenant.Role{ID: "portal-reader", TenantID: "t", AppID: "", Name: "Tampered", Policies: s.Roles[1].Policies}}},
+		{"dual-app admin still cannot change existing role AppID", func() Authority {
+			both := portalAdmin
+			both.AppIDs = []string{"portal", "admin"}
+			return both
+		}(), Change{Operation: PutRole, Role: tenant.Role{ID: "portal-reader", TenantID: "t", AppID: "admin", Name: "Moved", Policies: s.Roles[1].Policies}}},
+		{"wildcard AppIDs does not match portal", func() Authority {
+			wild := portalAdmin
+			wild.AppIDs = []string{"*"}
+			return wild
+		}(), Change{Operation: AssignRole, Assignment: portalAss}},
+		{"empty AppIDs grants nothing", func() Authority {
+			empty := portalAdmin
+			empty.AppIDs = nil
+			return empty
+		}(), Change{Operation: AssignRole, Assignment: portalAss}},
+		{"create role with wildcard AppID", func() Authority {
+			wild := portalAdmin
+			wild.AppIDs = []string{"*"}
+			return wild
+		}(), Change{Operation: PutRole, Role: tenant.Role{ID: "portal-new", TenantID: "t", AppID: "*", Name: "Wild"}}},
+	}
+	for _, tc := range deniedChanges {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := m.Prepare(ctx, sc, s, tc.auth, tc.change); !errors.Is(err, ErrDenied) {
+				t.Fatalf("got err=%v, want ErrDenied", err)
+			}
+		})
+	}
+
+	// MinimumAssignees remains strictly enforced for app-scoped admin roles.
+	adminAuth := portalAdmin
+	adminAuth.AppIDs = []string{"admin"}
+	m.protection.MinimumAssignees = map[string]int{"admin-editor": 1}
+	if _, err := m.Prepare(ctx, sc, s, adminAuth, Change{
+		Operation:  RevokeRole,
+		Assignment: tenant.RoleAssignment{TenantID: "t", RoleID: "admin-editor", SubjectType: "user", SubjectID: "bob"},
+	}); !errors.Is(err, ErrDenied) {
+		t.Fatalf("MinimumAssignees bypass on app-scoped role: %v", err)
 	}
 }

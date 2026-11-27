@@ -31,7 +31,7 @@ func ExampleManager() {
 	manager, _ := signet.New(registry, illustrativeGate{}, signet.Protection{Roles: []string{"owner"}})
 	state := tenant.State{Version: 1, Tenants: []tenant.Tenant{{ID: "acme", Name: "Acme", Status: tenant.StatusActive}}, Roles: []tenant.Role{{ID: "reader", TenantID: "acme", Name: "查看者", Policies: []tenant.Policy{{Permission: "doc:read", Effect: tenant.EffectAllow}}}}}
 	// Loaded by host, not decoded from the caller's request.
-	authority := signet.Authority{ID: "product-admin", Version: 1, TenantID: "acme", Actor: signet.Subject{Type: "user", ID: "alice"}, ExpiresAt: time.Now().Add(time.Minute), Operations: []signet.Operation{signet.AssignRole}, Subjects: []signet.Subject{{Type: "user", ID: "bob"}}, AssignableRoles: []string{"reader"}, GrantablePermissions: []string{"doc:read"}, ProjectIDs: []string{""}}
+	authority := signet.Authority{ID: "product-admin", Version: 1, TenantID: "acme", Actor: signet.Subject{Type: "user", ID: "alice"}, ExpiresAt: time.Now().Add(time.Minute), Operations: []signet.Operation{signet.AssignRole}, Subjects: []signet.Subject{{Type: "user", ID: "bob"}}, AssignableRoles: []string{"reader"}, GrantablePermissions: []string{"doc:read"}, ProjectIDs: []string{""}, AppIDs: []string{""}}
 	security := authn.SecurityContext{Principal: authn.Principal{Type: authn.PrincipalUser, ID: "alice", TenantID: "acme"}, Credential: authn.CredentialContext{ScopeUnrestricted: true, AudienceUnrestricted: true}}
 	plan, err := manager.Prepare(ctx, security, state, authority, signet.Change{Operation: signet.AssignRole, Assignment: tenant.RoleAssignment{TenantID: "acme", SubjectType: "user", SubjectID: "bob", RoleID: "reader"}})
 	if err != nil {

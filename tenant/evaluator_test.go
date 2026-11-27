@@ -2,10 +2,14 @@ package tenant
 
 import (
 	"context"
-	authn "github.com/watertreestar/authz-sdk/authn"
-	resourcecore "github.com/watertreestar/authz-sdk/resource"
+	"errors"
+	"reflect"
 	"testing"
 	"time"
+
+	core "github.com/watertreestar/authz-sdk"
+	authn "github.com/watertreestar/authz-sdk/authn"
+	resourcecore "github.com/watertreestar/authz-sdk/resource"
 )
 
 func TestEvaluatorTenantProjectDenyAndABAC(t *testing.T) {
@@ -177,4 +181,160 @@ func buildEvaluationState(t *testing.T, machine *Machine, now time.Time) State {
 	state, _, err = machine.AssignRole(state, RoleAssignment{TenantID: "acme", ProjectID: "p1", SubjectType: "user", SubjectID: "bob", RoleID: "project-admin", GrantedAt: now}, "admin")
 	must(t, err)
 	return state
+}
+
+func TestEvaluatorAppIsolationAndEffectiveSubjectForApp(t *testing.T) {
+	now := time.Date(2026, 10, 10, 9, 0, 0, 0, time.UTC)
+	registry := testRegistry(t)
+	must(t, registry.RegisterCapability(core.Capability{Code: "portal", Name: "Portal"}))
+	must(t, registry.RegisterPermission(core.Permission{Code: "portal:view", Name: "Portal View", Capability: "portal"}))
+	must(t, registry.RegisterPermission(core.Permission{Code: "portal:edit", Name: "Portal Edit", Capability: "portal", DependsOn: []string{"portal:view"}}))
+	must(t, registry.RegisterCapability(core.Capability{Code: "profile", Name: "Profile"}))
+	must(t, registry.RegisterPermission(core.Permission{Code: "profile:read", Name: "Profile Read", Capability: "profile"}))
+
+	machine, err := NewMachine(registry, WithClock(func() time.Time { return now }))
+	must(t, err)
+	evaluator, err := NewEvaluator(registry, WithEvaluationClock(func() time.Time { return now }))
+	must(t, err)
+
+	state := State{}
+	state, _, err = machine.CreateTenant(state, Tenant{ID: "acme", Name: "ACME"}, "platform")
+	must(t, err)
+	state, _, err = machine.PutRole(state, Role{
+		ID: "tenant-member", TenantID: "acme", Name: "Tenant Member",
+		Policies: []Policy{{Permission: "profile:read", Effect: EffectAllow}},
+	}, "admin")
+	must(t, err)
+	state, _, err = machine.PutRole(state, Role{
+		ID: "admin-operator", TenantID: "acme", AppID: "admin", Name: "Admin Operator",
+		Policies: []Policy{
+			{Permission: "report:export", Effect: EffectAllow},
+			{Permission: "report:admin", Effect: EffectAllow, Conditions: []Condition{{Attribute: "subject.department", Operator: ConditionEqual, Values: []string{"ops"}}}},
+		},
+	}, "admin")
+	must(t, err)
+	state, _, err = machine.PutRole(state, Role{
+		ID: "portal-editor", TenantID: "acme", AppID: "portal", Name: "Portal Editor",
+		Policies: []Policy{{Permission: "portal:edit", Effect: EffectAllow}},
+	}, "admin")
+	must(t, err)
+	state, _, err = machine.PutRole(state, Role{
+		ID: "portal-deny-edit", TenantID: "acme", AppID: "portal", Name: "Portal Deny Edit",
+		Policies: []Policy{{Permission: "portal:edit", Effect: EffectDeny}},
+	}, "admin")
+	must(t, err)
+
+	// Alice has tenant-member, admin-operator (admin), and portal-editor (portal).
+	for _, roleID := range []string{"tenant-member", "admin-operator", "portal-editor"} {
+		state, _, err = machine.AssignRole(state, RoleAssignment{TenantID: "acme", SubjectType: "user", SubjectID: "alice", RoleID: roleID}, "admin")
+		must(t, err)
+	}
+	alice := authn.Principal{Type: authn.PrincipalUser, ID: "alice", TenantID: "acme"}
+
+	// Portal request MUST NOT match admin role permissions (including expanded dependencies).
+	for _, perm := range []string{"report:export", "report:read"} {
+		d, err := evaluator.Authorize(state, alice, perm, resourcecore.Resource{Kind: "report", ID: "r1", TenantID: "acme", AppID: "portal"})
+		must(t, err)
+		if d.Allowed() {
+			t.Fatalf("admin permission %s leaked into portal: %#v", perm, d)
+		}
+	}
+	// Admin request MUST NOT match portal role permissions.
+	d, err := evaluator.Authorize(state, alice, "portal:edit", resourcecore.Resource{Kind: "page", ID: "p1", TenantID: "acme", AppID: "admin"})
+	must(t, err)
+	if d.Allowed() {
+		t.Fatalf("portal permission leaked into admin: %#v", d)
+	}
+	// Empty-app request MUST NOT match either admin or portal roles.
+	for _, perm := range []string{"report:export", "portal:edit"} {
+		d, err := evaluator.Authorize(state, alice, perm, resourcecore.Resource{Kind: "doc", ID: "d1", TenantID: "acme"})
+		must(t, err)
+		if d.Allowed() {
+			t.Fatalf("app permission %s leaked into empty app request: %#v", perm, d)
+		}
+	}
+	// Matching app requests succeed, including transitive dependencies of unconditional allow policies.
+	for _, tc := range []struct {
+		appID string
+		perm  string
+	}{
+		{"admin", "report:export"},
+		{"admin", "report:read"},
+		{"portal", "portal:edit"},
+		{"portal", "portal:view"},
+		{"portal", "profile:read"},
+		{"admin", "profile:read"},
+		{"", "profile:read"},
+	} {
+		d, err := evaluator.Authorize(state, alice, tc.perm, resourcecore.Resource{Kind: "res", ID: "1", TenantID: "acme", AppID: tc.appID})
+		must(t, err)
+		if !d.Allowed() {
+			t.Fatalf("expected allow for app=%q perm=%q, got %#v", tc.appID, tc.perm, d)
+		}
+	}
+
+	// EffectiveSubject (appID == "") must ONLY aggregate tenant-wide roles.
+	tenantEff, err := evaluator.EffectiveSubject(state, "acme", "", "user", "alice")
+	must(t, err)
+	if !reflect.DeepEqual(tenantEff.Roles, []string{"tenant-member"}) || !reflect.DeepEqual(tenantEff.Permissions, []string{"profile:read"}) {
+		t.Fatalf("unexpected empty-app effective subject: %#v", tenantEff)
+	}
+
+	// EffectiveSubjectForApp("admin") expands report:export -> [report:export, report:read] and excludes conditional report:admin and portal roles.
+	adminEff, err := evaluator.EffectiveSubjectForApp(state, "acme", "", "admin", "user", "alice")
+	must(t, err)
+	if adminEff.AppID != "admin" ||
+		!reflect.DeepEqual(adminEff.Roles, []string{"admin-operator", "tenant-member"}) ||
+		!reflect.DeepEqual(adminEff.Permissions, []string{"profile:read", "report:export", "report:read"}) {
+		t.Fatalf("unexpected admin effective subject: %#v", adminEff)
+	}
+
+	// EffectiveSubjectForApp("portal") expands portal:edit -> [portal:edit, portal:view] and excludes admin roles.
+	portalEff, err := evaluator.EffectiveSubjectForApp(state, "acme", "", "portal", "user", "alice")
+	must(t, err)
+	if portalEff.AppID != "portal" ||
+		!reflect.DeepEqual(portalEff.Roles, []string{"portal-editor", "tenant-member"}) ||
+		!reflect.DeepEqual(portalEff.Permissions, []string{"portal:edit", "portal:view", "profile:read"}) {
+		t.Fatalf("unexpected portal effective subject: %#v", portalEff)
+	}
+
+	// EffectiveAppAccess accurately reports app entry role presence vs tenant-only fallback.
+	portalAccess, err := evaluator.EffectiveAppAccess(state, "acme", "", "portal", "user", "alice")
+	must(t, err)
+	if !portalAccess.HasAppRole || !reflect.DeepEqual(portalAccess.AppRoles, []string{"portal-editor"}) || !reflect.DeepEqual(portalAccess.TenantRoles, []string{"tenant-member"}) {
+		t.Fatalf("unexpected portal access: %#v", portalAccess)
+	}
+	mobileAccess, err := evaluator.EffectiveAppAccess(state, "acme", "", "mobile", "user", "alice")
+	must(t, err)
+	if mobileAccess.HasAppRole || len(mobileAccess.AppRoles) != 0 || !reflect.DeepEqual(mobileAccess.TenantRoles, []string{"tenant-member"}) || !reflect.DeepEqual(mobileAccess.Permissions, []string{"profile:read"}) {
+		t.Fatalf("unexpected mobile access: %#v", mobileAccess)
+	}
+	if _, err := evaluator.EffectiveAppAccess(state, "acme", "", "", "user", "alice"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("empty appID in EffectiveAppAccess got %v, want ErrInvalid", err)
+	}
+
+	// Unconditional EffectDeny removes denied permission from EffectiveSubjectForApp.Permissions.
+	deniedState, _, err := machine.AssignRole(state, RoleAssignment{TenantID: "acme", SubjectType: "user", SubjectID: "alice", RoleID: "portal-deny-edit"}, "admin")
+	must(t, err)
+	portalDeniedEff, err := evaluator.EffectiveSubjectForApp(deniedState, "acme", "", "portal", "user", "alice")
+	must(t, err)
+	if !reflect.DeepEqual(portalDeniedEff.Permissions, []string{"portal:view", "profile:read"}) {
+		t.Fatalf("unconditional deny not reflected in permissions: %#v", portalDeniedEff.Permissions)
+	}
+
+	// Corrupted hand-built state with cross-app inheritance must fail closed.
+	corrupted := State{
+		Tenants: []Tenant{{ID: "acme", Name: "ACME", Status: StatusActive}},
+		Roles: []Role{
+			{ID: "admin-parent", TenantID: "acme", AppID: "admin", Name: "Admin", Policies: []Policy{{Permission: "report:export", Effect: EffectAllow}}},
+			{ID: "portal-child", TenantID: "acme", AppID: "portal", Name: "Portal", ParentIDs: []string{"admin-parent"}},
+		},
+		Assignments: []RoleAssignment{{TenantID: "acme", SubjectType: "user", SubjectID: "alice", RoleID: "portal-child"}},
+	}
+	if _, err := evaluator.EffectiveSubjectForApp(corrupted, "acme", "", "portal", "user", "alice"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("corrupted cross-app inheritance err=%v, want ErrInvalid", err)
+	}
+	if decision, err := evaluator.Authorize(corrupted, alice, "report:export", resourcecore.Resource{Kind: "report", ID: "r1", TenantID: "acme", AppID: "portal"}); !errors.Is(err, ErrInvalid) || decision.Allowed() {
+		t.Fatalf("corrupted cross-app Authorize decision=%#v err=%v", decision, err)
+	}
 }

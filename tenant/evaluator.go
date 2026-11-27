@@ -47,9 +47,11 @@ func (e *Evaluator) EffectiveRole(state State, tenantID, roleID string) (Effecti
 	if tenantIndex < 0 {
 		return EffectiveRole{}, fmt.Errorf("%w: tenant %s", ErrNotFound, tenantID)
 	}
-	if state.roleIndex(tenantID, roleID) < 0 {
+	rootIndex := state.roleIndex(tenantID, roleID)
+	if rootIndex < 0 {
 		return EffectiveRole{}, fmt.Errorf("%w: role %s", ErrNotFound, roleID)
 	}
+	rootAppID := state.Roles[rootIndex].AppID
 	roleIDs := make(map[string]bool)
 	modules := make(map[string]bool)
 	features := make(map[string]bool)
@@ -67,8 +69,11 @@ func (e *Evaluator) EffectiveRole(state State, tenantID, roleID string) (Effecti
 		if index < 0 {
 			return fmt.Errorf("%w: role %s", ErrNotFound, current)
 		}
-		visiting[current] = true
 		role := state.Roles[index]
+		if role.AppID != rootAppID {
+			return fmt.Errorf("%w: role %s (app %q) cannot inherit across app boundary into %q", ErrInvalid, role.ID, role.AppID, rootAppID)
+		}
+		visiting[current] = true
 		for _, parentID := range role.ParentIDs {
 			if err := collect(parentID); err != nil {
 				return err
@@ -132,25 +137,38 @@ func (e *Evaluator) EffectiveRole(state State, tenantID, roleID string) (Effecti
 	}
 	sortPolicies(policies)
 	return EffectiveRole{
-		TenantID: tenantID, RoleID: roleID, Roles: setKeys(roleIDs), Modules: setKeys(modules),
+		TenantID: tenantID, AppID: rootAppID, RoleID: roleID, Roles: setKeys(roleIDs), Modules: setKeys(modules),
 		Features: featureCodes, Permissions: permissions, Policies: policies,
 	}, nil
 }
 
-func (e *Evaluator) EffectiveSubject(state State, tenantID, projectID, subjectType, subjectID string) (EffectiveSubject, error) {
+type subjectProjection struct {
+	subject            EffectiveSubject
+	appRoles           []string
+	tenantRoles        []string
+	featurePermissions []string
+}
+
+func (e *Evaluator) projectSubject(state State, tenantID, projectID, appID, subjectType, subjectID string) (subjectProjection, error) {
 	if tenantID == "" || subjectType == "" || subjectID == "" {
-		return EffectiveSubject{}, fmt.Errorf("%w: tenant, subject type and subject id are required", ErrInvalid)
+		return subjectProjection{}, fmt.Errorf("%w: tenant, subject type and subject id are required", ErrInvalid)
+	}
+	if appID != strings.TrimSpace(appID) {
+		return subjectProjection{}, fmt.Errorf("%w: app id must not have surrounding whitespace", ErrInvalid)
 	}
 	if state.tenantIndex(tenantID) < 0 {
-		return EffectiveSubject{}, fmt.Errorf("%w: tenant %s", ErrNotFound, tenantID)
+		return subjectProjection{}, fmt.Errorf("%w: tenant %s", ErrNotFound, tenantID)
 	}
 	if projectID != "" && state.projectIndex(tenantID, projectID) < 0 {
-		return EffectiveSubject{}, fmt.Errorf("%w: project %s", ErrNotFound, projectID)
+		return subjectProjection{}, fmt.Errorf("%w: project %s", ErrNotFound, projectID)
 	}
-	result := EffectiveSubject{TenantID: tenantID, ProjectID: projectID, SubjectType: subjectType, SubjectID: subjectID}
+	result := EffectiveSubject{TenantID: tenantID, ProjectID: projectID, AppID: appID, SubjectType: subjectType, SubjectID: subjectID}
 	roles := make(map[string]bool)
+	appRoles := make(map[string]bool)
+	tenantRoles := make(map[string]bool)
 	modules := make(map[string]bool)
 	features := make(map[string]bool)
+	featurePermissions := make(map[string]bool)
 	permissions := make(map[string]bool)
 	policies := make([]Policy, 0)
 	// One role contributes the same grants regardless of how many applicable
@@ -169,17 +187,35 @@ func (e *Evaluator) EffectiveSubject(state State, tenantID, projectID, subjectTy
 		} else if assignment.ProjectID != "" && assignment.ProjectID != projectID {
 			continue
 		}
+		roleIdx := state.roleIndex(tenantID, assignment.RoleID)
+		if roleIdx < 0 {
+			return subjectProjection{}, fmt.Errorf("%w: role %s", ErrNotFound, assignment.RoleID)
+		}
+		roleAppID := state.Roles[roleIdx].AppID
+		if !roleMatchesApp(roleAppID, appID) {
+			continue
+		}
 		if projectedRoles[assignment.RoleID] {
 			continue
 		}
 		effective, err := e.EffectiveRole(state, tenantID, assignment.RoleID)
 		if err != nil {
-			return EffectiveSubject{}, err
+			return subjectProjection{}, err
 		}
 		projectedRoles[assignment.RoleID] = true
 		roles[assignment.RoleID] = true
+		if effective.AppID != "" {
+			appRoles[assignment.RoleID] = true
+		} else {
+			tenantRoles[assignment.RoleID] = true
+		}
 		for _, role := range effective.Roles {
 			roles[role] = true
+			if effective.AppID != "" {
+				appRoles[role] = true
+			} else {
+				tenantRoles[role] = true
+			}
 		}
 		for _, module := range effective.Modules {
 			modules[module] = true
@@ -188,9 +224,42 @@ func (e *Evaluator) EffectiveSubject(state State, tenantID, projectID, subjectTy
 			features[feature] = true
 		}
 		for _, permission := range effective.Permissions {
+			featurePermissions[permission] = true
 			permissions[permission] = true
 		}
 		policies = append(policies, effective.Policies...)
+	}
+	for _, policy := range policies {
+		if policy.Effect != EffectAllow || len(policy.Conditions) > 0 {
+			continue
+		}
+		perm := strings.TrimSpace(policy.Permission)
+		if perm == "" {
+			continue
+		}
+		if perm != "*" && !strings.HasSuffix(perm, "*") {
+			if _, exists := e.registry.Permission(perm); exists {
+				expanded, err := e.registry.Expand(perm)
+				if err != nil {
+					return subjectProjection{}, err
+				}
+				for _, code := range expanded {
+					permissions[code] = true
+				}
+				continue
+			}
+		}
+		permissions[perm] = true
+	}
+	for _, policy := range policies {
+		if policy.Effect != EffectDeny || len(policy.Conditions) > 0 {
+			continue
+		}
+		for perm := range permissions {
+			if permissionMatches(policy.Permission, perm) {
+				delete(permissions, perm)
+			}
+		}
 	}
 	result.Roles = setKeys(roles)
 	result.Modules = setKeys(modules)
@@ -198,7 +267,69 @@ func (e *Evaluator) EffectiveSubject(state State, tenantID, projectID, subjectTy
 	result.Permissions = setKeys(permissions)
 	sortPolicies(policies)
 	result.Policies = policies
-	return result, nil
+	return subjectProjection{
+		subject:            result,
+		appRoles:           setKeys(appRoles),
+		tenantRoles:        setKeys(tenantRoles),
+		featurePermissions: setKeys(featurePermissions),
+	}, nil
+}
+
+// EffectiveSubject returns the subject's tenant-wide (AppID == "") effective
+// roles, features, permissions and policies. App-scoped roles are never mixed
+// into an empty-app query.
+func (e *Evaluator) EffectiveSubject(state State, tenantID, projectID, subjectType, subjectID string) (EffectiveSubject, error) {
+	return e.EffectiveSubjectForApp(state, tenantID, projectID, "", subjectType, subjectID)
+}
+
+// EffectiveSubjectForApp returns the subject's effective roles and permissions
+// for the given application scope. When appID is empty, only tenant-wide roles
+// (Role.AppID == "") are included. When appID is non-empty, only roles scoped
+// to appID and tenant-wide roles (Role.AppID == "") are included; roles scoped
+// to any other application are excluded. Permissions includes feature/module
+// permissions and unconditional EffectAllow policies expanded via the Registry
+// (minus unconditional EffectDeny matches).
+func (e *Evaluator) EffectiveSubjectForApp(state State, tenantID, projectID, appID, subjectType, subjectID string) (EffectiveSubject, error) {
+	projected, err := e.projectSubject(state, tenantID, projectID, appID, subjectType, subjectID)
+	if err != nil {
+		return EffectiveSubject{}, err
+	}
+	return projected.subject, nil
+}
+
+// EffectiveAppAccess summarizes whether a subject holds an entry role scoped
+// directly to appID (HasAppRole / AppRoles) together with the effective
+// permissions applicable inside that application.
+func (e *Evaluator) EffectiveAppAccess(state State, tenantID, projectID, appID, subjectType, subjectID string) (EffectiveAppAccess, error) {
+	if strings.TrimSpace(appID) == "" || appID != strings.TrimSpace(appID) {
+		return EffectiveAppAccess{}, fmt.Errorf("%w: app id is required", ErrInvalid)
+	}
+	projected, err := e.projectSubject(state, tenantID, projectID, appID, subjectType, subjectID)
+	if err != nil {
+		return EffectiveAppAccess{}, err
+	}
+	return EffectiveAppAccess{
+		TenantID:    projected.subject.TenantID,
+		ProjectID:   projected.subject.ProjectID,
+		AppID:       appID,
+		SubjectType: projected.subject.SubjectType,
+		SubjectID:   projected.subject.SubjectID,
+		HasAppRole:  len(projected.appRoles) > 0,
+		AppRoles:    projected.appRoles,
+		TenantRoles: projected.tenantRoles,
+		Roles:       projected.subject.Roles,
+		Modules:     projected.subject.Modules,
+		Features:    projected.subject.Features,
+		Permissions: projected.subject.Permissions,
+		Policies:    projected.subject.Policies,
+	}, nil
+}
+
+func roleMatchesApp(roleAppID, targetAppID string) bool {
+	if targetAppID == "" {
+		return roleAppID == ""
+	}
+	return roleAppID == "" || roleAppID == targetAppID
 }
 
 func (e *Evaluator) Authorize(state State, subject authn.Principal, permission string, resource resourcecore.Resource) (authorization.Decision, error) {
@@ -259,13 +390,14 @@ func (e *Evaluator) Authorize(state State, subject authn.Principal, permission s
 }
 
 func (e *Evaluator) evaluateIdentity(state State, subject authn.Principal, permission string, resource resourcecore.Resource) (authorization.Decision, error) {
-	effective, err := e.EffectiveSubject(state, subject.TenantID, resource.ProjectID, string(subject.Type), subject.ID)
+	projected, err := e.projectSubject(state, subject.TenantID, resource.ProjectID, resource.AppID, string(subject.Type), subject.ID)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return authorization.Decision{Effect: authorization.EffectDeny, Reason: err.Error(), Source: "tenant"}, nil
 		}
 		return authorization.Decision{}, err
 	}
+	effective := projected.subject
 	attributes := decisionAttributes(subject, resource)
 	for _, policy := range effective.Policies {
 		if policy.Effect == EffectDeny && permissionMatches(policy.Permission, permission) && conditionsMatch(policy.Conditions, attributes) {
@@ -296,7 +428,7 @@ func (e *Evaluator) evaluateIdentity(state State, subject authn.Principal, permi
 		}
 		return authorization.Decision{Effect: authorization.EffectModify, Reason: modifyReason, Constraints: merged, Source: "tenant.policy"}, nil
 	}
-	for _, granted := range effective.Permissions {
+	for _, granted := range projected.featurePermissions {
 		if permissionMatches(granted, permission) {
 			return authorization.Decision{Effect: authorization.EffectAllow, Reason: "feature permission granted", Source: "tenant.feature"}, nil
 		}
@@ -308,6 +440,11 @@ func (e *Evaluator) evaluateIdentity(state State, subject authn.Principal, permi
 				reason = "allow policy matched"
 			}
 			return authorization.Decision{Effect: authorization.EffectAllow, Reason: reason, Source: "tenant.policy"}, nil
+		}
+	}
+	for _, granted := range effective.Permissions {
+		if permissionMatches(granted, permission) {
+			return authorization.Decision{Effect: authorization.EffectAllow, Reason: "allow policy dependency granted", Source: "tenant.policy"}, nil
 		}
 	}
 	return authorization.Decision{Effect: authorization.EffectDeny, Reason: "no effective permission", Source: "tenant"}, nil

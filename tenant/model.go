@@ -68,9 +68,13 @@ type Policy struct {
 	Reason      string                     `json:"reason,omitempty"`
 }
 
+// Role defines an authorization role uniquely identified by (TenantID, ID).
+// An empty AppID denotes a tenant-wide (app-agnostic) role; a non-empty AppID
+// scopes the role exclusively to that application.
 type Role struct {
 	ID          string    `json:"id"`
 	TenantID    string    `json:"tenant_id"`
+	AppID       string    `json:"app_id,omitempty"`
 	Name        string    `json:"name"`
 	Description string    `json:"description,omitempty"`
 	ParentIDs   []string  `json:"parent_ids,omitempty"`
@@ -81,6 +85,8 @@ type Role struct {
 }
 
 // RoleAssignment has tenant scope when ProjectID is empty, otherwise project scope.
+// Its application scope is determined by the referenced Role's AppID because
+// (TenantID, RoleID) uniquely identifies a role.
 type RoleAssignment struct {
 	TenantID    string    `json:"tenant_id"`
 	ProjectID   string    `json:"project_id,omitempty"`
@@ -109,6 +115,7 @@ type Event struct {
 
 type EffectiveRole struct {
 	TenantID    string   `json:"tenant_id"`
+	AppID       string   `json:"app_id,omitempty"`
 	RoleID      string   `json:"role_id"`
 	Roles       []string `json:"roles"`
 	Modules     []string `json:"modules"`
@@ -120,8 +127,28 @@ type EffectiveRole struct {
 type EffectiveSubject struct {
 	TenantID    string   `json:"tenant_id"`
 	ProjectID   string   `json:"project_id,omitempty"`
+	AppID       string   `json:"app_id,omitempty"`
 	SubjectType string   `json:"subject_type"`
 	SubjectID   string   `json:"subject_id"`
+	Roles       []string `json:"roles"`
+	Modules     []string `json:"modules"`
+	Features    []string `json:"features"`
+	Permissions []string `json:"permissions"`
+	Policies    []Policy `json:"policies"`
+}
+
+// EffectiveAppAccess summarizes a subject's effective access within a specific
+// application. AppRoles contains only roles scoped directly to AppID, while
+// TenantRoles contains applicable tenant-wide (AppID == "") roles.
+type EffectiveAppAccess struct {
+	TenantID    string   `json:"tenant_id"`
+	ProjectID   string   `json:"project_id,omitempty"`
+	AppID       string   `json:"app_id"`
+	SubjectType string   `json:"subject_type"`
+	SubjectID   string   `json:"subject_id"`
+	HasAppRole  bool     `json:"has_app_role"`
+	AppRoles    []string `json:"app_roles"`
+	TenantRoles []string `json:"tenant_roles"`
 	Roles       []string `json:"roles"`
 	Modules     []string `json:"modules"`
 	Features    []string `json:"features"`
