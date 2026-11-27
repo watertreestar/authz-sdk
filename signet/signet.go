@@ -32,6 +32,7 @@ const (
 	PutRole    Operation = "put_role"
 	AssignRole Operation = "assign_role"
 	RevokeRole Operation = "revoke_role"
+	DeleteRole Operation = "delete_role"
 )
 
 // Subject is tenant-local; both type and ID are required.
@@ -42,7 +43,7 @@ type Subject struct {
 
 // Authority MUST be loaded from trusted host storage after authentication.
 // Empty sets grant nothing. No field supports wildcard or unrestricted values.
-// AssignableRoles and RevocableRoles are distinct from EditableRoles.
+// EditableRoles, DeletableRoles, AssignableRoles and RevocableRoles are distinct.
 type Authority struct {
 	ID                   string
 	Version              uint64
@@ -52,6 +53,7 @@ type Authority struct {
 	Operations           []Operation
 	Subjects             []Subject
 	EditableRoles        []string
+	DeletableRoles       []string
 	AssignableRoles      []string
 	RevocableRoles       []string
 	GrantablePermissions []string
@@ -72,10 +74,18 @@ type Protection struct {
 	// direct assignees. No inference from permission codes or inherited roles.
 	MinimumAssignees map[string]int
 }
+
+// Change describes a single administrative mutation.
+// For PutRole, Role is the complete replacement role.
+// For DeleteRole, Role.TenantID and Role.ID identify the role to delete (if
+// Role.AppID is non-empty it must match the stored role's AppID), and
+// ForceDelete permits atomically removing existing assignments of that role.
+// For AssignRole and RevokeRole, Assignment specifies the target binding.
 type Change struct {
-	Operation  Operation
-	Role       tenant.Role
-	Assignment tenant.RoleAssignment
+	Operation   Operation
+	Role        tenant.Role
+	Assignment  tenant.RoleAssignment
+	ForceDelete bool
 }
 type Impact struct {
 	Roles              []string
@@ -298,7 +308,7 @@ func (m *Manager) evaluate(ctx context.Context, security authn.SecurityContext, 
 		return fail(deny("operation not allowed"))
 	}
 	roleID, tid := c.Assignment.RoleID, c.Assignment.TenantID
-	if c.Operation == PutRole {
+	if c.Operation == PutRole || c.Operation == DeleteRole {
 		roleID, tid = c.Role.ID, c.Role.TenantID
 	}
 	if roleID == "" || roleID != strings.TrimSpace(roleID) || tid != a.TenantID {
@@ -325,6 +335,19 @@ func (m *Manager) evaluate(ctx context.Context, security authn.SecurityContext, 
 			return fail(deny("role app scope outside boundary"))
 		}
 		target.AppID = c.Role.AppID
+	case DeleteRole:
+		role, exists := findRole(state, tid, roleID)
+		if !exists {
+			return fail(fmt.Errorf("%w: missing role %s", ErrInvalid, roleID))
+		}
+		if c.Role.AppID != "" && c.Role.AppID != role.AppID {
+			return fail(deny("role app scope mismatch"))
+		}
+		if role.AppID != strings.TrimSpace(role.AppID) || strings.ContainsAny(role.AppID, "*?") || !slices.Contains(a.AppIDs, role.AppID) {
+			return fail(deny("role app scope outside boundary"))
+		}
+		oldRole, oldRoleExists = role, true
+		target.AppID = role.AppID
 	case AssignRole, RevokeRole:
 		role, exists := findRole(state, tid, roleID)
 		if !exists {
@@ -411,6 +434,25 @@ func (m *Manager) evaluate(ctx context.Context, security authn.SecurityContext, 
 			added = append(added, difference(after, before)...)
 			removed = append(removed, difference(before, after)...)
 		}
+	case DeleteRole:
+		if !slices.Contains(a.DeletableRoles, roleID) {
+			return fail(deny("role not deletable"))
+		}
+		if slices.Contains(m.protection.Roles, roleID) {
+			return fail(deny("protected role affected"))
+		}
+		perms, e := m.permissions(state, tid, roleID)
+		if e != nil {
+			return fail(e)
+		}
+		removed = perms
+		if !subset(removed, a.RevocablePermissions) {
+			return fail(deny("permission delta outside grant/revoke boundary"))
+		}
+		next, events, err = machine.DeleteRole(state, tid, roleID, c.ForceDelete, actor.ID)
+		if err != nil {
+			return fail(err)
+		}
 	case AssignRole, RevokeRole:
 		ass := c.Assignment
 		if ass.SubjectID == "" || ass.SubjectType == "" || ass.SubjectID != strings.TrimSpace(ass.SubjectID) || ass.SubjectType != strings.TrimSpace(ass.SubjectType) || ass.ProjectID != strings.TrimSpace(ass.ProjectID) || !slices.Contains(a.ProjectIDs, ass.ProjectID) {
@@ -472,7 +514,7 @@ func (m *Manager) evaluate(ctx context.Context, security authn.SecurityContext, 
 		}
 	}
 	subjects := []Subject{}
-	if c.Operation == PutRole {
+	if c.Operation == PutRole || c.Operation == DeleteRole {
 		for _, snapshot := range []tenant.State{state, next} {
 			for _, ass := range snapshot.Assignments {
 				if ass.TenantID == tid && slices.Contains(affected, ass.RoleID) {

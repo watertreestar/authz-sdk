@@ -225,6 +225,88 @@ func TestMachineAppScopedRoleInheritanceBoundaries(t *testing.T) {
 	}
 }
 
+func TestMachineDeleteRole(t *testing.T) {
+	now := time.Date(2026, 10, 10, 9, 0, 0, 0, time.UTC)
+	machine, err := NewMachine(testRegistry(t), WithClock(func() time.Time { return now }))
+	must(t, err)
+
+	state := State{}
+	state, _, err = machine.CreateTenant(state, Tenant{ID: "acme", Name: "ACME"}, "platform")
+	must(t, err)
+	state, _, err = machine.CreateProject(state, Project{ID: "p1", TenantID: "acme", Name: "P1"}, "admin")
+	must(t, err)
+	state, _, err = machine.PutRole(state, Role{ID: "parent", TenantID: "acme", AppID: "portal", Name: "Parent"}, "admin")
+	must(t, err)
+	state, _, err = machine.PutRole(state, Role{ID: "child", TenantID: "acme", AppID: "portal", Name: "Child", ParentIDs: []string{"parent"}}, "admin")
+	must(t, err)
+	state, _, err = machine.PutRole(state, Role{ID: "unused", TenantID: "acme", AppID: "portal", Name: "Unused"}, "admin")
+	must(t, err)
+	state, _, err = machine.PutRole(state, Role{ID: "keep", TenantID: "acme", AppID: "admin", Name: "Keep"}, "admin")
+	must(t, err)
+	state, _, err = machine.AssignRole(state, RoleAssignment{TenantID: "acme", SubjectType: "user", SubjectID: "alice", RoleID: "child"}, "admin")
+	must(t, err)
+	state, _, err = machine.AssignRole(state, RoleAssignment{TenantID: "acme", ProjectID: "p1", SubjectType: "user", SubjectID: "bob", RoleID: "child"}, "admin")
+	must(t, err)
+	state, _, err = machine.AssignRole(state, RoleAssignment{TenantID: "acme", SubjectType: "user", SubjectID: "alice", RoleID: "keep"}, "admin")
+	must(t, err)
+
+	// Invalid / missing targets fail without mutating state.
+	before := state.Clone()
+	if failed, _, err := machine.DeleteRole(state, "missing-tenant", "unused", false, "admin"); !errors.Is(err, ErrNotFound) || !reflect.DeepEqual(failed, state) {
+		t.Fatalf("missing tenant err=%v", err)
+	}
+	if failed, _, err := machine.DeleteRole(state, "acme", "missing-role", false, "admin"); !errors.Is(err, ErrNotFound) || !reflect.DeepEqual(failed, state) {
+		t.Fatalf("missing role err=%v", err)
+	}
+
+	// Deleting a role referenced by a child role is always rejected (force=false and force=true).
+	for _, force := range []bool{false, true} {
+		if failed, _, err := machine.DeleteRole(state, "acme", "parent", force, "admin"); !errors.Is(err, ErrDependencyConflict) || !reflect.DeepEqual(failed, state) {
+			t.Fatalf("parent delete force=%v err=%v", force, err)
+		}
+	}
+
+	// Deleting an assigned role fails with ErrConflict when force=false.
+	if failed, _, err := machine.DeleteRole(state, "acme", "child", false, "admin"); !errors.Is(err, ErrConflict) || !reflect.DeepEqual(failed, state) {
+		t.Fatalf("assigned delete force=false err=%v", err)
+	}
+	if !reflect.DeepEqual(state, before) {
+		t.Fatal("failed DeleteRole mutated input state")
+	}
+
+	// Deleting an unassigned role succeeds with force=false and increments version once.
+	prevVersion := state.Version
+	next, events, err := machine.DeleteRole(state, "acme", "unused", false, "admin")
+	must(t, err)
+	if next.Version != prevVersion+1 || next.roleIndex("acme", "unused") >= 0 || state.roleIndex("acme", "unused") < 0 {
+		t.Fatalf("unused delete failed: prevVersion=%d next=%+v", prevVersion, next)
+	}
+	if len(events) != 1 || events[0].Type != "role.deleted" || events[0].AggregateID != "unused" || !reflect.DeepEqual(events[0].Data["app_id"], []string{"portal"}) || len(events[0].Data["assignments_removed"]) != 0 {
+		t.Fatalf("unexpected unused delete events=%#v", events)
+	}
+
+	// Deleting an assigned role with force=true atomically removes the role and all its assignments.
+	prevVersion = next.Version
+	next, events, err = machine.DeleteRole(next, "acme", "child", true, "admin")
+	must(t, err)
+	if next.Version != prevVersion+1 || next.roleIndex("acme", "child") >= 0 {
+		t.Fatalf("force delete failed: next=%+v", next)
+	}
+	if len(next.Assignments) != 1 || next.Assignments[0].RoleID != "keep" {
+		t.Fatalf("unexpected remaining assignments=%+v", next.Assignments)
+	}
+	if len(events) != 1 || events[0].Type != "role.deleted" || !reflect.DeepEqual(events[0].Data["app_id"], []string{"portal"}) || len(events[0].Data["assignments_removed"]) != 2 {
+		t.Fatalf("unexpected force delete events=%#v", events)
+	}
+
+	// Once child is removed, parent can now be deleted cleanly.
+	next, _, err = machine.DeleteRole(next, "acme", "parent", false, "admin")
+	must(t, err)
+	if next.roleIndex("acme", "parent") >= 0 {
+		t.Fatalf("parent still present after child removal")
+	}
+}
+
 func testRegistry(t *testing.T) *core.Registry {
 	t.Helper()
 	registry := core.NewRegistry()

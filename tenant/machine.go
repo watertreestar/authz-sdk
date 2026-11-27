@@ -234,6 +234,73 @@ func (m *Machine) PutRole(state State, role Role, actorID string) (State, []Even
 	return next, []Event{m.event(eventType, role.TenantID, "role", role.ID, actorID, eventData)}, nil
 }
 
+// DeleteRole removes a role from the tenant state.
+// If any other role in the tenant references roleID in ParentIDs, deletion is
+// always rejected with ErrDependencyConflict (even when force is true) so
+// descendant permissions cannot change silently.
+// If assignments still reference roleID, deletion fails with ErrConflict unless
+// force is true, in which case all matching assignments are atomically removed
+// in the same state transition.
+func (m *Machine) DeleteRole(state State, tenantID, roleID string, force bool, actorID string) (State, []Event, error) {
+	tenantID = strings.TrimSpace(tenantID)
+	roleID = strings.TrimSpace(roleID)
+	if tenantID == "" || roleID == "" {
+		return state, nil, fmt.Errorf("%w: tenant id and role id are required", ErrInvalid)
+	}
+	if state.tenantIndex(tenantID) < 0 {
+		return state, nil, fmt.Errorf("%w: tenant %s", ErrNotFound, tenantID)
+	}
+	roleIndex := state.roleIndex(tenantID, roleID)
+	if roleIndex < 0 {
+		return state, nil, fmt.Errorf("%w: role %s", ErrNotFound, roleID)
+	}
+	children := make([]string, 0)
+	for _, candidate := range state.Roles {
+		if candidate.TenantID == tenantID && candidate.ID != roleID && contains(candidate.ParentIDs, roleID) {
+			children = append(children, candidate.ID)
+		}
+	}
+	if len(children) > 0 {
+		sort.Strings(children)
+		return state, nil, fmt.Errorf("%w: roles %v inherit from %s", ErrDependencyConflict, children, roleID)
+	}
+	removedAssignments := make([]string, 0)
+	for _, ass := range state.Assignments {
+		if ass.TenantID == tenantID && ass.RoleID == roleID {
+			removedAssignments = append(removedAssignments, assignmentKey(ass))
+		}
+	}
+	if len(removedAssignments) > 0 && !force {
+		return state, nil, fmt.Errorf("%w: role %s still has %d assignment(s)", ErrConflict, roleID, len(removedAssignments))
+	}
+	next := state.Clone()
+	deletedRole := next.Roles[roleIndex]
+	next.Roles = append(next.Roles[:roleIndex], next.Roles[roleIndex+1:]...)
+	if len(removedAssignments) > 0 {
+		kept := next.Assignments[:0]
+		for _, ass := range next.Assignments {
+			if ass.TenantID == tenantID && ass.RoleID == roleID {
+				continue
+			}
+			kept = append(kept, ass)
+		}
+		next.Assignments = kept
+	}
+	next.Version++
+	data := map[string][]string{}
+	if deletedRole.AppID != "" {
+		data["app_id"] = []string{deletedRole.AppID}
+	}
+	if len(removedAssignments) > 0 {
+		sort.Strings(removedAssignments)
+		data["assignments_removed"] = removedAssignments
+	}
+	if len(data) == 0 {
+		data = nil
+	}
+	return next, []Event{m.event("role.deleted", tenantID, "role", roleID, actorID, data)}, nil
+}
+
 func (m *Machine) EntitleModule(state State, tenantID, moduleCode, actorID string) (State, []Event, error) {
 	index := state.tenantIndex(tenantID)
 	if index < 0 {

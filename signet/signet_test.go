@@ -3,6 +3,7 @@ package signet
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -16,11 +17,13 @@ import (
 type gate struct {
 	deny       bool
 	calls      int
+	lastAction string
 	lastTarget resource.Resource
 }
 
-func (g *gate) AuthorizeSecurity(_ context.Context, _ authn.SecurityContext, _ string, target resource.Resource) (authorization.Decision, error) {
+func (g *gate) AuthorizeSecurity(_ context.Context, _ authn.SecurityContext, action string, target resource.Resource) (authorization.Decision, error) {
 	g.calls++
+	g.lastAction = action
 	g.lastTarget = target
 	if g.deny {
 		return authorization.Deny("revoked", "test"), nil
@@ -324,5 +327,185 @@ func TestAppIDManagementBoundaries(t *testing.T) {
 		Assignment: tenant.RoleAssignment{TenantID: "t", RoleID: "admin-editor", SubjectType: "user", SubjectID: "bob"},
 	}); !errors.Is(err, ErrDenied) {
 		t.Fatalf("MinimumAssignees bypass on app-scoped role: %v", err)
+	}
+}
+
+func TestDeleteRoleBoundaries(t *testing.T) {
+	ctx := context.Background()
+	baseFixture := func(t *testing.T) (*Manager, *gate, tenant.State, Authority, authn.SecurityContext) {
+		t.Helper()
+		m, g, _, a, sc := fixture(t)
+		s := tenant.State{
+			Version: 1,
+			Tenants: []tenant.Tenant{{ID: "t", Name: "T", Status: tenant.StatusActive}},
+			Projects: []tenant.Project{
+				{ID: "p1", TenantID: "t", Name: "P1", Status: tenant.StatusActive},
+				{ID: "p2", TenantID: "t", Name: "P2", Status: tenant.StatusActive},
+			},
+			Roles: []tenant.Role{
+				{ID: "portal-unused", TenantID: "t", AppID: "portal", Name: "Unused", Policies: []tenant.Policy{{Permission: "doc:edit", Effect: tenant.EffectAllow}}},
+				{ID: "portal-parent", TenantID: "t", AppID: "portal", Name: "Parent", Policies: []tenant.Policy{{Permission: "doc:read", Effect: tenant.EffectAllow}}},
+				{ID: "portal-child", TenantID: "t", AppID: "portal", Name: "Child", ParentIDs: []string{"portal-parent"}, Policies: []tenant.Policy{{Permission: "doc:edit", Effect: tenant.EffectAllow}}},
+				{ID: "admin-role", TenantID: "t", AppID: "admin", Name: "Admin", Policies: []tenant.Policy{{Permission: "doc:read", Effect: tenant.EffectAllow}}},
+			},
+			Assignments: []tenant.RoleAssignment{
+				{TenantID: "t", RoleID: "portal-child", SubjectType: "user", SubjectID: "bob"},
+				{TenantID: "t", ProjectID: "p1", RoleID: "portal-child", SubjectType: "user", SubjectID: "carol"},
+				{TenantID: "t", RoleID: "admin-role", SubjectType: "user", SubjectID: "bob"},
+			},
+		}
+		a.Operations = []Operation{PutRole, AssignRole, RevokeRole, DeleteRole}
+		a.EditableRoles = []string{"portal-unused", "portal-parent", "portal-child", "admin-role"}
+		a.DeletableRoles = []string{"portal-unused", "portal-parent", "portal-child"}
+		a.RevocableRoles = []string{"portal-unused", "portal-parent", "portal-child", "admin-role"}
+		a.ProjectIDs = []string{"", "p1"}
+		a.AppIDs = []string{"portal"}
+		return m, g, s, a, sc
+	}
+
+	// 1. Delete an unassigned role cleanly (ForceDelete=false), verifying gate resource and Impact.
+	t.Run("delete unassigned role", func(t *testing.T) {
+		m, g, s, a, sc := baseFixture(t)
+		plan, err := m.Prepare(ctx, sc, s, a, Change{
+			Operation: DeleteRole,
+			Role:      tenant.Role{TenantID: "t", ID: "portal-unused"},
+		})
+		if err != nil {
+			t.Fatalf("Prepare failed: %v", err)
+		}
+		wantTarget := resource.Resource{Kind: "role", ID: "portal-unused", TenantID: "t", AppID: "portal"}
+		if g.lastAction != "iam:delete_role" || g.lastTarget.Kind != wantTarget.Kind || g.lastTarget.ID != wantTarget.ID || g.lastTarget.TenantID != wantTarget.TenantID || g.lastTarget.AppID != wantTarget.AppID {
+			t.Fatalf("unexpected gate call: action=%q target=%+v", g.lastAction, g.lastTarget)
+		}
+		impact := plan.Impact()
+		if !reflect.DeepEqual(impact.Roles, []string{"portal-unused"}) || len(impact.Subjects) != 0 || len(impact.AddedPermissions) != 0 || !reflect.DeepEqual(impact.RemovedPermissions, []string{"doc:edit", "doc:read"}) {
+			t.Fatalf("unexpected impact: %+v", impact)
+		}
+		res, err := m.Apply(ctx, sc, s, a, plan)
+		if err != nil {
+			t.Fatalf("Apply failed: %v", err)
+		}
+		if res.State.Version != 2 || len(res.State.Roles) != 3 || res.Audit.Action != DeleteRole {
+			t.Fatalf("unexpected result: %+v", res)
+		}
+	})
+
+	// 2. Delete an assigned role with ForceDelete=true, verifying atomic cleanup and Impact.
+	t.Run("force delete assigned role", func(t *testing.T) {
+		m, _, s, a, sc := baseFixture(t)
+		plan, err := m.Prepare(ctx, sc, s, a, Change{
+			Operation:   DeleteRole,
+			Role:        tenant.Role{TenantID: "t", ID: "portal-child"},
+			ForceDelete: true,
+		})
+		if err != nil {
+			t.Fatalf("Prepare failed: %v", err)
+		}
+		impact := plan.Impact()
+		wantSubjects := []Subject{{Type: "user", ID: "bob"}, {Type: "user", ID: "carol"}}
+		if !reflect.DeepEqual(impact.Roles, []string{"portal-child"}) || !reflect.DeepEqual(impact.Subjects, wantSubjects) || !reflect.DeepEqual(impact.RemovedPermissions, []string{"doc:edit", "doc:read"}) {
+			t.Fatalf("unexpected impact: %+v", impact)
+		}
+		res, err := m.Apply(ctx, sc, s, a, plan)
+		if err != nil {
+			t.Fatalf("Apply failed: %v", err)
+		}
+		if res.State.Version != 2 || len(res.State.Assignments) != 1 || res.State.Assignments[0].RoleID != "admin-role" {
+			t.Fatalf("unexpected state after force delete: %+v", res.State)
+		}
+	})
+
+	// 3. Enforce every security boundary on DeleteRole.
+	cases := []struct {
+		name   string
+		mutate func(*Manager, *gate, *tenant.State, *Authority, *Change)
+		want   error
+	}{
+		{"operation not allowed", func(m *Manager, g *gate, s *tenant.State, a *Authority, c *Change) {
+			a.Operations = []Operation{PutRole, AssignRole, RevokeRole}
+		}, ErrDenied},
+		{"editable and revocable does not grant deletable", func(m *Manager, g *gate, s *tenant.State, a *Authority, c *Change) {
+			a.DeletableRoles = nil
+		}, ErrDenied},
+		{"role app outside AppIDs", func(m *Manager, g *gate, s *tenant.State, a *Authority, c *Change) {
+			a.DeletableRoles = append(a.DeletableRoles, "admin-role")
+			c.Role = tenant.Role{TenantID: "t", ID: "admin-role"}
+		}, ErrDenied},
+		{"explicit role AppID mismatch", func(m *Manager, g *gate, s *tenant.State, a *Authority, c *Change) {
+			c.Role = tenant.Role{TenantID: "t", ID: "portal-unused", AppID: "admin"}
+		}, ErrDenied},
+		{"gate denied", func(m *Manager, g *gate, s *tenant.State, a *Authority, c *Change) {
+			g.deny = true
+		}, ErrDenied},
+		{"missing role", func(m *Manager, g *gate, s *tenant.State, a *Authority, c *Change) {
+			c.Role = tenant.Role{TenantID: "t", ID: "missing"}
+		}, ErrInvalid},
+		{"parent role referenced by child force=false", func(m *Manager, g *gate, s *tenant.State, a *Authority, c *Change) {
+			c.Role = tenant.Role{TenantID: "t", ID: "portal-parent"}
+			c.ForceDelete = false
+		}, tenant.ErrDependencyConflict},
+		{"parent role referenced by child force=true", func(m *Manager, g *gate, s *tenant.State, a *Authority, c *Change) {
+			c.Role = tenant.Role{TenantID: "t", ID: "portal-parent"}
+			c.ForceDelete = true
+		}, tenant.ErrDependencyConflict},
+		{"assigned role rejected when force=false", func(m *Manager, g *gate, s *tenant.State, a *Authority, c *Change) {
+			c.Role = tenant.Role{TenantID: "t", ID: "portal-child"}
+			c.ForceDelete = false
+		}, tenant.ErrConflict},
+		{"protected role cannot be deleted", func(m *Manager, g *gate, s *tenant.State, a *Authority, c *Change) {
+			m.protection.Roles = []string{"portal-unused"}
+		}, ErrDenied},
+		{"revocable permissions missing dependency", func(m *Manager, g *gate, s *tenant.State, a *Authority, c *Change) {
+			a.RevocablePermissions = []string{"doc:edit"}
+		}, ErrDenied},
+		{"unsupported deny policy", func(m *Manager, g *gate, s *tenant.State, a *Authority, c *Change) {
+			s.Roles[0].Policies[0].Effect = tenant.EffectDeny
+		}, ErrUnsupported},
+		{"unsupported module grant", func(m *Manager, g *gate, s *tenant.State, a *Authority, c *Change) {
+			s.Roles[0].Modules = []string{"mod"}
+		}, ErrUnsupported},
+		{"unsupported condition", func(m *Manager, g *gate, s *tenant.State, a *Authority, c *Change) {
+			s.Roles[0].Policies[0].Conditions = []tenant.Condition{{Attribute: "resource.id", Operator: tenant.ConditionEqual, Values: []string{"1"}}}
+		}, ErrUnsupported},
+		{"unsupported wildcard permission", func(m *Manager, g *gate, s *tenant.State, a *Authority, c *Change) {
+			s.Roles[0].Policies[0].Permission = "doc:*"
+		}, ErrUnsupported},
+		{"force delete blocked by subject outside authority", func(m *Manager, g *gate, s *tenant.State, a *Authority, c *Change) {
+			c.Role = tenant.Role{TenantID: "t", ID: "portal-child"}
+			c.ForceDelete = true
+			a.Subjects = []Subject{{Type: "user", ID: "bob"}}
+		}, ErrDenied},
+		{"force delete blocked by project outside authority", func(m *Manager, g *gate, s *tenant.State, a *Authority, c *Change) {
+			c.Role = tenant.Role{TenantID: "t", ID: "portal-child"}
+			c.ForceDelete = true
+			a.ProjectIDs = []string{""}
+		}, ErrDenied},
+		{"force delete blocked by self modification", func(m *Manager, g *gate, s *tenant.State, a *Authority, c *Change) {
+			c.Role = tenant.Role{TenantID: "t", ID: "portal-child"}
+			c.ForceDelete = true
+			s.Assignments[0].SubjectID = "alice"
+			a.Subjects = append(a.Subjects, a.Actor)
+		}, ErrDenied},
+		{"force delete blocked by protected subject", func(m *Manager, g *gate, s *tenant.State, a *Authority, c *Change) {
+			c.Role = tenant.Role{TenantID: "t", ID: "portal-child"}
+			c.ForceDelete = true
+			m.protection.Subjects = []Subject{{Type: "user", ID: "carol"}}
+		}, ErrDenied},
+		{"force delete blocked by minimum assignees", func(m *Manager, g *gate, s *tenant.State, a *Authority, c *Change) {
+			c.Role = tenant.Role{TenantID: "t", ID: "portal-child"}
+			c.ForceDelete = true
+			m.protection.MinimumAssignees = map[string]int{"portal-child": 1}
+		}, ErrDenied},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m, g, s, a, sc := baseFixture(t)
+			c := Change{Operation: DeleteRole, Role: tenant.Role{TenantID: "t", ID: "portal-unused"}}
+			tc.mutate(m, g, &s, &a, &c)
+			if _, err := m.Prepare(ctx, sc, s, a, c); !errors.Is(err, tc.want) {
+				t.Fatalf("got err=%v, want %v", err, tc.want)
+			}
+		})
 	}
 }
