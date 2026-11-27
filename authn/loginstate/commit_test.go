@@ -22,6 +22,13 @@ func TestPlanMetadataValidationAndIsolation(t *testing.T) {
 	if err := m.Validate(); err != nil {
 		t.Fatal(err)
 	}
+	for _, kind := range []OperationKind{RevokeApp, RevokeAllOthers} {
+		candidate := m.Clone()
+		candidate.Kind = kind
+		if err := candidate.Validate(); err != nil {
+			t.Fatalf("kind %q rejected: %v", kind, err)
+		}
+	}
 	cases := map[string]func(*PlanMetadata){
 		"schema":              func(m *PlanMetadata) { m.SchemaVersion++ },
 		"operation":           func(m *PlanMetadata) { m.OperationID = "" },

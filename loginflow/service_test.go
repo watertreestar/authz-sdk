@@ -245,3 +245,267 @@ func TestServiceSingleSessionLogout(t *testing.T) {
 		}
 	}
 }
+
+func TestServiceAllSessionsCrossAppAndPagination(t *testing.T) {
+	s, h, p, now := serviceFixture(t)
+	ctx := context.Background()
+	if _, err := s.Login(ctx, p, "proof", serviceRequest(1)); err != nil {
+		t.Fatal(err)
+	}
+	h.addProof("second")
+	if _, err := s.Login(ctx, p, "second", serviceRequest(2)); err != nil {
+		t.Fatal(err)
+	}
+	// Add a session in another app ("reports") within the same internal subject.
+	h.state.Security.AppID = "reports"
+	h.addProof("reports-proof")
+	rp := h.proofs["reports-proof"]
+	rp.AppID = "reports"
+	h.proofs[rp.ID] = rp
+	if _, err := Login(ctx, h.load("reports-proof"), request(3), s.config.Dependencies); err != nil {
+		t.Fatal(err)
+	}
+	h.state.Security.AppID = "bank"
+	security := serviceSecurity(t, h, p, "jwt-1", now)
+
+	// Existing Sessions() keeps single-app behavior unchanged.
+	single, err := s.Sessions(ctx, security, SessionQuery{})
+	if err != nil || single.Total != 2 {
+		t.Fatalf("Sessions() broke single-app behavior: page=%+v err=%v", single, err)
+	}
+	if _, err := s.Sessions(ctx, security, SessionQuery{AppID: "reports"}); err == nil {
+		t.Fatal("Sessions() allowed cross-app query")
+	}
+
+	// AllSessions() lists all apps and marks Current on the authenticated session.
+	all, err := s.AllSessions(ctx, security, SessionQuery{})
+	if err != nil || all.Total != 3 || len(all.Items) != 3 {
+		t.Fatalf("AllSessions() failed: page=%+v err=%v", all, err)
+	}
+	currentCount := 0
+	for _, item := range all.Items {
+		if item.Current {
+			currentCount++
+			if item.SessionID != "session-1" || item.AppID != "bank" {
+				t.Fatalf("wrong Current item: %+v", item)
+			}
+		}
+	}
+	if currentCount != 1 {
+		t.Fatalf("expected exactly 1 Current session, got %d", currentCount)
+	}
+
+	// AllSessions() can filter by another app while still checking current session is active.
+	reportsPage, err := s.AllSessions(ctx, security, SessionQuery{AppID: "reports"})
+	if err != nil || reportsPage.Total != 1 || reportsPage.Items[0].AppID != "reports" || reportsPage.Items[0].Current {
+		t.Fatalf("AllSessions(AppID=reports) failed: page=%+v err=%v", reportsPage, err)
+	}
+
+	// Pagination across apps with version check.
+	page1, err := s.AllSessions(ctx, security, SessionQuery{Limit: 1})
+	if err != nil || len(page1.Items) != 1 || page1.NextOffset != 1 {
+		t.Fatalf("page1=%+v err=%v", page1, err)
+	}
+	page2, err := s.AllSessions(ctx, security, SessionQuery{Offset: page1.NextOffset, Limit: 2, Version: page1.Version})
+	if err != nil || len(page2.Items) != 2 || page2.NextOffset != -1 {
+		t.Fatalf("page2=%+v err=%v", page2, err)
+	}
+	if _, err := s.AllSessions(ctx, security, SessionQuery{Offset: 1, Limit: 1, Version: page1.Version + 1}); !errors.Is(err, loginstate.ErrCommitConflict) {
+		t.Fatalf("stale catalog version accepted: %v", err)
+	}
+
+	// Self-service LogoutAllOthers retains current and revokes both same-app and other-app sessions.
+	if err := s.LogoutAllOthers(ctx, security, revokeRequest(4)); err != nil {
+		t.Fatalf("LogoutAllOthers failed: %v", err)
+	}
+	for _, root := range h.state.SessionRoots {
+		if root.Revoked != (root.Binding.SessionID != "session-1") {
+			t.Fatalf("LogoutAllOthers wrong session state: %s revoked=%v", root.Binding.SessionID, root.Revoked)
+		}
+	}
+
+	// After revoking the current session, AllSessions fails closed with ErrSessionInactive.
+	if err := s.RevokeApp(ctx, security, "bank", revokeRequest(5)); err != nil {
+		t.Fatalf("RevokeApp failed: %v", err)
+	}
+	if _, err := s.AllSessions(ctx, security, SessionQuery{}); !errors.Is(err, loginstate.ErrSessionInactive) {
+		t.Fatalf("inactive current session accepted by AllSessions: %v", err)
+	}
+}
+
+func TestServiceAdminRevocationAndBoundaries(t *testing.T) {
+	ctx := context.Background()
+	baseState, m, issuer, _, now := fixture(t)
+	system, err := accountsystem.New(accountsystem.Config{Name: "user", Authenticators: []authn.Authenticator{serviceTestAuthenticator{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminPrincipal, err := system.Principal(baseState.Scope.TenantID, "admin-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	targetPrincipal, err := system.Principal(baseState.Scope.TenantID, "user-2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	makeHost := func(p authn.Principal) *atomicLoginHost {
+		st, _, _, _, _ := fixture(t)
+		st.Scope.SubjectID = p.ID
+		st.Security.Scope = st.Scope
+		st.Proof.Scope = st.Scope
+		st.Policy.Rules[0].Limit = 10
+		return newHost(st, now)
+	}
+	adminHost := makeHost(adminPrincipal)
+	targetHost := makeHost(targetPrincipal)
+	hosts := map[loginstate.Scope]*atomicLoginHost{
+		adminHost.state.Scope:  adminHost,
+		targetHost.state.Scope: targetHost,
+	}
+
+	// Route commits to the host owning the plan's scope.
+	routerCommitter := commitFunc(func(ctx context.Context, p Plan) (loginstate.CommitReceipt, error) {
+		h, ok := hosts[p.Metadata.Scope]
+		if !ok {
+			return loginstate.CommitReceipt{}, loginstate.ErrBindingInvalid
+		}
+		return h.CommitLifecycle(ctx, p)
+	})
+
+	grantManage := true
+	grantSelf := false
+	mutateAuth := func(*RevocationAuthority) {}
+
+	deps := LoginDependencies{Issuer: issuer, Refresh: m, Committer: routerCommitter, Clock: func() time.Time { return now }}
+	svc, err := NewService(ServiceConfig{
+		AccountSystem: system,
+		Issuer:        baseState.Scope.Issuer,
+		AppID:         "bank",
+		ClientID:      "ios",
+		Dependencies:  deps,
+		Snapshots: SnapshotProviderFunc(func(_ context.Context, q SnapshotQuery) (ServiceSnapshot, error) {
+			h, ok := hosts[q.Scope]
+			if !ok || q.AppID != "bank" || q.ClientID != "ios" {
+				return ServiceSnapshot{}, loginstate.ErrBindingInvalid
+			}
+			return ServiceSnapshot{State: h.load(q.ProofID), ClientType: "public"}, nil
+		}),
+		Authorities: RevocationAuthorityProviderFunc(func(_ context.Context, _ authn.SecurityContext, intent RevocationIntent) (RevocationAuthority, error) {
+			h, ok := hosts[intent.Target]
+			if !ok {
+				return RevocationAuthority{}, loginstate.ErrBindingInvalid
+			}
+			a := RevocationAuthority{
+				ID:        "admin-auth",
+				Version:   1,
+				Actor:     intent.Actor,
+				Target:    intent.Target,
+				Self:      grantSelf,
+				Manage:    grantManage,
+				ExpiresAt: now.Add(time.Hour),
+			}
+			mutateAuth(&a)
+			h.authorities[a.ID] = a
+			return a, nil
+		}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Log in admin and target (target has 2 sessions in "bank" and 1 in "reports").
+	if _, err := svc.Login(ctx, adminPrincipal, "proof", serviceRequest(1)); err != nil {
+		t.Fatal(err)
+	}
+	adminSec := serviceSecurity(t, adminHost, adminPrincipal, "jwt-1", now)
+
+	if _, err := svc.Login(ctx, targetPrincipal, "proof", serviceRequest(2)); err != nil {
+		t.Fatal(err)
+	}
+	targetHost.addProof("t-bank-2")
+	if _, err := svc.Login(ctx, targetPrincipal, "t-bank-2", serviceRequest(3)); err != nil {
+		t.Fatal(err)
+	}
+	targetHost.state.Security.AppID = "reports"
+	targetHost.addProof("t-reports-1")
+	rp := targetHost.proofs["t-reports-1"]
+	rp.AppID = "reports"
+	targetHost.proofs[rp.ID] = rp
+	if _, err := Login(ctx, targetHost.load("t-reports-1"), request(4), deps); err != nil {
+		t.Fatal(err)
+	}
+	targetHost.state.Security.AppID = "bank"
+
+	// 1. Negative security boundaries MUST fail closed before mutating target.
+	// 1a. Manage=false with Self=true cannot bypass admin revocation (even on self).
+	grantManage, grantSelf = false, true
+	if err := svc.RevokeUserSession(ctx, adminSec, targetPrincipal, "bank", "session-2", revokeRequest(10)); !errors.Is(err, loginstate.ErrBindingInvalid) {
+		t.Fatalf("Manage=false accepted for target: %v", err)
+	}
+	if err := svc.RevokeUserSession(ctx, adminSec, adminPrincipal, "bank", "session-1", revokeRequest(11)); !errors.Is(err, loginstate.ErrBindingInvalid) {
+		t.Fatalf("Self=true bypassed Manage=true on admin method: %v", err)
+	}
+
+	// 1b. Cross-tenant target rejected.
+	grantManage, grantSelf = true, false
+	otherTenantTarget := targetPrincipal
+	otherTenantTarget.TenantID = "other-tenant"
+	if err := svc.RevokeUserApp(ctx, adminSec, otherTenantTarget, "bank", revokeRequest(12)); !errors.Is(err, loginstate.ErrBindingInvalid) {
+		t.Fatalf("cross-tenant admin revoke accepted: %v", err)
+	}
+
+	// 1c. Cross-account-system target rejected.
+	foreignSystemID, _ := accountsystem.SubjectID("admin", "user-2")
+	otherSystemTarget := targetPrincipal
+	otherSystemTarget.ID = foreignSystemID
+	if err := svc.RevokeUserAll(ctx, adminSec, otherSystemTarget, RevokeSubjectRequest{RevokeRequest: revokeRequest(13), Freeze: true}); err == nil {
+		t.Fatal("cross-account-system admin revoke accepted")
+	}
+
+	// 1d. Authority Actor/Target mismatch rejected.
+	mutateAuth = func(a *RevocationAuthority) { a.Actor.SubjectID = "other" }
+	if err := svc.RevokeUserApp(ctx, adminSec, targetPrincipal, "bank", revokeRequest(14)); !errors.Is(err, loginstate.ErrBindingInvalid) {
+		t.Fatalf("mismatched actor authority accepted: %v", err)
+	}
+	mutateAuth = func(a *RevocationAuthority) { a.Target.SubjectID = "other" }
+	if err := svc.RevokeUserApp(ctx, adminSec, targetPrincipal, "bank", revokeRequest(15)); !errors.Is(err, loginstate.ErrBindingInvalid) {
+		t.Fatalf("mismatched target authority accepted: %v", err)
+	}
+	mutateAuth = func(*RevocationAuthority) {}
+
+	// 2. Authorized admin RevokeUserSession kicks only the specified session.
+	if err := svc.RevokeUserSession(ctx, adminSec, targetPrincipal, "bank", "session-2", revokeRequest(20)); err != nil {
+		t.Fatalf("RevokeUserSession failed: %v", err)
+	}
+	for _, r := range targetHost.state.SessionRoots {
+		if r.Revoked != (r.Binding.SessionID == "session-2") {
+			t.Fatalf("RevokeUserSession wrong target state: %s revoked=%v", r.Binding.SessionID, r.Revoked)
+		}
+	}
+
+	// 3. Authorized admin RevokeUserApp kicks remaining "bank" sessions, leaves "reports" active, AuthVersion untouched.
+	if err := svc.RevokeUserApp(ctx, adminSec, targetPrincipal, "bank", revokeRequest(21)); err != nil {
+		t.Fatalf("RevokeUserApp failed: %v", err)
+	}
+	if targetHost.state.Security.AuthVersion != 1 || !targetHost.state.Security.AccountEnabled {
+		t.Fatalf("RevokeUserApp mutated account security: %+v", targetHost.state.Security)
+	}
+	for _, r := range targetHost.state.SessionRoots {
+		if r.Revoked != (r.Binding.AppID == "bank") {
+			t.Fatalf("RevokeUserApp wrong app state: %s (%s) revoked=%v", r.Binding.SessionID, r.Binding.AppID, r.Revoked)
+		}
+	}
+
+	// 4. Authorized admin RevokeUserAll with Freeze=true revokes all apps, advances AuthVersion, and freezes target.
+	if err := svc.RevokeUserAll(ctx, adminSec, targetPrincipal, RevokeSubjectRequest{RevokeRequest: revokeRequest(22), Freeze: true}); err != nil {
+		t.Fatalf("RevokeUserAll failed: %v", err)
+	}
+	assertChainRevoked(t, targetHost)
+	if targetHost.state.Security.AuthVersion != 2 || targetHost.state.Security.AccountEnabled {
+		t.Fatalf("RevokeUserAll did not advance barrier or freeze: %+v", targetHost.state.Security)
+	}
+	// Admin's own session must remain untouched!
+	if adminHost.state.SessionRoots[0].Revoked || !adminHost.state.Security.AccountEnabled {
+		t.Fatal("admin session was affected by revoking target")
+	}
+}

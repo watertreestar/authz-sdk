@@ -40,7 +40,7 @@ type RevocationIntent struct {
 	Kind                            loginstate.OperationKind
 	Target                          loginstate.Scope
 	AppID, SessionID, PlatformClass string
-	KeepSessionID                   string // only for RevokeOthers, within AppID
+	KeepSessionID                   string // only for RevokeOthers / RevokeAllOthers
 	Actor                           loginstate.Scope
 	AuthorityID                     string
 	AuthorityExpiresAt              time.Time
@@ -57,12 +57,21 @@ type RevokeGroupRequest struct {
 	RevokeRequest
 	AppID, PlatformClass string
 }
+type RevokeAppRequest struct {
+	RevokeRequest
+	AppID string
+}
 type RevokeSubjectRequest struct {
 	RevokeRequest
 	Freeze bool
 }
 
 type RevokeOthersRequest struct {
+	RevokeRequest
+	AppID, KeepSessionID string
+}
+
+type RevokeAllOthersRequest struct {
 	RevokeRequest
 	AppID, KeepSessionID string
 }
@@ -77,10 +86,23 @@ func PlanRevokeOthers(s LoginSnapshot, r RevokeOthersRequest, a RevocationAuthor
 	return planRevoke(s, r.RevokeRequest, a, RevocationIntent{Kind: loginstate.RevokeOthers, AppID: r.AppID, KeepSessionID: r.KeepSessionID}, now)
 }
 
+// PlanRevokeAllOthers retains one active session (AppID + KeepSessionID) and
+// atomically revokes every other session of the subject across all apps,
+// without advancing AuthVersion or freezing the account.
+func PlanRevokeAllOthers(s LoginSnapshot, r RevokeAllOthersRequest, a RevocationAuthority, now time.Time) (Plan, error) {
+	if !canonicalID(r.AppID) || !canonicalID(r.KeepSessionID) {
+		return Plan{}, loginstate.ErrStateInvalid
+	}
+	return planRevoke(s, r.RevokeRequest, a, RevocationIntent{Kind: loginstate.RevokeAllOthers, AppID: r.AppID, KeepSessionID: r.KeepSessionID}, now)
+}
+
 func selectsSession(intent RevocationIntent, root loginstate.SessionRoot) bool {
 	b := root.Binding
-	if intent.Kind == loginstate.RevokeSubject {
+	switch intent.Kind {
+	case loginstate.RevokeSubject:
 		return true
+	case loginstate.RevokeAllOthers:
+		return !(b.AppID == intent.AppID && b.SessionID == intent.KeepSessionID)
 	}
 	if b.AppID != intent.AppID {
 		return false
@@ -90,6 +112,8 @@ func selectsSession(intent RevocationIntent, root loginstate.SessionRoot) bool {
 		return b.SessionID == intent.SessionID
 	case loginstate.RevokeGroup:
 		return root.PlatformClass == intent.PlatformClass
+	case loginstate.RevokeApp:
+		return true
 	case loginstate.RevokeOthers:
 		return b.SessionID != intent.KeepSessionID
 	}
@@ -108,6 +132,16 @@ func PlanRevokeGroup(s LoginSnapshot, r RevokeGroupRequest, a RevocationAuthorit
 		return Plan{}, loginstate.ErrStateInvalid
 	}
 	return planRevoke(s, r.RevokeRequest, a, RevocationIntent{Kind: loginstate.RevokeGroup, AppID: r.AppID, PlatformClass: r.PlatformClass}, now)
+}
+
+// PlanRevokeApp revokes every active session, refresh family and token of the
+// target subject within one AppID regardless of ClientID or PlatformClass,
+// preserving sessions in other apps without advancing AuthVersion or freezing.
+func PlanRevokeApp(s LoginSnapshot, r RevokeAppRequest, a RevocationAuthority, now time.Time) (Plan, error) {
+	if !canonicalID(r.AppID) {
+		return Plan{}, loginstate.ErrStateInvalid
+	}
+	return planRevoke(s, r.RevokeRequest, a, RevocationIntent{Kind: loginstate.RevokeApp, AppID: r.AppID}, now)
 }
 
 // Subject revocation covers the full issuer/tenant/subject namespace, not an
@@ -148,7 +182,7 @@ func planRevoke(s LoginSnapshot, r RevokeRequest, a RevocationAuthority, intent 
 	add(loginstate.TokenAggregate, TokensGuardID, s.Tokens.Version)
 	add(loginstate.RevocationAuthority, a.ID, a.Version)
 	var readGuards []loginstate.ReadGuard
-	if intent.Kind == loginstate.RevokeOthers {
+	if intent.Kind == loginstate.RevokeOthers || intent.Kind == loginstate.RevokeAllOthers {
 		guard, err := retainedSessionGuard(s, intent, now)
 		if err != nil {
 			return Plan{}, err
@@ -242,7 +276,9 @@ func planRevoke(s LoginSnapshot, r RevokeRequest, a RevocationAuthority, intent 
 	// Group versions are advisory admission fences in addition to the complete
 	// session snapshot fence. All affected existing groups are guarded, including
 	// other apps; no app's rule list is assumed to cover another app.
-	for _, group := range s.Groups {
+	sortedGroups := append([]AdmissionGroupState(nil), s.Groups...)
+	sort.Slice(sortedGroups, func(i, j int) bool { return sortedGroups[i].ID < sortedGroups[j].ID })
+	for _, group := range sortedGroups {
 		if group.Version == math.MaxUint64 {
 			return Plan{}, loginstate.ErrStateInvalid
 		}

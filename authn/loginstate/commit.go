@@ -91,13 +91,15 @@ func (g ReadGuard) Validate(now time.Time) error {
 type OperationKind string
 
 const (
-	Login         OperationKind = "login"
-	Refresh       OperationKind = "refresh"
-	RevokeSession OperationKind = "revoke_session"
-	RevokeGroup   OperationKind = "revoke_group"
-	RevokeOthers  OperationKind = "revoke_others"
-	RevokeSubject OperationKind = "revoke_subject"
-	Touch         OperationKind = "touch"
+	Login           OperationKind = "login"
+	Refresh         OperationKind = "refresh"
+	RevokeSession   OperationKind = "revoke_session"
+	RevokeGroup     OperationKind = "revoke_group"
+	RevokeApp       OperationKind = "revoke_app"
+	RevokeOthers    OperationKind = "revoke_others"
+	RevokeAllOthers OperationKind = "revoke_all_others"
+	RevokeSubject   OperationKind = "revoke_subject"
+	Touch           OperationKind = "touch"
 )
 
 // PlanMetadata is the common, non-secret portion of an atomic lifecycle plan.
@@ -122,7 +124,7 @@ func (m PlanMetadata) Validate() error {
 		return ErrStateInvalid
 	}
 	switch m.Kind {
-	case Login, Refresh, RevokeSession, RevokeGroup, RevokeOthers, RevokeSubject, Touch:
+	case Login, Refresh, RevokeSession, RevokeGroup, RevokeApp, RevokeOthers, RevokeAllOthers, RevokeSubject, Touch:
 	default:
 		return ErrStateInvalid
 	}

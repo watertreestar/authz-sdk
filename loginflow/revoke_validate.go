@@ -16,7 +16,8 @@ func ValidateRevokePlan(p Plan) error {
 	if p.Touch != nil || intent == nil || intent.Target != p.Metadata.Scope || intent.Kind != p.Metadata.Kind || intent.Actor.Validate() != nil || intent.Actor.Issuer != intent.Target.Issuer || intent.Actor.TenantID != intent.Target.TenantID || !canonicalID(intent.Reason) || !canonicalID(intent.AuthorityID) || !p.Metadata.CreatedAt.Before(intent.AuthorityExpiresAt) || c.Sessions == nil || c.Refresh == nil || c.Tokens == nil || c.OAuth != nil || len(c.LoginProofs) != 0 {
 		return loginstate.ErrStateInvalid
 	}
-	if intent.Kind != loginstate.RevokeOthers && (intent.KeepSessionID != "" || len(p.Metadata.ReadGuards) != 0) {
+	hasKeep := intent.Kind == loginstate.RevokeOthers || intent.Kind == loginstate.RevokeAllOthers
+	if !hasKeep && (intent.KeepSessionID != "" || len(p.Metadata.ReadGuards) != 0) {
 		return loginstate.ErrStateInvalid
 	}
 	switch intent.Kind {
@@ -28,11 +29,15 @@ func ValidateRevokePlan(p Plan) error {
 		if !canonicalID(intent.AppID) || !canonicalID(intent.PlatformClass) || intent.SessionID != "" || intent.Freeze {
 			return loginstate.ErrStateInvalid
 		}
+	case loginstate.RevokeApp:
+		if !canonicalID(intent.AppID) || intent.SessionID != "" || intent.PlatformClass != "" || intent.Freeze {
+			return loginstate.ErrStateInvalid
+		}
 	case loginstate.RevokeSubject:
 		if intent.AppID != "" || intent.SessionID != "" || intent.PlatformClass != "" {
 			return loginstate.ErrStateInvalid
 		}
-	case loginstate.RevokeOthers:
+	case loginstate.RevokeOthers, loginstate.RevokeAllOthers:
 		if !canonicalID(intent.AppID) || !canonicalID(intent.KeepSessionID) || intent.SessionID != "" || intent.PlatformClass != "" || intent.Freeze || len(p.Metadata.ReadGuards) != 1 {
 			return loginstate.ErrStateInvalid
 		}
@@ -73,7 +78,7 @@ func ValidateRevokePlan(p Plan) error {
 			guards[g.Kind] = g
 		case loginstate.AdmissionGroup:
 		case loginstate.ClientPolicy:
-			if intent.Kind != loginstate.RevokeOthers || !g.Exists || g.ID != ClientPolicyGuardID(intent.AppID, p.Metadata.ReadGuards[0].Binding.ClientID) {
+			if !hasKeep || !g.Exists || g.ID != ClientPolicyGuardID(intent.AppID, p.Metadata.ReadGuards[0].Binding.ClientID) {
 				return loginstate.ErrStateInvalid
 			}
 			guards[g.Kind] = g
@@ -81,7 +86,7 @@ func ValidateRevokePlan(p Plan) error {
 			return loginstate.ErrStateInvalid
 		}
 	}
-	if intent.Kind == loginstate.RevokeOthers {
+	if hasKeep {
 		if _, ok := guards[loginstate.ClientPolicy]; !ok {
 			return loginstate.ErrStateInvalid
 		}
@@ -110,7 +115,7 @@ func ValidateRevokePlan(p Plan) error {
 		if r.Validate() != nil || r.Binding.Scope() != intent.Target {
 			return loginstate.ErrStateInvalid
 		}
-		if intent.Kind == loginstate.RevokeOthers && r.Binding == p.Metadata.ReadGuards[0].Binding && !r.Revoked {
+		if hasKeep && r.Binding == p.Metadata.ReadGuards[0].Binding && !r.Revoked {
 			if kept || p.Metadata.ReadGuards[0].NotAfter.After(r.ExpiresAt) || p.Metadata.ReadGuards[0].NotAfter.After(r.AbsoluteExpiresAt) {
 				return loginstate.ErrStateInvalid
 			}
@@ -124,7 +129,7 @@ func ValidateRevokePlan(p Plan) error {
 			selected[r.Binding.SessionID] = true
 		}
 	}
-	if intent.Kind == loginstate.RevokeOthers && !kept {
+	if hasKeep && !kept {
 		return loginstate.ErrStateInvalid
 	}
 	if intent.Kind == loginstate.RevokeSession && !selected[intent.SessionID] {
@@ -154,6 +159,16 @@ func ValidateRevokePlan(p Plan) error {
 		if !e.Valid() || e.TenantID != intent.Target.TenantID {
 			return loginstate.ErrStateInvalid
 		}
+	}
+	prevOutboxSession := ""
+	for _, o := range p.OutboxEvents {
+		if !canonicalID(o.ID) || o.OperationID != p.Metadata.OperationID || o.Scope != intent.Target || !canonicalID(o.SessionID) || !selected[o.SessionID] || o.Kind != "session.revoked" {
+			return loginstate.ErrStateInvalid
+		}
+		if prevOutboxSession != "" && o.SessionID <= prevOutboxSession {
+			return loginstate.ErrStateInvalid
+		}
+		prevOutboxSession = o.SessionID
 	}
 	seen := map[string]bool{}
 	for _, group := range c.AdmissionGroups {

@@ -1,13 +1,15 @@
 # T06：退出、踢下线与全端版本屏障
 
-已提供 `PlanRevokeSession`、`PlanRevokeGroup`、`PlanRevokeOthers`、`PlanRevokeSubject`、`ValidateRevokePlan` 和 `CommitRevocation`。不启动管理/退出 Endpoint，不实现数据库，不替宿主做实际管理员授权或 MFA。
+已提供 `PlanRevokeSession`、`PlanRevokeGroup`、`PlanRevokeApp`、`PlanRevokeOthers`、`PlanRevokeAllOthers`、`PlanRevokeSubject`、`ValidateRevokePlan` 和 `CommitRevocation`。不启动管理/退出 Endpoint，不实现数据库，不替宿主做实际管理员授权或 MFA。
 
 ## 显式范围
 
 - Session：必须同时指定 AppID 与 SessionID。未知或 App 不匹配拒绝，空字段不能扩大为全端撤销。
 - Group：必须同时指定 AppID 与可信 PlatformClass；仅作用于该应用的平台组。
-- Others：指定 AppID 与 KeepSessionID，保留有效的当前会话，原子撤销本应用其他会话；额外守卫保留会话的 ClientPolicy 和提交时 ReadGuard。见 [会话管理](../docs/security/会话管理终端查询与记住我.md)。
-- Subject：作用于完整 `(issuer, tenant, internal subject)` 命名空间的所有应用，原子提升 AccountVersion 和 AuthVersion。不是跨组织/跨 issuer 的全局退出。
+- App（`revoke_app`）：必须指定合法 AppID，撤销目标主体在该应用下的全部活跃 Session、关联 Refresh Family 与 Token（不区分 ClientID 或 PlatformClass），保留其他应用的会话；不推进全账号 `AuthVersion`、不冻结账号。
+- Others（`revoke_others`）：指定 AppID 与 KeepSessionID，保留有效的当前会话，原子撤销本应用其他会话；额外守卫保留会话的 ClientPolicy 和提交时 ReadGuard。见 [会话管理](../docs/security/会话管理终端查询与记住我.md)。
+- AllOthers（`revoke_all_others`）：指定当前有效会话的 AppID 与 KeepSessionID，通过 `ReadGuard` 与 `ClientPolicy` 版本守卫保留该会话，原子撤销该主体其余所有应用的全部会话；不推进 `AuthVersion`、不冻结账号。适用于“退出其他所有终端但保持当前会话在线”的场景；若改密/风险处置要求当前端一并强制重登，应使用 `PlanRevokeSubject`。
+- Subject（`revoke_subject`）：作用于完整 `(issuer, tenant, internal subject)` 命名空间的所有应用，原子提升 AccountVersion 和 AuthVersion。不是跨组织/跨 issuer 的全局退出。
 - Subject 的 Freeze 可以禁用账号；撤销命令不能重新启用账号。密码重置可将本计划与宿主密码凭证变更置于同一个实际事务中，但本 API 不直接修改密码。
 
 Session/Group 重复撤销不再次产生业务撤销事件。Subject 的同 OperationID 重试幂等；新 OperationID 是新命令，会再推进版本屏障，以覆盖期间发生的新登录。

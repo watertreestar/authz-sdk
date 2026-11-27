@@ -118,6 +118,17 @@ func (s *Service) RefreshWithClientVerifier(ctx context.Context, principal authn
 // Sessions lists this app's terminals for an already authenticated strict user
 // session. SecurityContext must come from authentication in this request.
 func (s *Service) Sessions(ctx context.Context, security authn.SecurityContext, q SessionQuery) (SessionPage, error) {
+	return s.querySessions(ctx, security, q, false)
+}
+
+// AllSessions lists terminals across all apps (or filtered by q.AppID) for an
+// already authenticated strict user session of this internal account. The
+// current authenticated session must still be active and is marked Current.
+func (s *Service) AllSessions(ctx context.Context, security authn.SecurityContext, q SessionQuery) (SessionPage, error) {
+	return s.querySessions(ctx, security, q, true)
+}
+
+func (s *Service) querySessions(ctx context.Context, security authn.SecurityContext, q SessionQuery, allowCrossApp bool) (SessionPage, error) {
 	now, err := s.checkedTime(security)
 	if err != nil {
 		return SessionPage{}, err
@@ -126,7 +137,7 @@ func (s *Service) Sessions(ctx context.Context, security authn.SecurityContext, 
 		return SessionPage{}, sdkerr.ErrInvalidConfiguration
 	}
 	b := security.Credential.Lifecycle.Binding
-	if (q.AppID != "" && q.AppID != s.config.AppID) || (q.CurrentSessionID != "" && q.CurrentSessionID != b.SessionID) {
+	if (!allowCrossApp && q.AppID != "" && q.AppID != s.config.AppID) || (q.CurrentSessionID != "" && q.CurrentSessionID != b.SessionID) {
 		return SessionPage{}, loginstate.ErrBindingInvalid
 	}
 	catalog, err := s.config.Sessions.LoadSessionCatalog(ctx, b.Scope())
@@ -136,7 +147,10 @@ func (s *Service) Sessions(ctx context.Context, security authn.SecurityContext, 
 	if catalog.Scope != b.Scope() {
 		return SessionPage{}, loginstate.ErrBindingInvalid
 	}
-	q.AppID, q.CurrentSessionID = s.config.AppID, b.SessionID
+	if !allowCrossApp {
+		q.AppID = s.config.AppID
+	}
+	q.CurrentSessionID = b.SessionID
 	page, err := QuerySessions(catalog, q, now)
 	if err != nil {
 		return SessionPage{}, err
@@ -160,9 +174,25 @@ func (s *Service) RevokeSession(ctx context.Context, security authn.SecurityCont
 	return s.revoke(ctx, security, r, RevocationIntent{Kind: loginstate.RevokeSession, SessionID: sessionID})
 }
 
+// RevokeApp revokes all active sessions of the authenticated account in appID,
+// preserving sessions in other apps and without advancing AuthVersion.
+func (s *Service) RevokeApp(ctx context.Context, security authn.SecurityContext, appID string, r RevokeRequest) error {
+	if !canonicalID(appID) {
+		return loginstate.ErrStateInvalid
+	}
+	return s.revoke(ctx, security, r, RevocationIntent{Kind: loginstate.RevokeApp, AppID: appID})
+}
+
 // LogoutOthers retains the authenticated session, never a client-chosen ID.
 func (s *Service) LogoutOthers(ctx context.Context, security authn.SecurityContext, r RevokeRequest) error {
 	return s.revoke(ctx, security, r, RevocationIntent{Kind: loginstate.RevokeOthers, KeepSessionID: security.Credential.SessionID})
+}
+
+// LogoutAllOthers retains the authenticated session and atomically revokes
+// every other session of this internal account across all apps without
+// advancing AuthVersion or freezing the account.
+func (s *Service) LogoutAllOthers(ctx context.Context, security authn.SecurityContext, r RevokeRequest) error {
+	return s.revoke(ctx, security, r, RevocationIntent{Kind: loginstate.RevokeAllOthers, KeepSessionID: security.Credential.SessionID})
 }
 
 // LogoutAll revokes this internal subject across ALL apps and advances its
@@ -170,6 +200,31 @@ func (s *Service) LogoutOthers(ctx context.Context, security authn.SecurityConte
 // account system's subject, even if the local user IDs are equal.
 func (s *Service) LogoutAll(ctx context.Context, security authn.SecurityContext, r RevokeRequest) error {
 	return s.revoke(ctx, security, r, RevocationIntent{Kind: loginstate.RevokeSubject})
+}
+
+// RevokeUserSession revokes a specific session of target in appID on behalf of
+// an authenticated administrator. Requires RevocationAuthority with Manage=true.
+func (s *Service) RevokeUserSession(ctx context.Context, security authn.SecurityContext, target authn.Principal, appID, sessionID string, r RevokeRequest) error {
+	if !canonicalID(appID) || !canonicalID(sessionID) {
+		return loginstate.ErrStateInvalid
+	}
+	return s.revokeAsAdmin(ctx, security, target, r, RevocationIntent{Kind: loginstate.RevokeSession, AppID: appID, SessionID: sessionID})
+}
+
+// RevokeUserApp revokes all sessions of target in appID (leaving other apps
+// intact) on behalf of an authenticated administrator. Requires Manage=true.
+func (s *Service) RevokeUserApp(ctx context.Context, security authn.SecurityContext, target authn.Principal, appID string, r RevokeRequest) error {
+	if !canonicalID(appID) {
+		return loginstate.ErrStateInvalid
+	}
+	return s.revokeAsAdmin(ctx, security, target, r, RevocationIntent{Kind: loginstate.RevokeApp, AppID: appID})
+}
+
+// RevokeUserAll revokes all sessions of target across every app and advances
+// target's AuthVersion (and freezes target when r.Freeze is true). Requires
+// RevocationAuthority with Manage=true.
+func (s *Service) RevokeUserAll(ctx context.Context, security authn.SecurityContext, target authn.Principal, r RevokeSubjectRequest) error {
+	return s.revokeAsAdmin(ctx, security, target, r.RevokeRequest, RevocationIntent{Kind: loginstate.RevokeSubject, Freeze: r.Freeze})
 }
 
 func (s *Service) revoke(ctx context.Context, security authn.SecurityContext, r RevokeRequest, intent RevocationIntent) error {
@@ -182,7 +237,7 @@ func (s *Service) revoke(ctx context.Context, security authn.SecurityContext, r 
 	}
 	b := security.Credential.Lifecycle.Binding
 	intent.Target, intent.Actor, intent.Reason = b.Scope(), b.Scope(), r.Reason
-	if intent.Kind != loginstate.RevokeSubject {
+	if intent.Kind != loginstate.RevokeSubject && intent.Kind != loginstate.RevokeApp {
 		intent.AppID = s.config.AppID
 	}
 	a, err := s.config.Authorities.AuthorizeRevocation(ctx, security.Clone(), intent)
@@ -200,10 +255,61 @@ func (s *Service) revoke(ctx context.Context, security authn.SecurityContext, r 
 	switch intent.Kind {
 	case loginstate.RevokeSession:
 		p, err = PlanRevokeSession(snapshot.State, RevokeSessionRequest{RevokeRequest: r, AppID: intent.AppID, SessionID: intent.SessionID}, a, now)
+	case loginstate.RevokeApp:
+		p, err = PlanRevokeApp(snapshot.State, RevokeAppRequest{RevokeRequest: r, AppID: intent.AppID}, a, now)
 	case loginstate.RevokeOthers:
 		p, err = PlanRevokeOthers(snapshot.State, RevokeOthersRequest{RevokeRequest: r, AppID: intent.AppID, KeepSessionID: intent.KeepSessionID}, a, now)
+	case loginstate.RevokeAllOthers:
+		p, err = PlanRevokeAllOthers(snapshot.State, RevokeAllOthersRequest{RevokeRequest: r, AppID: intent.AppID, KeepSessionID: intent.KeepSessionID}, a, now)
 	case loginstate.RevokeSubject:
 		p, err = PlanRevokeSubject(snapshot.State, RevokeSubjectRequest{RevokeRequest: r}, a, now)
+	default:
+		return sdkerr.ErrInvalidArgument
+	}
+	if err != nil {
+		return err
+	}
+	return CommitRevocation(ctx, s.config.Dependencies.Committer, p)
+}
+
+func (s *Service) revokeAsAdmin(ctx context.Context, security authn.SecurityContext, target authn.Principal, r RevokeRequest, intent RevocationIntent) error {
+	now, err := s.checkedTime(security)
+	if err != nil {
+		return err
+	}
+	if s.config.Authorities == nil {
+		return sdkerr.ErrInvalidConfiguration
+	}
+	actorScope := security.Credential.Lifecycle.Binding.Scope()
+	targetScope, err := s.scope(target)
+	if err != nil {
+		return err
+	}
+	if targetScope.Issuer != actorScope.Issuer || targetScope.TenantID != actorScope.TenantID {
+		return loginstate.ErrBindingInvalid
+	}
+	intent.Target, intent.Actor, intent.Reason = targetScope, actorScope, r.Reason
+	a, err := s.config.Authorities.AuthorizeRevocation(ctx, security.Clone(), intent)
+	if err != nil {
+		return err
+	}
+	// Administrative revocation MUST be explicitly authorized with Manage=true;
+	// Self alone may never bypass management authorization.
+	if !a.Manage || a.Actor != actorScope || a.Target != targetScope {
+		return loginstate.ErrBindingInvalid
+	}
+	snapshot, err := s.load(ctx, target, "")
+	if err != nil {
+		return err
+	}
+	var p Plan
+	switch intent.Kind {
+	case loginstate.RevokeSession:
+		p, err = PlanRevokeSession(snapshot.State, RevokeSessionRequest{RevokeRequest: r, AppID: intent.AppID, SessionID: intent.SessionID}, a, now)
+	case loginstate.RevokeApp:
+		p, err = PlanRevokeApp(snapshot.State, RevokeAppRequest{RevokeRequest: r, AppID: intent.AppID}, a, now)
+	case loginstate.RevokeSubject:
+		p, err = PlanRevokeSubject(snapshot.State, RevokeSubjectRequest{RevokeRequest: r, Freeze: intent.Freeze}, a, now)
 	default:
 		return sdkerr.ErrInvalidArgument
 	}

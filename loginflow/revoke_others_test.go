@@ -135,3 +135,70 @@ func TestRevokeOthersFencesConcurrentLoginAndRetainedExpiry(t *testing.T) {
 		}
 	}
 }
+
+func TestRevokeAllOthersRetainsCurrentAcrossApps(t *testing.T) {
+	h, m, issuer, current, now := loggedIn(t)
+	h.state.Policy.Rules[0].Limit = 10
+	h.state.Security.ClientPolicyVersion++
+	h.addProof("second")
+	otherSameApp, err := Login(context.Background(), h.load("second"), request(2), refreshDependencies(h, m, issuer, now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.state.Security.AppID = "reports"
+	h.addProof("reports")
+	proof := h.proofs["reports"]
+	proof.AppID = "reports"
+	h.proofs[proof.ID] = proof
+	otherApp, err := Login(context.Background(), h.load("reports"), request(3), refreshDependencies(h, m, issuer, now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.state.Security.AppID = "bank"
+
+	a := authority(h, now)
+	p, err := PlanRevokeAllOthers(h.load("proof"), RevokeAllOthersRequest{RevokeRequest: revokeRequest(4), AppID: "bank", KeepSessionID: "session-1"}, a, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Metadata.Kind != loginstate.RevokeAllOthers || len(p.Metadata.ReadGuards) != 1 || p.Changes.AccountSecurity != nil {
+		t.Fatalf("unexpected revoke_all_others plan: %+v", p.Metadata)
+	}
+	if len(p.OutboxEvents) != 2 || p.OutboxEvents[0].SessionID != "session-2" || p.OutboxEvents[1].SessionID != "session-3" {
+		t.Fatalf("unexpected outbox=%+v", p.OutboxEvents)
+	}
+	if err := CommitRevocation(context.Background(), h, p); err != nil {
+		t.Fatal(err)
+	}
+	if h.state.Security.AuthVersion != 1 || !h.state.Security.AccountEnabled {
+		t.Fatalf("RevokeAllOthers should not advance AuthVersion or freeze: %+v", h.state.Security)
+	}
+	for _, r := range h.state.SessionRoots {
+		if r.Revoked != (r.Binding.SessionID != "session-1") {
+			t.Fatalf("wrong session revoked state: %s revoked=%v", r.Binding.SessionID, r.Revoked)
+		}
+	}
+	if _, err := PlanRefresh(context.Background(), refreshState(h), refreshRequest(otherSameApp.RefreshToken, 5), m, now); err == nil {
+		t.Fatal("same-app other session still refreshes")
+	}
+	h.state.Security.AppID = "reports"
+	if _, err := PlanRefresh(context.Background(), refreshState(h), refreshRequest(otherApp.RefreshToken, 6), m, now); err == nil {
+		t.Fatal("other-app session still refreshes")
+	}
+	h.state.Security.AppID = "bank"
+	if _, err := PlanRefresh(context.Background(), refreshState(h), refreshRequest(current.RefreshToken, 7), m, now); err != nil {
+		t.Fatalf("retained session revoked: %v", err)
+	}
+
+	// Retained session expiry at commit time fails closed.
+	h2, _, _, _, now2 := loggedIn(t)
+	a2 := authority(h2, now2)
+	p2, err := PlanRevokeAllOthers(h2.load("proof"), RevokeAllOthersRequest{RevokeRequest: revokeRequest(2), AppID: "bank", KeepSessionID: "session-1"}, a2, now2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h2.now = now2.Add(15 * time.Minute)
+	if err := CommitRevocation(context.Background(), h2, p2); err == nil {
+		t.Fatal("expired retained session committed")
+	}
+}

@@ -246,3 +246,137 @@ func TestOIDCLocalLogoutAdapterRevokesRealFamily(t *testing.T) {
 		t.Fatal("unexpected secret")
 	}
 }
+
+func TestRevokeAppIsolatesOtherAppsAndPreservesAuthVersion(t *testing.T) {
+	h, m, issuer, bankIOS, now := loggedIn(t)
+	h.state.Policy.Rules[0].Limit = 10
+	h.state.Security.ClientPolicyVersion++
+	// Add a second session in the same app ("bank") with a different platform & client.
+	h.state.Security.ClientID = "web-client"
+	h.addProof("bank-web")
+	bankWebProof := h.proofs["bank-web"]
+	bankWebProof.ClientID = "web-client"
+	bankWebProof.PlatformClass = "web"
+	h.proofs[bankWebProof.ID] = bankWebProof
+	bankWeb, err := Login(context.Background(), h.load("bank-web"), request(2), refreshDependencies(h, m, issuer, now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Add a session in another app ("reports").
+	h.state.Security.AppID = "reports"
+	h.state.Security.ClientID = "ios"
+	h.addProof("reports-ios")
+	reportsProof := h.proofs["reports-ios"]
+	reportsProof.AppID = "reports"
+	reportsProof.ClientID = "ios"
+	h.proofs[reportsProof.ID] = reportsProof
+	reportsTokens, err := Login(context.Background(), h.load("reports-ios"), request(3), refreshDependencies(h, m, issuer, now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.state.Security.AppID = "bank"
+	h.state.Security.ClientID = "ios"
+
+	a := authority(h, now)
+	// Reverse SessionRoots order to verify deterministic Event / Outbox ordering.
+	snap := h.load("proof")
+	for i, j := 0, len(snap.SessionRoots)-1; i < j; i, j = i+1, j-1 {
+		snap.SessionRoots[i], snap.SessionRoots[j] = snap.SessionRoots[j], snap.SessionRoots[i]
+	}
+	p, err := PlanRevokeApp(snap, RevokeAppRequest{RevokeRequest: revokeRequest(4), AppID: "bank"}, a, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Metadata.Kind != loginstate.RevokeApp || p.Changes.AccountSecurity != nil || len(p.Metadata.ReadGuards) != 0 {
+		t.Fatalf("unexpected revoke_app plan metadata=%+v security=%+v", p.Metadata, p.Changes.AccountSecurity)
+	}
+	if len(p.OutboxEvents) != 2 || p.OutboxEvents[0].SessionID != "session-1" || p.OutboxEvents[1].SessionID != "session-2" {
+		t.Fatalf("non-deterministic outbox=%+v", p.OutboxEvents)
+	}
+	if err := CommitRevocation(context.Background(), h, p); err != nil {
+		t.Fatal(err)
+	}
+	// Both "bank" sessions/families/tokens revoked; "reports" remains active; AuthVersion untouched.
+	if h.state.Security.AuthVersion != 1 || !h.state.Security.AccountEnabled {
+		t.Fatalf("RevokeApp mutated account security: %+v", h.state.Security)
+	}
+	for _, r := range h.state.SessionRoots {
+		if r.Revoked != (r.Binding.AppID == "bank") {
+			t.Fatalf("wrong session status for %s (%s): revoked=%v", r.Binding.SessionID, r.Binding.AppID, r.Revoked)
+		}
+	}
+	for _, f := range h.state.FamilyRoots {
+		if f.Revoked != (f.Binding.AppID == "bank") {
+			t.Fatalf("wrong family status for %s (%s): revoked=%v", f.Binding.SessionID, f.Binding.AppID, f.Revoked)
+		}
+	}
+	for _, tok := range h.state.Tokens.Tokens {
+		wantRevoked := tok.SessionID == "session-1" || tok.SessionID == "session-2"
+		if tok.Revoked != wantRevoked {
+			t.Fatalf("wrong token status for %s: revoked=%v", tok.SessionID, tok.Revoked)
+		}
+	}
+	if _, err := PlanRefresh(context.Background(), refreshState(h), refreshRequest(bankIOS.RefreshToken, 5), m, now); err == nil {
+		t.Fatal("revoked bank ios session still refreshes")
+	}
+	h.state.Security.ClientID = "web-client"
+	webRefresh := refreshRequest(bankWeb.RefreshToken, 6)
+	webRefresh.ClientID = "web-client"
+	if _, err := PlanRefresh(context.Background(), refreshState(h), webRefresh, m, now); err == nil {
+		t.Fatal("revoked bank web session still refreshes")
+	}
+	h.state.Security.AppID = "reports"
+	h.state.Security.ClientID = "ios"
+	if _, err := PlanRefresh(context.Background(), refreshState(h), refreshRequest(reportsTokens.RefreshToken, 7), m, now); err != nil {
+		t.Fatalf("other app session was affected: %v", err)
+	}
+	// Idempotent replay succeeds without changing state.
+	if err := CommitRevocation(context.Background(), h, p); err != nil {
+		t.Fatalf("replay failed: %v", err)
+	}
+
+	// Negative validation checks.
+	if _, err := PlanRevokeApp(snap, RevokeAppRequest{RevokeRequest: revokeRequest(8), AppID: ""}, a, now); err == nil {
+		t.Fatal("empty AppID accepted")
+	}
+	if _, err := PlanRevokeApp(snap, RevokeAppRequest{RevokeRequest: revokeRequest(8), AppID: " bank "}, a, now); err == nil {
+		t.Fatal("untrimmed AppID accepted")
+	}
+	for name, mutate := range map[string]func(*Plan){
+		"empty app":    func(p *Plan) { p.Revocation.AppID = "" },
+		"session set":  func(p *Plan) { p.Revocation.SessionID = "session-1" },
+		"platform set": func(p *Plan) { p.Revocation.PlatformClass = "ios" },
+		"freeze set":   func(p *Plan) { p.Revocation.Freeze = true },
+		"account change": func(p *Plan) {
+			p.Changes.AccountSecurity = &AccountSecurityChange{Scope: p.Metadata.Scope, Version: 2, AuthVersion: 2, Enabled: true}
+		},
+		"unsorted outbox": func(p *Plan) {
+			p.OutboxEvents[0], p.OutboxEvents[1] = p.OutboxEvents[1], p.OutboxEvents[0]
+		},
+		"missing authority guard": func(p *Plan) {
+			filtered := p.Metadata.ExpectedVersions[:0]
+			for _, g := range p.Metadata.ExpectedVersions {
+				if g.Kind != loginstate.RevocationAuthority {
+					filtered = append(filtered, g)
+				}
+			}
+			p.Metadata.ExpectedVersions = filtered
+		},
+		"unrevoked selected session": func(p *Plan) {
+			for i := range p.Changes.SessionRoots {
+				if p.Changes.SessionRoots[i].Binding.AppID == "bank" {
+					p.Changes.SessionRoots[i].Revoked = false
+					break
+				}
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := p.Clone()
+			mutate(&bad)
+			if err := ValidateRevokePlan(bad); err == nil {
+				t.Fatalf("invalid revoke_app plan accepted for %s", name)
+			}
+		})
+	}
+}
