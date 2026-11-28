@@ -313,12 +313,12 @@ func TestEvaluatorAppIsolationAndEffectiveSubjectForApp(t *testing.T) {
 		t.Fatalf("empty appID in EffectiveAppAccess got %v, want ErrInvalid", err)
 	}
 
-	// Unconditional EffectDeny removes denied permission from EffectiveSubjectForApp.Permissions.
+	// Unconditional EffectDeny removes denied permission and prevents leaking its transitive dependencies.
 	deniedState, _, err := machine.AssignRole(state, RoleAssignment{TenantID: "acme", SubjectType: "user", SubjectID: "alice", RoleID: "portal-deny-edit"}, "admin")
 	must(t, err)
 	portalDeniedEff, err := evaluator.EffectiveSubjectForApp(deniedState, "acme", "", "portal", "user", "alice")
 	must(t, err)
-	if !reflect.DeepEqual(portalDeniedEff.Permissions, []string{"portal:view", "profile:read"}) {
+	if !reflect.DeepEqual(portalDeniedEff.Permissions, []string{"profile:read"}) {
 		t.Fatalf("unconditional deny not reflected in permissions: %#v", portalDeniedEff.Permissions)
 	}
 
@@ -336,5 +336,77 @@ func TestEvaluatorAppIsolationAndEffectiveSubjectForApp(t *testing.T) {
 	}
 	if decision, err := evaluator.Authorize(corrupted, alice, "report:export", resourcecore.Resource{Kind: "report", ID: "r1", TenantID: "acme", AppID: "portal"}); !errors.Is(err, ErrInvalid) || decision.Allowed() {
 		t.Fatalf("corrupted cross-app Authorize decision=%#v err=%v", decision, err)
+	}
+}
+
+func TestEvaluatorUnconditionalDenyDoesNotLeakAllowDependencies(t *testing.T) {
+	now := time.Date(2026, 10, 10, 9, 0, 0, 0, time.UTC)
+	registry := core.NewRegistry()
+	must(t, registry.RegisterCapability(core.Capability{Code: "orders", Name: "Orders"}))
+	must(t, registry.RegisterPermission(core.Permission{Code: "order:read", Name: "Read", Capability: "orders"}))
+	must(t, registry.RegisterPermission(core.Permission{Code: "order:cancel", Name: "Cancel", Capability: "orders", DependsOn: []string{"order:read"}}))
+
+	machine, err := NewMachine(registry, WithClock(func() time.Time { return now }))
+	must(t, err)
+	evaluator, err := NewEvaluator(registry, WithEvaluationClock(func() time.Time { return now }))
+	must(t, err)
+
+	state := State{}
+	state, _, err = machine.CreateTenant(state, Tenant{ID: "acme", Name: "ACME"}, "platform")
+	must(t, err)
+	state, _, err = machine.PutRole(state, Role{
+		ID: "allow-cancel", TenantID: "acme", AppID: "portal", Name: "Allow Cancel",
+		Policies: []Policy{{Permission: "order:cancel", Effect: EffectAllow}},
+	}, "admin")
+	must(t, err)
+	state, _, err = machine.PutRole(state, Role{
+		ID: "deny-cancel", TenantID: "acme", AppID: "portal", Name: "Deny Cancel",
+		Policies: []Policy{{Permission: "order:cancel", Effect: EffectDeny}},
+	}, "admin")
+	must(t, err)
+	state, _, err = machine.PutRole(state, Role{
+		ID: "allow-read", TenantID: "acme", AppID: "portal", Name: "Allow Read",
+		Policies: []Policy{{Permission: "order:read", Effect: EffectAllow}},
+	}, "admin")
+	must(t, err)
+
+	// Subject holds Allow(order:cancel) and Deny(order:cancel): neither order:cancel nor its dependency order:read may leak.
+	state, _, err = machine.AssignRole(state, RoleAssignment{TenantID: "acme", SubjectType: "user", SubjectID: "alice", RoleID: "allow-cancel"}, "admin")
+	must(t, err)
+	state, _, err = machine.AssignRole(state, RoleAssignment{TenantID: "acme", SubjectType: "user", SubjectID: "alice", RoleID: "deny-cancel"}, "admin")
+	must(t, err)
+
+	eff, err := evaluator.EffectiveSubjectForApp(state, "acme", "", "portal", "user", "alice")
+	must(t, err)
+	if len(eff.Permissions) != 0 {
+		t.Fatalf("denied allow leaked dependencies into EffectiveSubjectForApp.Permissions: %v", eff.Permissions)
+	}
+	alice := authn.Principal{Type: authn.PrincipalUser, ID: "alice", TenantID: "acme"}
+	res := resourcecore.Resource{Kind: "order", ID: "o1", TenantID: "acme", AppID: "portal"}
+	for _, perm := range []string{"order:cancel", "order:read"} {
+		d, err := evaluator.Authorize(state, alice, perm, res)
+		must(t, err)
+		if d.Allowed() {
+			t.Fatalf("permission %s unexpectedly allowed when order:cancel is unconditionally denied: %#v", perm, d)
+		}
+	}
+
+	// If Role C explicitly grants Allow(order:read), order:read is allowed while order:cancel remains denied.
+	state, _, err = machine.AssignRole(state, RoleAssignment{TenantID: "acme", SubjectType: "user", SubjectID: "alice", RoleID: "allow-read"}, "admin")
+	must(t, err)
+	eff, err = evaluator.EffectiveSubjectForApp(state, "acme", "", "portal", "user", "alice")
+	must(t, err)
+	if !reflect.DeepEqual(eff.Permissions, []string{"order:read"}) {
+		t.Fatalf("expected only [order:read], got %v", eff.Permissions)
+	}
+	readDec, err := evaluator.Authorize(state, alice, "order:read", res)
+	must(t, err)
+	if !readDec.Allowed() {
+		t.Fatalf("explicit Allow(order:read) should be allowed, got %#v", readDec)
+	}
+	cancelDec, err := evaluator.Authorize(state, alice, "order:cancel", res)
+	must(t, err)
+	if cancelDec.Allowed() {
+		t.Fatalf("order:cancel must remain denied, got %#v", cancelDec)
 	}
 }

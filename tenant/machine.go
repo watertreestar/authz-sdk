@@ -169,11 +169,7 @@ func (m *Machine) PutRole(state State, role Role, actorID string) (State, []Even
 		}
 	}
 	if existingIndex := state.roleIndex(role.TenantID, role.ID); existingIndex >= 0 && state.Roles[existingIndex].AppID != role.AppID {
-		for _, candidate := range state.Roles {
-			if candidate.TenantID == role.TenantID && contains(candidate.ParentIDs, role.ID) && candidate.AppID != role.AppID {
-				return state, nil, fmt.Errorf("%w: child role %s (app %q) cannot inherit role %s with app %q", ErrInvalid, candidate.ID, candidate.AppID, role.ID, role.AppID)
-			}
-		}
+		return state, nil, fmt.Errorf("%w: role %s app_id cannot be changed", ErrInvalid, role.ID)
 	}
 	tenant := state.Tenants[state.tenantIndex(role.TenantID)]
 	entitlements := stringSet(tenant.EntitledModules)

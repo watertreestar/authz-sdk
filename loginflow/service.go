@@ -16,9 +16,14 @@ type AccountSystem interface {
 	LocalID(authn.Principal) (string, error)
 }
 
+// SnapshotQuery identifies the login namespace to load.
+// ProofID is empty for refresh and revocation.
+// When ClientID is empty (administrative revocation), the host loads the
+// target subject's account security header and session/family/token aggregates
+// without filtering by the administrator's client identity.
 type SnapshotQuery struct {
 	Scope                    loginstate.Scope
-	AppID, ClientID, ProofID string // ProofID is empty for refresh/revocation
+	AppID, ClientID, ProofID string
 }
 
 // ServiceSnapshot is authoritative host data. ClientType and the confidential
@@ -29,6 +34,11 @@ type ServiceSnapshot struct {
 	Client     oauthflow.ClientDefinition // needed only by RefreshWithClientVerifier
 }
 
+// SnapshotProvider loads coherent login state for SnapshotQuery.
+// For administrative revocation queries (ClientID == ""), only the target
+// subject's account security header and session/family/token/group aggregates
+// are required; Security.AppID and Security.ClientID need not match the
+// administrator's Service configuration.
 type SnapshotProvider interface {
 	LoadLoginState(context.Context, SnapshotQuery) (ServiceSnapshot, error)
 }
@@ -298,7 +308,7 @@ func (s *Service) revokeAsAdmin(ctx context.Context, security authn.SecurityCont
 	if !a.Manage || a.Actor != actorScope || a.Target != targetScope {
 		return loginstate.ErrBindingInvalid
 	}
-	snapshot, err := s.load(ctx, target, "")
+	snapshot, err := s.loadForAdmin(ctx, target, intent.AppID)
 	if err != nil {
 		return err
 	}
@@ -347,6 +357,25 @@ func (s *Service) load(ctx context.Context, p authn.Principal, proofID string) (
 		return ServiceSnapshot{}, err
 	}
 	if result.State.Scope != scope || result.State.Security.Scope != scope || result.State.Security.AppID != q.AppID || result.State.Security.ClientID != q.ClientID {
+		return ServiceSnapshot{}, loginstate.ErrBindingInvalid
+	}
+	return result, nil
+}
+
+func (s *Service) loadForAdmin(ctx context.Context, p authn.Principal, appID string) (ServiceSnapshot, error) {
+	scope, err := s.scope(p)
+	if err != nil {
+		return ServiceSnapshot{}, err
+	}
+	q := SnapshotQuery{Scope: scope, AppID: appID}
+	result, err := s.config.Snapshots.LoadLoginState(ctx, q)
+	if err != nil {
+		return ServiceSnapshot{}, err
+	}
+	if result.State.Scope != scope || result.State.Security.Scope != scope {
+		return ServiceSnapshot{}, loginstate.ErrBindingInvalid
+	}
+	if appID != "" && result.State.Security.AppID != "" && result.State.Security.AppID != appID {
 		return ServiceSnapshot{}, loginstate.ErrBindingInvalid
 	}
 	return result, nil

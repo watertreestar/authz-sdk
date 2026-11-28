@@ -203,12 +203,24 @@ func TestMachineAppScopedRoleInheritanceBoundaries(t *testing.T) {
 		{"wildcard app id", Role{ID: "wild-bad", TenantID: "acme", AppID: "*", Name: "Bad"}},
 		{"changing parent app breaks child", Role{ID: "admin-reader", TenantID: "acme", AppID: "portal-web", Name: "Admin Reader"}},
 		{"changing parent app to empty breaks child", Role{ID: "admin-reader", TenantID: "acme", AppID: "", Name: "Admin Reader"}},
+		{"changing standalone role app to another app", Role{ID: "portal-viewer", TenantID: "acme", AppID: "admin-web", Name: "Portal Viewer"}},
+		{"changing standalone role app to empty", Role{ID: "portal-viewer", TenantID: "acme", AppID: "", Name: "Portal Viewer"}},
+		{"changing tenant-wide role app to non-empty", Role{ID: "tenant-base", TenantID: "acme", AppID: "portal-web", Name: "Tenant Base"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, _, err := machine.PutRole(state, tc.role, "admin"); !errors.Is(err, ErrInvalid) {
-				t.Fatalf("got err=%v, want ErrInvalid", err)
+			before := state.Clone()
+			if failed, _, err := machine.PutRole(state, tc.role, "admin"); !errors.Is(err, ErrInvalid) || !reflect.DeepEqual(failed, before) || !reflect.DeepEqual(state, before) {
+				t.Fatalf("got err=%v, want ErrInvalid with unchanged state", err)
 			}
 		})
+	}
+
+	// Existing role with assignment (and no children) also cannot change AppID.
+	assignedState, _, err := machine.AssignRole(state, RoleAssignment{TenantID: "acme", SubjectType: "user", SubjectID: "alice", RoleID: "portal-viewer"}, "admin")
+	must(t, err)
+	beforeAssigned := assignedState.Clone()
+	if failed, _, err := machine.PutRole(assignedState, Role{ID: "portal-viewer", TenantID: "acme", AppID: "admin-web", Name: "Hijacked"}, "admin"); !errors.Is(err, ErrInvalid) || !reflect.DeepEqual(failed, beforeAssigned) {
+		t.Fatalf("changing AppID of assigned role err=%v, want ErrInvalid", err)
 	}
 
 	// Backward-compatible AssignRole / RevokeRole inherit app scope from Role definition.

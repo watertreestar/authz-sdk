@@ -229,12 +229,26 @@ func (e *Evaluator) projectSubject(state State, tenantID, projectID, appID, subj
 		}
 		policies = append(policies, effective.Policies...)
 	}
+	unconditionalDenies := make([]Policy, 0)
+	for _, policy := range policies {
+		if policy.Effect == EffectDeny && len(policy.Conditions) == 0 {
+			unconditionalDenies = append(unconditionalDenies, policy)
+		}
+	}
+	isUnconditionallyDenied := func(perm string) bool {
+		for _, deny := range unconditionalDenies {
+			if permissionMatches(deny.Permission, perm) {
+				return true
+			}
+		}
+		return false
+	}
 	for _, policy := range policies {
 		if policy.Effect != EffectAllow || len(policy.Conditions) > 0 {
 			continue
 		}
 		perm := strings.TrimSpace(policy.Permission)
-		if perm == "" {
+		if perm == "" || isUnconditionallyDenied(perm) {
 			continue
 		}
 		if perm != "*" && !strings.HasSuffix(perm, "*") {
@@ -251,12 +265,9 @@ func (e *Evaluator) projectSubject(state State, tenantID, projectID, appID, subj
 		}
 		permissions[perm] = true
 	}
-	for _, policy := range policies {
-		if policy.Effect != EffectDeny || len(policy.Conditions) > 0 {
-			continue
-		}
+	for _, deny := range unconditionalDenies {
 		for perm := range permissions {
-			if permissionMatches(policy.Permission, perm) {
+			if permissionMatches(deny.Permission, perm) {
 				delete(permissions, perm)
 			}
 		}
