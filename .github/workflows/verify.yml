@@ -17,12 +17,18 @@ jobs:
           check-latest: true
       - name: Format
         run: test -z "$(gofmt -l $(find . -name '*.go' -not -path './.git/*'))"
-      - run: go mod verify
-      - run: go vet ./...
-      - run: go test -count=1 -coverprofile=coverage.out ./...
+      - name: Verify, vet and race test all modules
+        run: |
+          set -euo pipefail
+          for dir in . middleware/gin middleware/chi authz/ladon federation/oidcclient example; do
+            echo "::group::module $dir"
+            (cd "$dir" && go mod verify && go vet ./... && go test -race -count=1 ./...)
+            echo "::endgroup::"
+          done
+      - name: Root module coverage
+        run: go test -count=1 -coverprofile=coverage.out ./...
       - name: Coverage summary
         run: go tool cover -func=coverage.out | tee -a "$GITHUB_STEP_SUMMARY"
-      - run: go test -race -count=1 ./...
       - run: go test ./tenant -run '^$' -bench BenchmarkAuthorize -benchmem -benchtime=100ms
       - uses: actions/upload-artifact@v4
         with:
@@ -36,7 +42,14 @@ jobs:
         with:
           go-version: '1.26.x'
           check-latest: true
-      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+      - name: govulncheck all modules
+        run: |
+          set -euo pipefail
+          for dir in . middleware/gin middleware/chi authz/ladon federation/oidcclient example; do
+            echo "::group::govulncheck $dir"
+            (cd "$dir" && go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...)
+            echo "::endgroup::"
+          done
       - run: go test ./jose -run '^$' -fuzz '^FuzzVerifier$' -fuzztime=10s -parallel=2
       - run: go test ./credential/refresh -run '^$' -fuzz '^FuzzRotate$' -fuzztime=10s -parallel=2
       - run: go test ./credential/password -run '^$' -fuzz '^FuzzVerify$' -fuzztime=10s -parallel=2

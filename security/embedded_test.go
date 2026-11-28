@@ -88,8 +88,8 @@ func embedPolicy() policy.Policy {
 	})
 }
 
-func TestEmbeddedPolicyAcrossHTTPChiAndGin(t *testing.T) {
-	for _, framework := range []string{"http", "chi", "gin"} {
+func TestEmbeddedPolicyAcrossHTTP(t *testing.T) {
+	for _, framework := range []string{"http"} {
 		t.Run(framework, func(t *testing.T) {
 			runtime, s, g := embedFixture(t)
 			router := adapter(t, framework, runtime)

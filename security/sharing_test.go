@@ -72,8 +72,8 @@ func shareFixture(t *testing.T, mode sharing.Mode, writable bool) (*security.Run
 func shareTarget(r *http.Request) (resource.Resource, error) {
 	return resource.Resource{TenantID: "tenant", AppID: "reports", Kind: "published-report", ID: r.PathValue("id")}, nil
 }
-func TestAnonymousAndSharedAcrossThreeRouters(t *testing.T) {
-	for _, framework := range []string{"http", "chi", "gin"} {
+func TestAnonymousAndSharedAcrossHTTP(t *testing.T) {
+	for _, framework := range []string{"http"} {
 		for _, mode := range []sharing.Mode{sharing.Anonymous, sharing.Link} {
 			t.Run(framework+"/"+string(mode), func(t *testing.T) {
 				runtime, store, p := shareFixture(t, mode, false)

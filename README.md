@@ -25,11 +25,23 @@
 
 ## 安装
 
-Go module 为 `github.com/watertreestar/authz-sdk`，仓库地址为 [watertreestar/authz-sdk](https://github.com/watertreestar/authz-sdk)。尚未发布版本标签时可使用主分支，Go 会将解析出的提交记录为伪版本：
+Go 根模块为 `github.com/watertreestar/authz-sdk`，仓库地址为 [watertreestar/authz-sdk](https://github.com/watertreestar/authz-sdk)。根模块仅依赖 Go 标准库与 `golang.org/x/crypto`（不引入 Gin、chi、Ladon 或外部 OIDC 客户端依赖）：
 
 ```bash
 go get github.com/watertreestar/authz-sdk@main
 ```
+
+按需引入可选适配子模块（各自拥有独立 `go.mod`）：
+
+| 子模块 | 用途 |
+|---|---|
+| `github.com/watertreestar/authz-sdk/middleware/gin` | Gin 路由与认证/授权/CSRF 适配 |
+| `github.com/watertreestar/authz-sdk/middleware/chi` | chi 声明式路由适配 |
+| `github.com/watertreestar/authz-sdk/authz/ladon` | Ladon 本地授权适配器 |
+| `github.com/watertreestar/authz-sdk/federation/oidcclient` | 外部 OIDC/OAuth2 网络客户端适配 |
+| `github.com/watertreestar/authz-sdk/example` | 本地示例与端到端参考模块（不建议作为库依赖引入） |
+
+发布正式版本时，需同步为根模块与适配子模块打语义化 Tag（例如 `v0.1.0`、`middleware/gin/v0.1.0`、`middleware/chi/v0.1.0`、`authz/ladon/v0.1.0`、`federation/oidcclient/v0.1.0`），并在打 Tag 前将各子模块 `go.mod` 中对根模块的 `require` 版本对齐为目标发布版本。
 
 根包名为 `authz`：
 
@@ -232,9 +244,11 @@ JWT 默认只支持非对称 EdDSA 和 RS256，不实现或接受 `none`、HS256
 
 ```powershell
 gofmt -w .
-go test ./...
-go test -race ./...
-go vet ./...
+foreach ($dir in '.', 'middleware/gin', 'middleware/chi', 'authz/ladon', 'federation/oidcclient', 'example') {
+    Push-Location $dir
+    go mod verify; go vet ./...; go test -race ./...
+    Pop-Location
+}
 go test '-coverprofile=coverage.out' ./...
 ```
 
@@ -242,4 +256,4 @@ go test '-coverprofile=coverage.out' ./...
 
 安全迁移：`AuthorizationPipeline.Authorize` 已删除，管线仅实现 `SecurityAuthorizer`，必须调用 `AuthorizeSecurity` 或 `RequireSecurity` / `RequireSecurityWithConstraints`；HTTP 安全路由必须接收可信认证结果的完整 `SecurityContext`，已删除 Principal-only 中间件与上下文 API。详见[宿主接入指南](docs/security/宿主接入指南.md)。
 
-依赖最低 Go 版本为 1.26；生产构建必须使用受支持且已修复安全公告的最新补丁版本（本轮扫描要求至少 Go 1.26.10）。统一模型见 [无兼容层 API 契约](docs/security/无兼容层API契约.md)。module 地址为 `github.com/watertreestar/authz-sdk`；稳定版本与后续主版本策略见 [发布前检查清单](docs/review/发布前检查清单.md)。
+依赖最低 Go 版本为 1.26（由 `golang.org/x/crypto` 决定；`go.mod` 不再硬编码 `toolchain` 补丁指令，避免强迫宿主环境下载特定小版本工具链）；生产构建建议使用受支持且已修复安全公告的 Go 1.26.x 最新补丁版本。统一模型见 [无兼容层 API 契约](docs/security/无兼容层API契约.md)。module 地址为 `github.com/watertreestar/authz-sdk`；稳定版本与后续主版本策略见 [发布前检查清单](docs/review/发布前检查清单.md)。

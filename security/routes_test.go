@@ -14,16 +14,11 @@ import (
 	"github.com/watertreestar/authz-sdk/accountsystem"
 	"github.com/watertreestar/authz-sdk/authn"
 	authorization "github.com/watertreestar/authz-sdk/authz"
-	chiauth "github.com/watertreestar/authz-sdk/middleware/chi"
-	ginauth "github.com/watertreestar/authz-sdk/middleware/gin"
 	"github.com/watertreestar/authz-sdk/middleware/httpauth"
 	"github.com/watertreestar/authz-sdk/resource"
 	"github.com/watertreestar/authz-sdk/sdkerr"
 	"github.com/watertreestar/authz-sdk/security"
 	"github.com/watertreestar/authz-sdk/security/policy"
-
-	ginframework "github.com/gin-gonic/gin"
-	chiframework "github.com/go-chi/chi/v5"
 )
 
 var now = time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
@@ -91,36 +86,15 @@ type routeAdapter struct {
 
 func adapter(t *testing.T, framework string, runtime *security.Runtime) routeAdapter {
 	t.Helper()
-	switch framework {
-	case "http":
-		mux := http.NewServeMux()
-		routes, err := httpauth.Bind(mux, runtime)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return routeAdapter{mux, routes.Handle, routes.Routes}
-	case "chi":
-		mux := chiframework.NewRouter()
-		routes, err := chiauth.Bind(mux, runtime)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return routeAdapter{mux, routes.Handle, routes.Routes}
-	case "gin":
-		ginframework.SetMode(ginframework.TestMode)
-		mux := ginframework.New()
-		routes, err := ginauth.Bind(mux, runtime)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return routeAdapter{mux, func(method, path string, p policy.Policy, h http.Handler) error {
-			path = strings.ReplaceAll(path, "{id}", ":id")
-			return routes.Handle(method, path, p, func(c *ginframework.Context) { h.ServeHTTP(c.Writer, c.Request) })
-		}, routes.Routes}
-	default:
+	if framework != "http" {
 		t.Fatal(framework)
-		return routeAdapter{}
 	}
+	mux := http.NewServeMux()
+	routes, err := httpauth.Bind(mux, runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return routeAdapter{mux, routes.Handle, routes.Routes}
 }
 
 func resolveReport(r *http.Request) (resource.Resource, error) {
@@ -132,7 +106,7 @@ func resolveReport(r *http.Request) (resource.Resource, error) {
 }
 
 func TestRouteAuthenticationAcrossFrameworks(t *testing.T) {
-	for _, framework := range []string{"http", "chi", "gin"} {
+	for _, framework := range []string{"http"} {
 		t.Run(framework, func(t *testing.T) {
 			runtime, err := security.New(runtimeConfig())
 			if err != nil {
@@ -190,7 +164,7 @@ func TestRouteAuthenticationAcrossFrameworks(t *testing.T) {
 }
 
 func TestExpressionsAndEnforcementAcrossFrameworks(t *testing.T) {
-	for _, framework := range []string{"http", "chi", "gin"} {
+	for _, framework := range []string{"http"} {
 		t.Run(framework, func(t *testing.T) {
 			runtime, err := security.New(runtimeConfig())
 			if err != nil {
@@ -257,7 +231,7 @@ func TestExpressionsAndEnforcementAcrossFrameworks(t *testing.T) {
 }
 
 func TestPolicyRegistrationAndIsolation(t *testing.T) {
-	for _, framework := range []string{"http", "chi", "gin"} {
+	for _, framework := range []string{"http"} {
 		t.Run(framework, func(t *testing.T) {
 			runtime, err := security.New(runtimeConfig())
 			if err != nil {

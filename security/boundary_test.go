@@ -12,15 +12,9 @@ import (
 	"github.com/watertreestar/authz-sdk/accountsystem"
 	"github.com/watertreestar/authz-sdk/authn"
 	"github.com/watertreestar/authz-sdk/authn/loginstate"
-	chiauth "github.com/watertreestar/authz-sdk/middleware/chi"
-	ginauth "github.com/watertreestar/authz-sdk/middleware/gin"
 	"github.com/watertreestar/authz-sdk/middleware/httpauth"
-	"github.com/watertreestar/authz-sdk/resource"
 	"github.com/watertreestar/authz-sdk/safewindow"
 	"github.com/watertreestar/authz-sdk/security"
-
-	ginframework "github.com/gin-gonic/gin"
-	chiframework "github.com/go-chi/chi/v5"
 )
 
 type sessionStore map[string]authn.Session
@@ -33,7 +27,7 @@ func (s sessionStore) GetSession(_ context.Context, id string) (authn.Session, e
 }
 
 func TestAssembledCookieCSRFAndAccountIsolation(t *testing.T) {
-	for _, framework := range []string{"http", "chi", "gin"} {
+	for _, framework := range []string{"http"} {
 		t.Run(framework, func(t *testing.T) {
 			config := runtimeConfig()
 			for i, name := range []string{"user", "admin"} {
@@ -143,7 +137,7 @@ func safeFixture(t *testing.T) (safewindow.Snapshot, loginstate.Access, safewind
 }
 
 func TestRouteSafeWindowAcrossFrameworks(t *testing.T) {
-	for _, framework := range []string{"http", "chi", "gin"} {
+	for _, framework := range []string{"http"} {
 		t.Run(framework, func(t *testing.T) {
 			snapshot, access, proof, sec := safeFixture(t)
 			config := runtimeConfig()
@@ -200,80 +194,5 @@ func TestRouteSafeWindowAcrossFrameworks(t *testing.T) {
 			snapshot.State = closed.State
 			call(401)
 		})
-	}
-}
-
-func TestNativeGroupsExposeUnifiedPathValues(t *testing.T) {
-	runtime, err := security.New(runtimeConfig())
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := security.Require("user").Permissions(core.PermissionCheck("read")).Resource(func(r *http.Request) (resource.Resource, error) {
-		return resource.Resource{Kind: "report", ID: r.PathValue("id"), TenantID: r.PathValue("tenant")}, nil
-	})
-	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		target, _ := httpauth.AuthorizedResourceFromContext(r.Context())
-		if target.TenantID != "tenant" || target.ID != "42" {
-			t.Error(target)
-		}
-		w.WriteHeader(204)
-	})
-	chi := chiframework.NewRouter()
-	chi.Route("/api/{tenant}", func(sub chiframework.Router) {
-		routes, err := chiauth.Bind(sub, runtime)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := routes.GET("/reports/{id}", p, h); err != nil {
-			t.Fatal(err)
-		}
-	})
-	ginframework.SetMode(ginframework.TestMode)
-	gin := ginframework.New()
-	routes, err := ginauth.Bind(gin.Group("/api/:tenant"), runtime)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := routes.GET("/reports/:id", p, func(c *ginframework.Context) { h.ServeHTTP(c.Writer, c.Request) }); err != nil {
-		t.Fatal(err)
-	}
-	if routes.Routes()[0].Path != "/api/:tenant/reports/:id" {
-		t.Fatal("group metadata missing prefix")
-	}
-	for _, handler := range []http.Handler{chi, gin} {
-		r := httptest.NewRequest("GET", "/api/tenant/reports/42", nil)
-		r.Header.Set("Authorization", "Bearer user")
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		if w.Code != 204 {
-			t.Fatal(w.Code)
-		}
-	}
-}
-
-func TestChiRejectsNativeOverwriteAndRenamedParameters(t *testing.T) {
-	runtime, err := security.New(runtimeConfig())
-	if err != nil {
-		t.Fatal(err)
-	}
-	router := chiframework.NewRouter()
-	first, _ := chiauth.Bind(router, runtime)
-	second, _ := chiauth.Bind(router, runtime)
-	h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
-	if err := first.GET("/reports/{id}", security.Require("admin"), h); err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range []string{"/reports/{id}", "/reports/{name}"} {
-		if err := second.GET(path, security.Public(), h); err == nil {
-			t.Fatal("native route overwritten", path)
-		}
-	}
-	if len(second.Routes()) != 0 {
-		t.Fatal("failed route metadata survived")
-	}
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, httptest.NewRequest("GET", "/reports/42", nil))
-	if w.Code != 401 {
-		t.Fatal("original authentication lost", w.Code)
 	}
 }
