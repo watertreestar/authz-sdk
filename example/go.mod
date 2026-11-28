@@ -6,7 +6,7 @@ require (
 	github.com/gin-gonic/gin v1.10.1
 	github.com/go-jose/go-jose/v4 v4.1.4
 	github.com/ory/ladon v1.3.0
-	github.com/watertreestar/authz-sdk v0.0.0
+	github.com/watertreestar/authz-sdk v0.1.0
 	github.com/watertreestar/authz-sdk/authz/ladon v0.0.0
 	github.com/watertreestar/authz-sdk/federation/oidcclient v0.0.0
 	github.com/watertreestar/authz-sdk/middleware/gin v0.0.0

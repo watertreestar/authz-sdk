@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/gin-gonic/gin v1.10.1
-	github.com/watertreestar/authz-sdk v0.0.0
+	github.com/watertreestar/authz-sdk v0.1.0
 )
 
 require (
@@ -35,5 +35,3 @@ require (
 	google.golang.org/protobuf v1.34.1 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
-
-replace github.com/watertreestar/authz-sdk => ../..
