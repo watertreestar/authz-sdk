@@ -66,8 +66,12 @@ type Config struct {
 	ErrorResponder httpauth.ErrorResponder
 	// OnAudit synchronously receives isolated copies of enriched audit events
 	// produced during authentication, CSRF, step-up and authorization (for both
-	// allowed and rejected outcomes). Callbacks MUST NOT perform blocking
-	// network IO or mutate the slice; the SDK performs no audit sink persistence.
+	// allowed and rejected outcomes) on account-system routes (RequiredMode and
+	// OptionalMode). PublicMode, EmbeddedMode, AnonymousMode and SharedMode
+	// routes do not invoke OnAudit (embedded and sharing services emit domain
+	// audit events through their own stores). Callbacks MUST NOT perform
+	// blocking network IO or mutate the slice; the SDK performs no audit sink
+	// persistence.
 	OnAudit    func(*http.Request, []audit.Event)
 	Embeddings map[string]*embedded.Service
 	Shares     map[string]*sharing.Service
@@ -131,6 +135,9 @@ func New(c Config) (*Runtime, error) {
 			return nil, err
 		}
 		entry := system{account: account, request: cloneRequest(config.Request), safe: config.SafeWindows, enforcement: config.Enforcement, onAuthenticated: config.OnAuthenticated}
+		if entry.request.Clock == nil {
+			entry.request.Clock = r.now
+		}
 		if config.Authorizer != nil {
 			entry.checker, err = core.NewAuthorizationChecker(core.AuthorizationCheckerConfig{Authorizer: account})
 			if err != nil {

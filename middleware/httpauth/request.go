@@ -33,7 +33,8 @@ type RequestConfig struct {
 	ResolveRequiredMethods          func(*http.Request) ([]authn.AuthMethod, error)
 	ResolveAttributes               func(*http.Request) (map[string]any, error)
 
-	HMAC *HMACRequestConfig
+	HMAC  *HMACRequestConfig
+	Clock func() time.Time
 }
 
 // HMACRequestConfig enables extraction of an HMAC credential whose canonical

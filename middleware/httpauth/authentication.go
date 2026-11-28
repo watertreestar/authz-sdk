@@ -32,6 +32,10 @@ func OptionalAuthentication(manager AuthenticationManager, config RequestConfig,
 
 func authentication(manager AuthenticationManager, config RequestConfig, optional bool, responders ...ErrorResponder) func(http.Handler) http.Handler {
 	responder := chooseResponder(responders)
+	now := config.Clock
+	if now == nil {
+		now = time.Now
+	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			request = request.WithContext(WithoutSecurityContext(request.Context()))
@@ -55,7 +59,7 @@ func authentication(manager AuthenticationManager, config RequestConfig, optiona
 					Code:          sdkerr.CodeOf(err),
 					TenantID:      config.TenantID,
 					Reason:        err.Error(),
-					At:            time.Now(),
+					At:            now(),
 				}
 				request = request.WithContext(WithAuditEvents(request.Context(), enrichAuditEvents(request, []audit.Event{event})))
 				responder(writer, request, status, err)

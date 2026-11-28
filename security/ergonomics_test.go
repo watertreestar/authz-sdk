@@ -388,4 +388,39 @@ func TestOnAuditCovers200_401_403_StepUpAndCSRF(t *testing.T) {
 		t.Fatalf("403 CSRF events=%+v", captured)
 	}
 	assertNoSecrets(t, captured[0])
+
+	// 6. ExtractAuthRequest failure (duplicate Authorization header) uses injected clock in OnAudit.
+	if code := call(http.MethodGet, "/allow", func(r *http.Request) {
+		r.Header.Add("Authorization", "Bearer user")
+		r.Header.Add("Authorization", "Bearer admin")
+	}); code != http.StatusUnauthorized {
+		t.Fatalf("duplicate auth header got %d", code)
+	}
+	if len(captured) != 1 || len(captured[0]) != 1 || captured[0][0].Category != audit.CategoryAuthentication || captured[0][0].Outcome != audit.OutcomeDenied || !captured[0][0].At.Equal(now) {
+		t.Fatalf("ExtractAuthRequest failure events=%+v", captured)
+	}
+	assertNoSecrets(t, captured[0])
+
+	// 7. Composite AllOf / AnyOf expressions populate deterministic Permission summary in fallback audit event.
+	if err := router.register(http.MethodGet, "/all-expr", security.Require("user").Permissions(core.AllOf(core.PermissionCheck("read"), core.PermissionCheck("write"))).StaticResource(resource.Resource{TenantID: "tenant", AppID: "portal", Kind: "report", ID: "r1"}), okHandler); err != nil {
+		t.Fatal(err)
+	}
+	if err := router.register(http.MethodGet, "/any-expr", security.Require("user").Permissions(core.AnyOf(core.PermissionCheck("deny"), core.PermissionCheck("read"))).StaticResource(resource.Resource{TenantID: "tenant", AppID: "portal", Kind: "report", ID: "r1"}), okHandler); err != nil {
+		t.Fatal(err)
+	}
+	if code := call(http.MethodGet, "/all-expr", func(r *http.Request) { r.Header.Set("Authorization", "Bearer user") }); code != http.StatusOK {
+		t.Fatalf("all-expr got %d", code)
+	}
+	if len(captured) != 1 || len(captured[0]) != 2 || captured[0][1].Permission != "all(read,write)" {
+		t.Fatalf("all-expr audit events=%+v", captured)
+	}
+	assertNoSecrets(t, captured[0])
+
+	if code := call(http.MethodGet, "/any-expr", func(r *http.Request) { r.Header.Set("Authorization", "Bearer user") }); code != http.StatusOK {
+		t.Fatalf("any-expr got %d", code)
+	}
+	if len(captured) != 1 || len(captured[0]) != 2 || captured[0][1].Permission != "any(deny,read)" {
+		t.Fatalf("any-expr audit events=%+v", captured)
+	}
+	assertNoSecrets(t, captured[0])
 }

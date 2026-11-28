@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	core "github.com/watertreestar/authz-sdk"
@@ -77,9 +78,13 @@ func (r *Runtime) compile(p policy.Policy) (func(http.Handler) http.Handler, err
 		emitAudit(q)
 		r.respond(w, q, status, err)
 	}
-	authenticate := httpauth.Authentication(s.account, s.request, respond)
+	authReq := s.request
+	if authReq.Clock == nil {
+		authReq.Clock = r.now
+	}
+	authenticate := httpauth.Authentication(s.account, authReq, respond)
 	if d.Mode == policy.OptionalMode {
-		authenticate = httpauth.OptionalAuthentication(s.account, s.request, respond)
+		authenticate = httpauth.OptionalAuthentication(s.account, authReq, respond)
 	}
 	var authorize func(http.Handler) http.Handler
 	if d.Expression != nil {
@@ -209,7 +214,7 @@ func (a expressionAuthorizer) AuthorizeSecurity(ctx context.Context, security au
 			CredentialID:  security.Credential.TokenID,
 			SessionID:     security.Credential.SessionID,
 			DelegationID:  security.Credential.DelegationID,
-			Permission:    a.expression.Permission,
+			Permission:    formatPermissionExpression(a.expression),
 			Assurance:     security.EffectiveAssurance(),
 			Reason:        reason,
 			At:            a.now(),
@@ -217,4 +222,25 @@ func (a expressionAuthorizer) AuthorizeSecurity(ctx context.Context, security au
 		}}
 	}
 	return decision, err
+}
+
+func formatPermissionExpression(e core.PermissionExpression) string {
+	if e.Permission != "" {
+		return e.Permission
+	}
+	if len(e.All) > 0 {
+		parts := make([]string, len(e.All))
+		for i, child := range e.All {
+			parts[i] = formatPermissionExpression(child)
+		}
+		return "all(" + strings.Join(parts, ",") + ")"
+	}
+	if len(e.Any) > 0 {
+		parts := make([]string, len(e.Any))
+		for i, child := range e.Any {
+			parts[i] = formatPermissionExpression(child)
+		}
+		return "any(" + strings.Join(parts, ",") + ")"
+	}
+	return ""
 }

@@ -41,7 +41,12 @@ go get github.com/watertreestar/authz-sdk@main
 | `github.com/watertreestar/authz-sdk/federation/oidcclient` | 外部 OIDC/OAuth2 网络客户端适配 |
 | `github.com/watertreestar/authz-sdk/example` | 本地示例与端到端参考模块（不建议作为库依赖引入） |
 
-发布正式版本时，需同步为根模块与适配子模块打语义化 Tag（例如 `v0.1.0`、`middleware/gin/v0.1.0`、`middleware/chi/v0.1.0`、`authz/ladon/v0.1.0`、`federation/oidcclient/v0.1.0`），并在打 Tag 前将各子模块 `go.mod` 中对根模块的 `require` 版本对齐为目标发布版本。
+发布正式版本时，必须采用**两步法**同步发布根模块与子模块（因为 Go 工具链会忽略非主模块中的 `replace`，不得带着 `v0.0.0` 或本地 `replace` 直接打子模块 Tag）：
+
+1. 先为根模块打 Tag 并推送（例如 `v0.1.0`）；
+2. 再将依赖根模块的子模块 `go.mod`（`middleware/gin/go.mod`、`middleware/chi/go.mod`、`authz/ladon/go.mod`）中的 `require github.com/watertreestar/authz-sdk` 更新为 `v0.1.0`，**并删除其中的 `replace github.com/watertreestar/authz-sdk => ../..`**，分别执行 `go mod tidy` 提交后，再打并推送各子模块 Tag（例如 `middleware/gin/v0.1.0`、`middleware/chi/v0.1.0`、`authz/ladon/v0.1.0`、`federation/oidcclient/v0.1.0`；其中 `federation/oidcclient` 不依赖根模块）。
+
+在主分支日常开发与 CI 验证阶段，依赖根模块的子模块保留本地 `replace => ../..` 以便离线和 PR 联调，发布提交中按上述两步法移除。
 
 根包名为 `authz`：
 
