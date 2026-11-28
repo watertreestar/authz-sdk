@@ -115,6 +115,20 @@ func (p Policy) Resource(resolve func(*http.Request) (resource.Resource, error))
 	return p
 }
 
+// StaticResource binds a route to an immutable static resource (at least Kind
+// must be non-empty). Both the supplied resource and every per-request result
+// are deep-copied so callers cannot mutate route state across requests.
+func (p Policy) StaticResource(r resource.Resource) Policy {
+	if !validName(r.Kind) || p.d.Resolve != nil {
+		return p.invalid("invalid or repeated static resource")
+	}
+	stored := cloneResource(r)
+	p.d.Resolve = func(*http.Request) (resource.Resource, error) {
+		return cloneResource(stored), nil
+	}
+	return p
+}
+
 func (p Policy) Safe(scene string) Policy {
 	if !validName(scene) || p.d.Scene != "" {
 		return p.invalid("invalid or repeated safe scene")
@@ -211,4 +225,42 @@ func cloneExpression(e core.PermissionExpression) core.PermissionExpression {
 
 func validName(s string) bool {
 	return s != "" && s == strings.TrimSpace(s) && !strings.ContainsAny(s, "\r\n\t")
+}
+
+func cloneResource(r resource.Resource) resource.Resource {
+	if r.Attributes != nil {
+		attrs := make(map[string]any, len(r.Attributes))
+		for k, v := range r.Attributes {
+			attrs[k] = cloneAttributeValue(v)
+		}
+		r.Attributes = attrs
+	}
+	return r
+}
+
+func cloneAttributeValue(v any) any {
+	switch value := v.(type) {
+	case []string:
+		return slices.Clone(value)
+	case []any:
+		out := make([]any, len(value))
+		for i, item := range value {
+			out[i] = cloneAttributeValue(item)
+		}
+		return out
+	case map[string]string:
+		out := make(map[string]string, len(value))
+		for k, item := range value {
+			out[k] = item
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(value))
+		for k, item := range value {
+			out[k] = cloneAttributeValue(item)
+		}
+		return out
+	default:
+		return v
+	}
 }

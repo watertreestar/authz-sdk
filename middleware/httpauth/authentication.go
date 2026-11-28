@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
+	"github.com/watertreestar/authz-sdk/audit"
 	"github.com/watertreestar/authz-sdk/authn"
 	"github.com/watertreestar/authz-sdk/sdkerr"
 )
@@ -40,9 +42,22 @@ func authentication(manager AuthenticationManager, config RequestConfig, optiona
 			authRequest, err := ExtractAuthRequest(request, config)
 			if err != nil {
 				status := http.StatusInternalServerError
+				outcome := audit.OutcomeFailure
 				if errors.Is(err, authn.ErrInvalidCredentials) || errors.Is(err, authn.ErrCredentialConflict) {
 					status = http.StatusUnauthorized
+					outcome = audit.OutcomeDenied
 				}
+				event := audit.Event{
+					SchemaVersion: audit.SchemaVersion,
+					Category:      audit.CategoryAuthentication,
+					Action:        "authenticate",
+					Outcome:       outcome,
+					Code:          sdkerr.CodeOf(err),
+					TenantID:      config.TenantID,
+					Reason:        err.Error(),
+					At:            time.Now(),
+				}
+				request = request.WithContext(WithAuditEvents(request.Context(), enrichAuditEvents(request, []audit.Event{event})))
 				responder(writer, request, status, err)
 				return
 			}

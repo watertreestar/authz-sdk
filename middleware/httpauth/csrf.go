@@ -60,12 +60,17 @@ type CSRFConfig struct {
 	TokenExtractor         CSRFTokenExtractor
 	ExternalOriginResolver ExternalOriginResolver
 	Verifier               CSRFTokenVerifier
+	Clock                  func() time.Time
 }
 
 // CSRF protects state-changing requests authenticated by an automatically
 // attached session cookie. Header-only authentication remains unaffected.
 func CSRF(config CSRFConfig, responders ...ErrorResponder) func(http.Handler) http.Handler {
 	responder := chooseResponder(responders)
+	now := config.Clock
+	if now == nil {
+		now = time.Now
+	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			if safeMethod(request.Method) {
@@ -74,7 +79,7 @@ func CSRF(config CSRFConfig, responders ...ErrorResponder) func(http.Handler) ht
 			}
 			sessionID, present, err := uniqueCookie(request, config.SessionCookieName)
 			if err != nil {
-				rejectCSRF(writer, request, responder, err)
+				rejectCSRF(writer, request, responder, err, now())
 				return
 			}
 			if !present {
@@ -82,11 +87,11 @@ func CSRF(config CSRFConfig, responders ...ErrorResponder) func(http.Handler) ht
 				return
 			}
 			if config.Verifier == nil || strings.TrimSpace(config.SessionCookieName) == "" {
-				rejectCSRF(writer, request, responder, ErrCSRFUnavailable)
+				rejectCSRF(writer, request, responder, ErrCSRFUnavailable, now())
 				return
 			}
 			if !validFetchMetadata(request) || !validOrigin(request, config.AllowedOrigins, config.ExternalOriginResolver) {
-				rejectCSRF(writer, request, responder, ErrCSRFRejected)
+				rejectCSRF(writer, request, responder, ErrCSRFRejected, now())
 				return
 			}
 			extractor := config.TokenExtractor
@@ -95,15 +100,15 @@ func CSRF(config CSRFConfig, responders ...ErrorResponder) func(http.Handler) ht
 			}
 			token, err := extractor.ExtractCSRFToken(request)
 			if err != nil || strings.TrimSpace(token) == "" {
-				rejectCSRF(writer, request, responder, ErrCSRFRejected)
+				rejectCSRF(writer, request, responder, ErrCSRFRejected, now())
 				return
 			}
 			if err := config.Verifier.VerifyCSRFToken(request.Context(), sessionID, strings.TrimSpace(token)); err != nil {
 				if errors.Is(err, ErrCSRFUnavailable) || sdkerr.ClassOf(err) == sdkerr.ClassUnavailable {
-					rejectCSRF(writer, request, responder, ErrCSRFUnavailable)
+					rejectCSRF(writer, request, responder, ErrCSRFUnavailable, now())
 					return
 				}
-				rejectCSRF(writer, request, responder, ErrCSRFRejected)
+				rejectCSRF(writer, request, responder, ErrCSRFRejected, now())
 				return
 			}
 			next.ServeHTTP(writer, request)
@@ -111,9 +116,9 @@ func CSRF(config CSRFConfig, responders ...ErrorResponder) func(http.Handler) ht
 	}
 }
 
-func rejectCSRF(writer http.ResponseWriter, request *http.Request, responder ErrorResponder, err error) {
-	event := audit.Event{SchemaVersion: audit.SchemaVersion, Category: audit.CategoryAuthentication, Action: "csrf.validate", Outcome: audit.OutcomeDenied, Code: sdkerr.CodeOf(err), SourceIP: request.RemoteAddr, UserAgent: request.UserAgent(), At: time.Now()}
-	request = request.WithContext(WithAuditEvents(request.Context(), appendAuditEvents(request.Context(), []audit.Event{event})))
+func rejectCSRF(writer http.ResponseWriter, request *http.Request, responder ErrorResponder, err error, at time.Time) {
+	event := audit.Event{SchemaVersion: audit.SchemaVersion, Category: audit.CategoryAuthentication, Action: "csrf.validate", Outcome: audit.OutcomeDenied, Code: sdkerr.CodeOf(err), At: at}
+	request = request.WithContext(WithAuditEvents(request.Context(), appendAuditEvents(request.Context(), enrichAuditEvents(request, []audit.Event{event}))))
 	status := MapError(err).Status
 	responder(writer, request, status, err)
 }

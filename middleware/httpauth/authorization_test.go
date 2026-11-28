@@ -100,3 +100,54 @@ func TestRequireSecurityPreservesAuditEventsOnError(t *testing.T) {
 		t.Fatalf("status=%d seen=%v", response.Code, seen)
 	}
 }
+
+func TestRequireSecurityWithConfigInjectableClock(t *testing.T) {
+	base := time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC)
+	current := base.Add(4 * time.Minute)
+	authorizer := &fakeSecurityAuthorizer{decision: authorization.Decision{Effect: authorization.EffectAllow}}
+	security := authn.SecurityContext{
+		Principal: authn.Principal{Type: authn.PrincipalUser, ID: "u1", TenantID: "t1"},
+		Credential: authn.CredentialContext{Evidence: []authn.AuthenticationEvidence{
+			{Method: authn.MethodPassword, Assurance: 1, AuthenticatedAt: base},
+		}},
+	}
+	var rejectedEvents []audit.Event
+	handler := RequireSecurityWithConfig(RequireSecurityConfig{
+		Authorizer: authorizer,
+		Permission: "order:cancel",
+		Resolve: func(*http.Request) (resourcecore.Resource, error) {
+			return resourcecore.Resource{TenantID: "t1", Kind: "order", ID: "o1"}, nil
+		},
+		Requirement: authn.StepUpRequirement{MaximumAge: 5 * time.Minute},
+		Clock:       func() time.Time { return current },
+		Responder: func(w http.ResponseWriter, r *http.Request, status int, _ error) {
+			rejectedEvents, _ = AuditEventsFromContext(r.Context())
+			w.WriteHeader(status)
+		},
+	})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	// Within MaximumAge according to injected clock -> allowed.
+	req := httptest.NewRequest(http.MethodPost, "/orders/o1/cancel", nil)
+	req = req.WithContext(WithSecurityContext(req.Context(), security))
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	if w.Code != http.StatusNoContent || authorizer.calls != 1 {
+		t.Fatalf("within clock window: status=%d calls=%d", w.Code, authorizer.calls)
+	}
+
+	// Advance injected clock past MaximumAge -> rejected with 401 and step_up.evaluate audit event stamped at current.
+	current = base.Add(6 * time.Minute)
+	req = httptest.NewRequest(http.MethodPost, "/orders/o1/cancel", nil)
+	req.Header.Set("X-Request-ID", "clock-req-1")
+	req = req.WithContext(WithSecurityContext(req.Context(), security))
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	if w.Code != http.StatusUnauthorized || authorizer.calls != 1 {
+		t.Fatalf("expired clock window: status=%d calls=%d", w.Code, authorizer.calls)
+	}
+	if len(rejectedEvents) != 1 || rejectedEvents[0].Action != "step_up.evaluate" || rejectedEvents[0].RequestID != "clock-req-1" || !rejectedEvents[0].At.Equal(current) {
+		t.Fatalf("unexpected step-up audit events: %+v", rejectedEvents)
+	}
+}

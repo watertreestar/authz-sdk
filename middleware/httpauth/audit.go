@@ -26,3 +26,9 @@ func auditMetadataFromRequest(request *http.Request) audit.Metadata {
 func enrichAuditEvents(request *http.Request, events []audit.Event) []audit.Event {
 	return audit.Enrich(events, auditMetadataFromRequest(request))
 }
+
+// EnrichAuditEvents attaches request metadata (request/correlation/trace IDs,
+// normalized source IP and User-Agent) to isolated copies of events.
+func EnrichAuditEvents(request *http.Request, events []audit.Event) []audit.Event {
+	return enrichAuditEvents(request, events)
+}

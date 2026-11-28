@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"time"
 
 	core "github.com/watertreestar/authz-sdk"
+	"github.com/watertreestar/authz-sdk/audit"
 	"github.com/watertreestar/authz-sdk/authn"
 	authorization "github.com/watertreestar/authz-sdk/authz"
 	"github.com/watertreestar/authz-sdk/embedded"
@@ -63,16 +65,28 @@ func (r *Runtime) compile(p policy.Policy) (func(http.Handler) http.Handler, err
 	if !ok {
 		return nil, fmt.Errorf("%w: unknown route account system %q", sdkerr.ErrInvalidConfiguration, d.AccountSystem)
 	}
-	authenticate := httpauth.Authentication(s.account, s.request, r.respond)
+	emitAudit := func(q *http.Request) {
+		if r.onAudit == nil {
+			return
+		}
+		if events, hasAudit := httpauth.AuditEventsFromContext(q.Context()); hasAudit && len(events) > 0 {
+			r.onAudit(q, audit.Clone(events))
+		}
+	}
+	respond := func(w http.ResponseWriter, q *http.Request, status int, err error) {
+		emitAudit(q)
+		r.respond(w, q, status, err)
+	}
+	authenticate := httpauth.Authentication(s.account, s.request, respond)
 	if d.Mode == policy.OptionalMode {
-		authenticate = httpauth.OptionalAuthentication(s.account, s.request, r.respond)
+		authenticate = httpauth.OptionalAuthentication(s.account, s.request, respond)
 	}
 	var authorize func(http.Handler) http.Handler
 	if d.Expression != nil {
 		if s.checker == nil {
 			return nil, fmt.Errorf("%w: route needs an authorizer", sdkerr.ErrInvalidConfiguration)
 		}
-		var gate core.SecurityAuthorizer = expressionAuthorizer{checker: s.checker, expression: *d.Expression}
+		var gate core.SecurityAuthorizer = expressionAuthorizer{checker: s.checker, expression: *d.Expression, system: d.AccountSystem, now: r.now}
 		if d.Scene != "" {
 			gate, err = safewindow.NewAuthorizer(safewindow.AuthorizerConfig{Base: gate, Provider: s.safe, Scenes: map[string]string{"route": d.Scene}, Clock: r.now})
 			if err != nil {
@@ -83,9 +97,22 @@ func (r *Runtime) compile(p policy.Policy) (func(http.Handler) http.Handler, err
 		if applier == nil {
 			applier = s.enforcement
 		}
-		authorize = httpauth.RequireSecurityWithEnforcementPlan(gate, "route", d.Resolve, authn.StepUpRequirement{}, applier, r.respond)
+		authorize = httpauth.RequireSecurityWithConfig(httpauth.RequireSecurityConfig{
+			Authorizer:  gate,
+			Permission:  "route",
+			Resolve:     d.Resolve,
+			Requirement: authn.StepUpRequirement{},
+			Applier:     applier,
+			Clock:       r.now,
+			Responder:   respond,
+		})
 	}
 	return func(next http.Handler) http.Handler {
+		business := next
+		next = http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+			emitAudit(q)
+			business.ServeHTTP(w, q)
+		})
 		if authorize != nil {
 			next = authorize(next)
 		}
@@ -94,18 +121,53 @@ func (r *Runtime) compile(p policy.Policy) (func(http.Handler) http.Handler, err
 			next = http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 				security, ok := httpauth.SecurityContextFromContext(q.Context())
 				if !ok {
-					r.respond(w, q, http.StatusUnauthorized, authn.ErrNoCredentials)
+					respond(w, q, http.StatusUnauthorized, authn.ErrNoCredentials)
 					return
 				}
-				if err := authn.EvaluateStepUp(security, d.Requirement, r.now()); err != nil {
-					r.respond(w, q, httpauth.MapError(err).Status, err)
+				evaluatedAt := r.now()
+				if err := authn.EvaluateStepUp(security, d.Requirement, evaluatedAt); err != nil {
+					event := audit.Event{
+						SchemaVersion: audit.SchemaVersion,
+						Category:      audit.CategoryAuthentication,
+						Action:        "step_up.evaluate",
+						Outcome:       audit.OutcomeDenied,
+						Code:          sdkerr.CodeOf(err),
+						TenantID:      security.Principal.TenantID,
+						AppID:         security.Credential.AppID,
+						Subject:       audit.Identity{Type: string(security.Principal.Type), ID: security.Principal.ID, TenantID: security.Principal.TenantID},
+						SessionID:     security.Credential.SessionID,
+						CredentialID:  security.Credential.TokenID,
+						Assurance:     security.EffectiveAssurance(),
+						Reason:        err.Error(),
+						At:            evaluatedAt,
+					}
+					existing, _ := httpauth.AuditEventsFromContext(q.Context())
+					q = q.WithContext(httpauth.WithAuditEvents(q.Context(), append(existing, httpauth.EnrichAuditEvents(q, []audit.Event{event})...)))
+					respond(w, q, httpauth.MapError(err).Status, err)
 					return
 				}
 				downstream.ServeHTTP(w, q)
 			})
 		}
 		if s.request.SessionCookieName != "" {
-			next = httpauth.CSRF(s.csrf, r.respond)(next)
+			next = httpauth.CSRF(s.csrf, respond)(next)
+		}
+		if s.onAuthenticated != nil {
+			downstream := next
+			next = http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+				if sec, ok := httpauth.SecurityContextFromContext(q.Context()); ok {
+					if updated := s.onAuthenticated(q.Context(), sec.Clone()); updated != nil {
+						if events, hasAudit := httpauth.AuditEventsFromContext(q.Context()); hasAudit {
+							updated = httpauth.WithAuditEvents(updated, events)
+						}
+						// Always re-apply the immutable SDK SecurityContext so the
+						// callback cannot strip or forge credential boundaries.
+						updated = httpauth.WithSecurityContext(updated, sec)
+						q = q.WithContext(updated)
+					}
+				}
+				downstream.ServeHTTP(w, q)
+			})
 		}
 		return authenticate(next)
 	}, nil
@@ -114,8 +176,45 @@ func (r *Runtime) compile(p policy.Policy) (func(http.Handler) http.Handler, err
 type expressionAuthorizer struct {
 	checker    *core.AuthorizationChecker
 	expression core.PermissionExpression
+	system     string
+	now        func() time.Time
 }
 
 func (a expressionAuthorizer) AuthorizeSecurity(ctx context.Context, security authn.SecurityContext, _ string, target resource.Resource) (authorization.Decision, error) {
-	return a.checker.Authorize(ctx, security, target, a.expression)
+	decision, err := a.checker.Authorize(ctx, security, target, a.expression)
+	if len(decision.AuditEvents) == 0 {
+		outcome := audit.OutcomeDenied
+		code := sdkerr.CodeOf(core.ErrAuthorizationDenied)
+		reason := decision.Reason
+		if err != nil {
+			outcome = audit.OutcomeFailure
+			code = sdkerr.CodeOf(err)
+			if reason == "" {
+				reason = err.Error()
+			}
+		} else if decision.Allowed() {
+			outcome = audit.OutcomeSuccess
+			code = ""
+		}
+		decision.AuditEvents = []audit.Event{{
+			SchemaVersion: audit.SchemaVersion,
+			Category:      audit.CategoryAuthorization,
+			Action:        "authorize",
+			Outcome:       outcome,
+			Code:          code,
+			TenantID:      security.Principal.TenantID,
+			AppID:         target.AppID,
+			Subject:       audit.Identity{Type: string(security.Principal.Type), ID: security.Principal.ID, TenantID: security.Principal.TenantID},
+			Resource:      audit.Resource{Type: target.Kind, ID: target.ID, TenantID: target.TenantID, ProjectID: target.ProjectID, AppID: target.AppID},
+			CredentialID:  security.Credential.TokenID,
+			SessionID:     security.Credential.SessionID,
+			DelegationID:  security.Credential.DelegationID,
+			Permission:    a.expression.Permission,
+			Assurance:     security.EffectiveAssurance(),
+			Reason:        reason,
+			At:            a.now(),
+			Details:       map[string]string{"account_system": a.system},
+		}}
+	}
+	return decision, err
 }

@@ -3,6 +3,7 @@
 package security
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"slices"
@@ -10,6 +11,7 @@ import (
 
 	core "github.com/watertreestar/authz-sdk"
 	"github.com/watertreestar/authz-sdk/accountsystem"
+	"github.com/watertreestar/authz-sdk/audit"
 	"github.com/watertreestar/authz-sdk/authn"
 	"github.com/watertreestar/authz-sdk/embedded"
 	"github.com/watertreestar/authz-sdk/loginflow"
@@ -41,6 +43,12 @@ type SystemConfig struct {
 	CSRF           *httpauth.CSRFConfig
 	SafeWindows    safewindow.Provider
 	Enforcement    core.EnforcementPlanApplier
+	// OnAuthenticated is invoked once after authentication succeeds and before
+	// CSRF, Step-up, ResourceResolver or the business handler runs. It receives
+	// an isolated copy of SecurityContext; if it returns a non-nil context, the
+	// SDK re-applies its immutable SecurityContext and audit events onto that
+	// context so the callback cannot strip or forge credential boundaries.
+	OnAuthenticated func(context.Context, authn.SecurityContext) context.Context
 }
 
 // LoginConfig names one app/client lifecycle. Service.AccountSystem must be
@@ -56,17 +64,23 @@ type Config struct {
 	Logins         []LoginConfig
 	Clock          func() time.Time
 	ErrorResponder httpauth.ErrorResponder
-	Embeddings     map[string]*embedded.Service
-	Shares         map[string]*sharing.Service
+	// OnAudit synchronously receives isolated copies of enriched audit events
+	// produced during authentication, CSRF, step-up and authorization (for both
+	// allowed and rejected outcomes). Callbacks MUST NOT perform blocking
+	// network IO or mutate the slice; the SDK performs no audit sink persistence.
+	OnAudit    func(*http.Request, []audit.Event)
+	Embeddings map[string]*embedded.Service
+	Shares     map[string]*sharing.Service
 }
 
 type system struct {
-	account     *accountsystem.System
-	request     httpauth.RequestConfig
-	csrf        httpauth.CSRFConfig
-	checker     *core.AuthorizationChecker
-	safe        safewindow.Provider
-	enforcement core.EnforcementPlanApplier
+	account         *accountsystem.System
+	request         httpauth.RequestConfig
+	csrf            httpauth.CSRFConfig
+	checker         *core.AuthorizationChecker
+	safe            safewindow.Provider
+	enforcement     core.EnforcementPlanApplier
+	onAuthenticated func(context.Context, authn.SecurityContext) context.Context
 }
 
 // Runtime is immutable after New. Injected providers must support concurrent
@@ -76,12 +90,13 @@ type Runtime struct {
 	logins     map[string]*loginflow.Service
 	now        func() time.Time
 	respond    httpauth.ErrorResponder
+	onAudit    func(*http.Request, []audit.Event)
 	embeddings map[string]*embedded.Service
 	shares     map[string]*sharing.Service
 }
 
 func New(c Config) (*Runtime, error) {
-	r := &Runtime{systems: map[string]system{}, logins: map[string]*loginflow.Service{}, now: c.Clock, respond: c.ErrorResponder}
+	r := &Runtime{systems: map[string]system{}, logins: map[string]*loginflow.Service{}, now: c.Clock, respond: c.ErrorResponder, onAudit: c.OnAudit}
 	r.embeddings = make(map[string]*embedded.Service, len(c.Embeddings))
 	for name, service := range c.Embeddings {
 		if name == "" || service == nil {
@@ -115,7 +130,7 @@ func New(c Config) (*Runtime, error) {
 		if err := httpauth.ValidateRequestConfig(config.Request); err != nil {
 			return nil, err
 		}
-		entry := system{account: account, request: cloneRequest(config.Request), safe: config.SafeWindows, enforcement: config.Enforcement}
+		entry := system{account: account, request: cloneRequest(config.Request), safe: config.SafeWindows, enforcement: config.Enforcement, onAuthenticated: config.OnAuthenticated}
 		if config.Authorizer != nil {
 			entry.checker, err = core.NewAuthorizationChecker(core.AuthorizationCheckerConfig{Authorizer: account})
 			if err != nil {
@@ -123,9 +138,13 @@ func New(c Config) (*Runtime, error) {
 			}
 		}
 		entry.csrf.SessionCookieName = config.Request.SessionCookieName
+		entry.csrf.Clock = r.now
 		if config.CSRF != nil {
 			entry.csrf = *config.CSRF
 			entry.csrf.AllowedOrigins = slices.Clone(config.CSRF.AllowedOrigins)
+			if entry.csrf.Clock == nil {
+				entry.csrf.Clock = r.now
+			}
 			if entry.csrf.SessionCookieName == "" {
 				entry.csrf.SessionCookieName = config.Request.SessionCookieName
 			}
