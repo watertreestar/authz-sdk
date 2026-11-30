@@ -7,7 +7,9 @@
 [![Release](https://img.shields.io/github/v/release/watertreestar/authz-sdk?sort=semver)](https://github.com/watertreestar/authz-sdk/releases)
 [![Go Report Card](https://goreportcard.com/badge/github.com/watertreestar/authz-sdk)](https://goreportcard.com/report/github.com/watertreestar/authz-sdk)
 
-> 2026-10-30：IAM SDK 已完成 P0/P1/P2 二次复审复验。当前包括 OAuth 真实 AuthTime/AMR/Assurance、Public/Confidential Refresh 绑定、HTTP HMAC 真实请求签名、Cookie/CSRF、防撤销绕过的 AppGrant Token、组合授权管线、主体生命周期策略与可回滚的 Gin 路由权限注册。证据见 [二次复审审计](docs/review/IAM-SDK-设计方案二次复审审计.md) 和 [修复任务](docs/tasks/iam-design-reconciliation/IAM设计复审修复任务.md)。
+`authz-sdk` 是一个面向 Go 宿主系统的认证与授权领域 SDK。它提供凭证密码学、认证编排、Token、权限注册、多租户授权、应用安装与委托等模型和状态机，但不启动 HTTP 服务，也不直接访问数据库、Redis、文件系统或远程服务。
+
+完整能力、使用场景和接入示例请阅读：[SDK 功能总览与场景指南](SDK-功能总览与场景指南.md)。OIDC 的支持子集、可信接口契约和宿主接入边界见 [OIDC 协议核心](docs/security/OIDC协议核心与宿主集成.md)。
 
 主要领域包：
 
@@ -25,10 +27,6 @@
 - `resource`：统一资源选择器、类型化 Predicate、匹配、包含和交集；
 - `relationship`：ReBAC Schema、Tuple、Userset Rewrite、Caveat 和证明路径；
 - `compliance`：数据保留、隐私删除、合规导出和审计聚合。
-
-`authz-sdk` 是一个面向 Go 宿主系统的认证与授权领域 SDK。它提供凭证密码学、认证编排、Token、权限注册、多租户授权、应用安装与委托等模型和状态机，但不启动 HTTP 服务，也不直接访问数据库、Redis、文件系统或远程服务。
-
-完整能力、使用场景和接入示例请阅读：[SDK 功能总览与场景指南](SDK-功能总览与场景指南.md)。OIDC 的支持子集、可信接口契约和宿主接入边界见 [OIDC 协议核心](docs/security/OIDC协议核心与宿主集成.md)。
 
 ## 安装
 
