@@ -1,11 +1,21 @@
 name: Verify
 on:
   push:
+    branches: [main]
+    tags: ['v*', '*/v*']
   pull_request:
+    branches: [main]
   schedule:
     - cron: '23 3 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -17,6 +27,29 @@ jobs:
           check-latest: true
       - name: Format
         run: test -z "$(gofmt -l $(find . -name '*.go' -not -path './.git/*'))"
+      - name: Verify root module dependency boundary
+        run: |
+          set -euo pipefail
+          direct_deps=$(go list -m -f '{{if and (not .Main) (not .Indirect)}}{{.Path}}{{end}}' all | sed '/^$/d' | sort)
+          if [ "$direct_deps" != "golang.org/x/crypto" ]; then
+            echo "Unexpected direct dependencies in root go.mod:"
+            echo "$direct_deps"
+            exit 1
+          fi
+      - name: Verify release tag module hygiene
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -euo pipefail
+          for dir in middleware/gin middleware/chi authz/ladon federation/oidcclient; do
+            if grep -Eq '^[[:space:]]*replace[[:space:]]' "$dir/go.mod"; then
+              echo "Publishable module $dir/go.mod must not contain replace directives on a release tag"
+              exit 1
+            fi
+            if grep -Eq 'github\.com/watertreestar/authz-sdk[[:space:]]+v0\.0\.0' "$dir/go.mod"; then
+              echo "Publishable module $dir/go.mod must not require v0.0.0 on a release tag"
+              exit 1
+            fi
+          done
       - name: Verify, vet and race test all modules
         run: |
           set -euo pipefail
@@ -34,6 +67,25 @@ jobs:
         with:
           name: coverage
           path: coverage.out
+
+  workspace-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          check-latest: true
+      - name: Cross-module race test against current workspace root
+        run: |
+          set -euo pipefail
+          go work init . middleware/gin middleware/chi authz/ladon federation/oidcclient example
+          for dir in middleware/gin middleware/chi authz/ladon federation/oidcclient example; do
+            echo "::group::workspace $dir"
+            (cd "$dir" && go vet ./... && go test -race -count=1 ./...)
+            echo "::endgroup::"
+          done
+
   security:
     runs-on: ubuntu-latest
     steps:

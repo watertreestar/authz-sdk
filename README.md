@@ -1,5 +1,12 @@
 # authz-sdk
 
+[![Verify](https://github.com/watertreestar/authz-sdk/actions/workflows/verify.yml/badge.svg)](https://github.com/watertreestar/authz-sdk/actions/workflows/verify.yml)
+[![Cross-Platform](https://github.com/watertreestar/authz-sdk/actions/workflows/cross-platform.yml/badge.svg)](https://github.com/watertreestar/authz-sdk/actions/workflows/cross-platform.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/watertreestar/authz-sdk.svg)](https://pkg.go.dev/github.com/watertreestar/authz-sdk)
+[![Go Version](https://img.shields.io/github/go-mod/go-version/watertreestar/authz-sdk)](https://github.com/watertreestar/authz-sdk/blob/main/go.mod)
+[![Release](https://img.shields.io/github/v/release/watertreestar/authz-sdk?sort=semver)](https://github.com/watertreestar/authz-sdk/releases)
+[![Go Report Card](https://goreportcard.com/badge/github.com/watertreestar/authz-sdk)](https://goreportcard.com/report/github.com/watertreestar/authz-sdk)
+
 > 2026-10-30：IAM SDK 已完成 P0/P1/P2 二次复审复验。当前包括 OAuth 真实 AuthTime/AMR/Assurance、Public/Confidential Refresh 绑定、HTTP HMAC 真实请求签名、Cookie/CSRF、防撤销绕过的 AppGrant Token、组合授权管线、主体生命周期策略与可回滚的 Gin 路由权限注册。证据见 [二次复审审计](docs/review/IAM-SDK-设计方案二次复审审计.md) 和 [修复任务](docs/tasks/iam-design-reconciliation/IAM设计复审修复任务.md)。
 
 主要领域包：
@@ -28,7 +35,7 @@
 Go 根模块为 `github.com/watertreestar/authz-sdk`，仓库地址为 [watertreestar/authz-sdk](https://github.com/watertreestar/authz-sdk)。根模块仅依赖 Go 标准库与 `golang.org/x/crypto`（不引入 Gin、chi、Ladon 或外部 OIDC 客户端依赖）：
 
 ```bash
-go get github.com/watertreestar/authz-sdk@main
+go get github.com/watertreestar/authz-sdk@v0.1.1
 ```
 
 按需引入可选适配子模块（各自拥有独立 `go.mod`）：

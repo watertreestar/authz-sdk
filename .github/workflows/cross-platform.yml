@@ -1,0 +1,59 @@
+name: Cross-Platform
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  test-matrix:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          check-latest: true
+      - name: Vet and test all modules (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for dir in . middleware/gin middleware/chi authz/ladon federation/oidcclient example; do
+            echo "::group::module $dir"
+            (cd "$dir" && go mod verify && go vet ./... && go test -race -count=1 ./...)
+            echo "::endgroup::"
+          done
+      - name: Vet and test all modules (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($dir in '.', 'middleware/gin', 'middleware/chi', 'authz/ladon', 'federation/oidcclient', 'example') {
+            Write-Host "::group::module $dir"
+            Push-Location $dir
+            try {
+              go mod verify
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              go vet ./...
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              go test -count=1 ./...
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            } finally {
+              Pop-Location
+            }
+            Write-Host "::endgroup::"
+          }
