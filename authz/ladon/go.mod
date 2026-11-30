@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/ory/ladon v1.3.0
 	github.com/pkg/errors v0.8.0
-	github.com/watertreestar/authz-sdk v0.1.0
+	github.com/watertreestar/authz-sdk v0.1.1
 )
 
 require (

@@ -20,8 +20,8 @@ github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZb
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/stretchr/testify v1.2.2 h1:bSDNvY7ZPG5RlJ8otE/7V6gMiyenm9RtJ7IUVIAoJ1w=
 github.com/stretchr/testify v1.2.2/go.mod h1:a8OnRcib4nhh0OaRAV+Yts87kKdq0PP7pXfy6kDkUVs=
-github.com/watertreestar/authz-sdk v0.1.0 h1:ulgFMdoJ5SKKMeV2aGpi9cqof67rnR4ABE/O0FdghVM=
-github.com/watertreestar/authz-sdk v0.1.0/go.mod h1:pJqVxxFGaCxr4pDgW7QYMIO1cmnZUjqcMJovm16tXQE=
+github.com/watertreestar/authz-sdk v0.1.1 h1:2Wo/88vmrk8bsQzLi1QUwMQaL0B2MF6m0fgMIyaSJv8=
+github.com/watertreestar/authz-sdk v0.1.1/go.mod h1:pJqVxxFGaCxr4pDgW7QYMIO1cmnZUjqcMJovm16tXQE=
 golang.org/x/crypto v0.58.0 h1:COkYLr4k7nDI4r6QtMML2AfzeIswWHAJthLS6K/M/54=
 golang.org/x/crypto v0.58.0/go.mod h1:Xh+kl5A+M0gMiWDytH2Hhr5Z7WbNCpv/eB/EFgfSk+w=
 golang.org/x/sys v0.49.0 h1:XbzkgYJHdqh/8m2Uu0W/dQv8nktxx4BFHp1M0gROTXA=

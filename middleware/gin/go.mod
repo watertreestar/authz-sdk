@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/gin-gonic/gin v1.10.1
-	github.com/watertreestar/authz-sdk v0.1.0
+	github.com/watertreestar/authz-sdk v0.1.1
 )
 
 require (
