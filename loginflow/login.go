@@ -52,6 +52,9 @@ func PlanLogin(ctx context.Context, s LoginSnapshot, r LoginRequest, machine *re
 	if policy.MaxSessionTTL < 0 || policy.MaxAccessTokenTTL < 0 || policy.RequireRecentAuth < 0 || (policy.MaxSessionTTL > 0 && policy.SessionAbsoluteTTL > policy.MaxSessionTTL) || (policy.MaxAccessTokenTTL > 0 && policy.AccessTokenTTL > policy.MaxAccessTokenTTL) {
 		return nil, loginstate.ErrStateInvalid
 	}
+	if policy.TouchInterval < 0 || (policy.SessionIdleTTL > 0 && policy.TouchInterval >= policy.SessionIdleTTL) {
+		return nil, loginstate.ErrStateInvalid
+	}
 	for _, method := range proof.Methods {
 		if policy.MethodDisabled(method) {
 			return nil, authn.ErrMethodDisabled

@@ -544,3 +544,18 @@ func TestLoginFailureNeverPublishesOrPartiallyConsumes(t *testing.T) {
 		})
 	}
 }
+
+func TestPlanLoginTouchIntervalValidation(t *testing.T) {
+	for _, bad := range []time.Duration{-time.Second, 15 * time.Minute, 20 * time.Minute} {
+		s, m, _, _, now := fixture(t)
+		s.Policy.Lifetime.TouchInterval = bad
+		if _, err := PlanLogin(context.Background(), s, request(1), m, now); !errors.Is(err, loginstate.ErrStateInvalid) {
+			t.Fatalf("TouchInterval=%v got err=%v, want ErrStateInvalid", bad, err)
+		}
+	}
+	s, m, _, _, now := fixture(t)
+	s.Policy.Lifetime.TouchInterval = 5 * time.Minute
+	if _, err := PlanLogin(context.Background(), s, request(1), m, now); err != nil {
+		t.Fatalf("valid TouchInterval rejected: %v", err)
+	}
+}

@@ -54,7 +54,9 @@ ReadGuard.NotAfter 是这些截止时间与 Access.exp 的最小值。截止为�
 
 ## 并发与精度
 
-初版每次合格交互都条件写入，没有异步批量或节流窗口。并发 Touch/刷新/撤销可能产生保守的整用户聚合冲突；失败方需先重载真实事实，不得重复使用旧候选来覆盖新状态。
+默认配置（`TouchInterval == 0`）下每次合格交互都条件写入。SPA 等高频并发请求场景可在 `authn/lifetime.Policy` / `ResolvedPolicy` 中配置 `TouchInterval`（须满足 `0 < TouchInterval < SessionIdleTTL`）作为写入节流窗口：当 `now < LastSeenAt + TouchInterval` 时，`PlanTouch` 在完成全部在线有效性、撤销状态与 `IdleDeadline` 检查后返回 `(nil, nil)` 跳过本次存储写入，从而消除并发请求的写放大与整用户聚合 CAS 冲突；节流不会放松任何过期或撤销校验。
+
+并发 Touch/刷新/撤销仍可能产生保守的整用户聚合冲突；失败方需先重载真实事实，不得重复使用旧候选来覆盖新状态。
 
 Touch 与撤销同时发生：先 Touch 后撤销时，旧撤销计划冲突，重载后撤销；先撤销后 Touch 时，Touch 冲突，不会恢复会话。空闲超时后迟到的已规划 Touch，即使没有版本变化，也必须因原 NotAfter 失败而拒绝。
 

@@ -157,3 +157,72 @@ func TestSessionAuthenticatorTenantBoundaryViaManager(t *testing.T) {
 		t.Fatalf("result = %#v", result)
 	}
 }
+
+func TestEvaluateSessionTouchInterval(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0).UTC()
+	base := Session{
+		ID:         "s1",
+		Principal:  Principal{Type: PrincipalUser, ID: "u1", TenantID: "t1"},
+		TenantID:   "t1",
+		CreatedAt:  now.Add(-time.Hour),
+		LastSeenAt: now.Add(-30 * time.Second),
+		ExpiresAt:  now.Add(time.Hour),
+	}
+
+	t.Run("within touch interval omits touch effect", func(t *testing.T) {
+		sec, err := EvaluateSession(SessionEvaluationInput{
+			Session: base,
+			Policy:  lifetime.ResolvedPolicy{SessionIdleTTL: 5 * time.Minute, TouchInterval: time.Minute, SlidingExpiration: true},
+			Now:     now,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(sec.SessionEffects) != 0 {
+			t.Fatalf("expected no session effects within throttle window, got %#v", sec.SessionEffects)
+		}
+	})
+
+	t.Run("at or past touch interval emits touch effect", func(t *testing.T) {
+		for _, elapsed := range []time.Duration{time.Minute, 2 * time.Minute} {
+			s := base
+			s.LastSeenAt = now.Add(-elapsed)
+			sec, err := EvaluateSession(SessionEvaluationInput{
+				Session: s,
+				Policy:  lifetime.ResolvedPolicy{SessionIdleTTL: 5 * time.Minute, TouchInterval: time.Minute, SlidingExpiration: true},
+				Now:     now,
+			})
+			if err != nil {
+				t.Fatalf("elapsed=%v err=%v", elapsed, err)
+			}
+			if len(sec.SessionEffects) != 1 || sec.SessionEffects[0].Type != SessionEffectTouch {
+				t.Fatalf("elapsed=%v effects=%#v", elapsed, sec.SessionEffects)
+			}
+		}
+	})
+
+	t.Run("idle expired still returns ErrIdleExpired", func(t *testing.T) {
+		s := base
+		s.LastSeenAt = now.Add(-5 * time.Minute)
+		_, err := EvaluateSession(SessionEvaluationInput{
+			Session: s,
+			Policy:  lifetime.ResolvedPolicy{SessionIdleTTL: 5 * time.Minute, TouchInterval: time.Minute, SlidingExpiration: true},
+			Now:     now,
+		})
+		if !errors.Is(err, ErrIdleExpired) {
+			t.Fatalf("got err=%v, want ErrIdleExpired", err)
+		}
+	})
+
+	t.Run("rejects invalid touch interval", func(t *testing.T) {
+		for _, invalid := range []lifetime.ResolvedPolicy{
+			{SessionIdleTTL: 5 * time.Minute, TouchInterval: -time.Second, SlidingExpiration: true},
+			{SessionIdleTTL: 5 * time.Minute, TouchInterval: 5 * time.Minute, SlidingExpiration: true},
+			{SessionIdleTTL: 5 * time.Minute, TouchInterval: 6 * time.Minute, SlidingExpiration: true},
+		} {
+			if _, err := EvaluateSession(SessionEvaluationInput{Session: base, Policy: invalid, Now: now}); !errors.Is(err, ErrInvalidLifetimeDecision) {
+				t.Fatalf("policy=%#v got err=%v, want ErrInvalidLifetimeDecision", invalid, err)
+			}
+		}
+	})
+}

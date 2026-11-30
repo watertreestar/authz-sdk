@@ -81,11 +81,18 @@ func PlanTouch(input TouchSnapshot, r TouchRequest, now time.Time) (*Plan, error
 	if !tracked || input.Record.Version != s.Tokens.Version {
 		return nil, loginstate.ErrBindingInvalid
 	}
-	evaluation, err := loginstate.EvaluateLifecycle(r.Access, loginstate.Snapshot{Token: input.Record, Session: sr, Family: fr, Security: s.Security, Policy: loginstate.Policy{SessionAbsoluteTTL: s.Policy.Lifetime.SessionAbsoluteTTL, SessionIdleTTL: s.Policy.Lifetime.SessionIdleTTL}}, now)
+	policy := s.Policy.Lifetime
+	if policy.TouchInterval < 0 || (policy.SessionIdleTTL > 0 && policy.TouchInterval >= policy.SessionIdleTTL) {
+		return nil, loginstate.ErrStateInvalid
+	}
+	evaluation, err := loginstate.EvaluateLifecycle(r.Access, loginstate.Snapshot{Token: input.Record, Session: sr, Family: fr, Security: s.Security, Policy: loginstate.Policy{SessionAbsoluteTTL: policy.SessionAbsoluteTTL, SessionIdleTTL: policy.SessionIdleTTL}}, now)
 	if err != nil {
 		return nil, err
 	}
-	if r.Activity != InteractiveActivity || !s.Policy.Lifetime.SlidingExpiration || s.Policy.Lifetime.SessionIdleTTL == 0 {
+	if r.Activity != InteractiveActivity || !policy.SlidingExpiration || policy.SessionIdleTTL == 0 {
+		return nil, nil
+	}
+	if policy.TouchInterval > 0 && now.Before(sr.LastSeenAt.Add(policy.TouchInterval)) {
 		return nil, nil
 	}
 	if sr.Version == math.MaxUint64 || s.Sessions.Version == math.MaxUint64 {

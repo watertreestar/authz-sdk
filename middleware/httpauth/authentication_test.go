@@ -72,3 +72,58 @@ func TestAuthenticationFailuresSkipDownstream(t *testing.T) {
 		})
 	}
 }
+
+func TestAuthenticationSessionCookieVaryHeader(t *testing.T) {
+	okManager := &fakeAuthenticationManager{result: authenticatedProof(authn.Principal{Type: authn.PrincipalUser, ID: "u1"}, authn.MethodSession, 1)}
+	rejectManager := &fakeAuthenticationManager{result: authn.Rejected(authn.ErrInvalidCredentials)}
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	t.Run("cookie configured adds Vary Cookie on success, failure, and optional anonymous", func(t *testing.T) {
+		cfg := RequestConfig{SessionCookieName: "sid"}
+
+		recOK := httptest.NewRecorder()
+		reqOK := httptest.NewRequest(http.MethodGet, "/", nil)
+		reqOK.AddCookie(&http.Cookie{Name: "sid", Value: "tok"})
+		Authentication(okManager, cfg)(next).ServeHTTP(recOK, reqOK)
+		if recOK.Code != http.StatusOK || recOK.Header().Get("Vary") != "Cookie" {
+			t.Fatalf("authenticated code=%d Vary=%q", recOK.Code, recOK.Header().Get("Vary"))
+		}
+
+		recFail := httptest.NewRecorder()
+		reqFail := httptest.NewRequest(http.MethodGet, "/", nil)
+		reqFail.AddCookie(&http.Cookie{Name: "sid", Value: "bad"})
+		Authentication(rejectManager, cfg)(next).ServeHTTP(recFail, reqFail)
+		if recFail.Code != http.StatusUnauthorized || recFail.Header().Get("Vary") != "Cookie" {
+			t.Fatalf("rejected code=%d Vary=%q", recFail.Code, recFail.Header().Get("Vary"))
+		}
+
+		recOpt := httptest.NewRecorder()
+		recOpt.Header().Set("Vary", "Origin")
+		reqOpt := httptest.NewRequest(http.MethodGet, "/", nil)
+		OptionalAuthentication(okManager, cfg)(next).ServeHTTP(recOpt, reqOpt)
+		if recOpt.Code != http.StatusOK || recOpt.Header().Get("Vary") != "Origin, Cookie" {
+			t.Fatalf("optional code=%d Vary=%q", recOpt.Code, recOpt.Header().Get("Vary"))
+		}
+	})
+
+	t.Run("without SessionCookieName does not add Vary Cookie", func(t *testing.T) {
+		cfg := RequestConfig{ExpectedAudience: "orders", APIKeyHeaderName: "X-API-Key"}
+
+		recAuth := httptest.NewRecorder()
+		reqAuth := httptest.NewRequest(http.MethodGet, "/", nil)
+		reqAuth.Header.Set("Authorization", "Bearer token")
+		Authentication(okManager, cfg)(next).ServeHTTP(recAuth, reqAuth)
+		if recAuth.Code != http.StatusOK || recAuth.Header().Get("Vary") != "" {
+			t.Fatalf("bearer auth code=%d Vary=%q", recAuth.Code, recAuth.Header().Get("Vary"))
+		}
+
+		recOpt := httptest.NewRecorder()
+		reqOpt := httptest.NewRequest(http.MethodGet, "/", nil)
+		OptionalAuthentication(okManager, cfg)(next).ServeHTTP(recOpt, reqOpt)
+		if recOpt.Code != http.StatusOK || recOpt.Header().Get("Vary") != "" {
+			t.Fatalf("optional bearer code=%d Vary=%q", recOpt.Code, recOpt.Header().Get("Vary"))
+		}
+	})
+}

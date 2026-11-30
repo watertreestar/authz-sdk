@@ -36,6 +36,9 @@ func EvaluateSession(input SessionEvaluationInput) (SecurityContext, error) {
 		return security, fmt.Errorf("%w: session tenant does not match principal", ErrTenantBoundary)
 	}
 	policy := input.Policy
+	if policy.TouchInterval < 0 || (policy.SessionIdleTTL > 0 && policy.TouchInterval >= policy.SessionIdleTTL) {
+		return security, fmt.Errorf("%w: invalid touch interval", ErrInvalidLifetimeDecision)
+	}
 	if policy.MethodDisabled(string(MethodSession)) {
 		return security, ErrMethodDisabled
 	}
@@ -52,8 +55,9 @@ func EvaluateSession(input SessionEvaluationInput) (SecurityContext, error) {
 			return security, ErrExpiredCredentials
 		}
 	}
+	var lastSeen time.Time
 	if policy.SessionIdleTTL > 0 {
-		lastSeen := session.LastSeenAt
+		lastSeen = session.LastSeenAt
 		if lastSeen.IsZero() {
 			lastSeen = session.CreatedAt
 		}
@@ -85,7 +89,9 @@ func EvaluateSession(input SessionEvaluationInput) (SecurityContext, error) {
 		}
 	}
 	if policy.SlidingExpiration && policy.SessionIdleTTL > 0 {
-		security.SessionEffects = append(security.SessionEffects, SessionEffect{Type: SessionEffectTouch, SessionID: session.ID, At: now})
+		if policy.TouchInterval == 0 || !now.Before(lastSeen.Add(policy.TouchInterval)) {
+			security.SessionEffects = append(security.SessionEffects, SessionEffect{Type: SessionEffectTouch, SessionID: session.ID, At: now})
+		}
 	}
 	return security, nil
 }

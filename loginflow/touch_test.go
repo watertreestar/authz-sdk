@@ -207,3 +207,57 @@ func TestTouchBoundaryInvalidFactsAndNoBusinessReplay(t *testing.T) {
 		t.Fatal("replayed business")
 	}
 }
+
+func TestPlanTouchIntervalThrottlingAndValidation(t *testing.T) {
+	t.Run("throttles within window while still enforcing revocation and idle expiry", func(t *testing.T) {
+		h, s, r, _ := touchFixture(t)
+		start := s.State.SessionRoots[0].LastSeenAt
+		s.State.Policy.Lifetime.TouchInterval = 5 * time.Minute
+
+		// Within throttle window: valid session returns (nil, nil).
+		p, err := PlanTouch(s, r, start.Add(4*time.Minute+59*time.Second))
+		if err != nil || p != nil {
+			t.Fatalf("expected throttled nil plan, got plan=%v err=%v", p, err)
+		}
+
+		// Revoked session inside throttle window MUST return error, never (nil, nil).
+		revokedSnap := s
+		revokedSnap.State.Sessions = s.State.Sessions.Clone()
+		revokedSnap.State.SessionRoots = append([]loginstate.SessionRoot(nil), s.State.SessionRoots...)
+		revokedSnap.State.Sessions.Records[0].Status = "revoked"
+		revokedSnap.State.SessionRoots[0].Revoked = true
+		if _, err := PlanTouch(revokedSnap, r, start.Add(time.Minute)); !errors.Is(err, loginstate.ErrSessionInactive) {
+			t.Fatalf("expected ErrSessionInactive for revoked session in throttle window, got %v", err)
+		}
+
+		// Idle-expired session MUST return error.
+		if _, err := PlanTouch(s, r, start.Add(15*time.Minute)); !errors.Is(err, loginstate.ErrSessionInactive) {
+			t.Fatalf("expected ErrSessionInactive when idle expired, got %v", err)
+		}
+
+		// At boundary (>= TouchInterval): produces a valid Touch plan that commits.
+		atBoundary := start.Add(5 * time.Minute)
+		h.now = atBoundary
+		p, err = PlanTouch(s, r, atBoundary)
+		if err != nil || p == nil {
+			t.Fatalf("expected touch plan at boundary, got plan=%v err=%v", p, err)
+		}
+		if err := CommitTouch(context.Background(), h, *p); err != nil {
+			t.Fatal(err)
+		}
+		if !h.load("proof").SessionRoots[0].LastSeenAt.Equal(atBoundary) {
+			t.Fatal("LastSeenAt not updated after throttle window elapsed")
+		}
+	})
+
+	t.Run("rejects negative or >= SessionIdleTTL TouchInterval", func(t *testing.T) {
+		_, s, r, now := touchFixture(t)
+		for _, bad := range []time.Duration{-time.Second, 15 * time.Minute, 20 * time.Minute} {
+			snap := s
+			snap.State.Policy.Lifetime.TouchInterval = bad
+			if _, err := PlanTouch(snap, r, now); !errors.Is(err, loginstate.ErrStateInvalid) {
+				t.Fatalf("TouchInterval=%v got err=%v, want ErrStateInvalid", bad, err)
+			}
+		}
+	})
+}

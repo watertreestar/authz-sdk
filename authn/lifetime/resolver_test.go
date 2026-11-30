@@ -1,9 +1,12 @@
 package lifetime
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/watertreestar/authz-sdk/sdkerr"
 )
 
 func ptr[T any](value T) *T { return &value }
@@ -49,5 +52,27 @@ func TestResolverRejectsInvalidValues(t *testing.T) {
 	zeroSessions := 0
 	if _, err := (Resolver{}).Resolve(Policy{MaxActiveSessions: &zeroSessions}); err == nil {
 		t.Fatal("expected invalid session limit error")
+	}
+	if _, err := (Resolver{}).Resolve(Policy{TouchInterval: &zero}); !errors.Is(err, sdkerr.ErrInvalidArgument) {
+		t.Fatalf("expected invalid zero touch interval error, got %v", err)
+	}
+	neg := -time.Second
+	if _, err := (Resolver{}).Resolve(Policy{TouchInterval: &neg}); !errors.Is(err, sdkerr.ErrInvalidArgument) {
+		t.Fatalf("expected invalid negative touch interval error, got %v", err)
+	}
+}
+
+func TestResolverTouchIntervalStrictIntersection(t *testing.T) {
+	resolved, err := (Resolver{}).Resolve(
+		Policy{SessionIdleTTL: ptr(30 * time.Minute), TouchInterval: ptr(5 * time.Minute)},
+		Policy{},
+		Policy{TouchInterval: ptr(2 * time.Minute)},
+		Policy{TouchInterval: ptr(4 * time.Minute)},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved.TouchInterval != 2*time.Minute {
+		t.Fatalf("TouchInterval = %v, want 2m", resolved.TouchInterval)
 	}
 }

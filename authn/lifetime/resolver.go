@@ -22,6 +22,7 @@ func (Resolver) Resolve(layers ...Policy) (ResolvedPolicy, error) {
 		}
 		result.SessionAbsoluteTTL = minDuration(result.SessionAbsoluteTTL, layer.SessionAbsoluteTTL)
 		result.SessionIdleTTL = minDuration(result.SessionIdleTTL, layer.SessionIdleTTL)
+		result.TouchInterval = minDuration(result.TouchInterval, layer.TouchInterval)
 		result.AccessTokenTTL = minDuration(result.AccessTokenTTL, layer.AccessTokenTTL)
 		result.RefreshTokenTTL = minDuration(result.RefreshTokenTTL, layer.RefreshTokenTTL)
 		result.MaxSessionTTL = minDuration(result.MaxSessionTTL, layer.MaxSessionTTL)
@@ -62,6 +63,7 @@ func validatePolicy(policy Policy) error {
 	for name, value := range map[string]*time.Duration{
 		"session absolute ttl": policy.SessionAbsoluteTTL,
 		"session idle ttl":     policy.SessionIdleTTL,
+		"touch interval":       policy.TouchInterval,
 		"access token ttl":     policy.AccessTokenTTL,
 		"refresh token ttl":    policy.RefreshTokenTTL,
 		"max session ttl":      policy.MaxSessionTTL,

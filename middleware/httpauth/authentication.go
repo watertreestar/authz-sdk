@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/watertreestar/authz-sdk/audit"
@@ -36,12 +37,16 @@ func authentication(manager AuthenticationManager, config RequestConfig, optiona
 	if now == nil {
 		now = time.Now
 	}
+	hasSessionCookie := strings.TrimSpace(config.SessionCookieName) != ""
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			request = request.WithContext(WithoutSecurityContext(request.Context()))
 			if manager == nil {
 				responder(writer, request, http.StatusInternalServerError, sdkerr.ErrInvalidConfiguration)
 				return
+			}
+			if hasSessionCookie {
+				ensureVaryCookie(writer.Header())
 			}
 			authRequest, err := ExtractAuthRequest(request, config)
 			if err != nil {

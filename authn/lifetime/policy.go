@@ -6,6 +6,7 @@ import "time"
 type Policy struct {
 	SessionAbsoluteTTL *time.Duration
 	SessionIdleTTL     *time.Duration
+	TouchInterval      *time.Duration
 	AccessTokenTTL     *time.Duration
 	RefreshTokenTTL    *time.Duration
 	MaxSessionTTL      *time.Duration
@@ -21,6 +22,7 @@ type Policy struct {
 type ResolvedPolicy struct {
 	SessionAbsoluteTTL time.Duration
 	SessionIdleTTL     time.Duration
+	TouchInterval      time.Duration
 	AccessTokenTTL     time.Duration
 	RefreshTokenTTL    time.Duration
 	MaxSessionTTL      time.Duration
